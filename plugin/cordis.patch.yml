@@ -1,0 +1,10 @@
+- insert:
+    - id: zhiku
+      name: dsh-zhiku
+      config:
+        workspacePath: ''
+        workspaceTitle: '知库'
+        demoFallback: true
+        accountWrites: false
+        allowDownloads: true
+        dataDirName: '知库'

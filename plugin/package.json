@@ -1,0 +1,63 @@
+{
+  "name": "dsh-zhiku",
+  "version": "0.13.4",
+  "private": true,
+  "license": "MIT",
+  "author": "luxiaosen1995",
+  "description": "知库：在 DeepSeek Harness 里把 B 站收藏夹视频变成可回查原片秒数的本地证据笔记，并管理你的收藏夹。",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "bilibili",
+    "zhiku",
+    "knowledge-base",
+    "notes",
+    "favorites"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luxiaosen1995/dsh-zhiku.git",
+    "directory": "plugin"
+  },
+  "homepage": "https://github.com/luxiaosen1995/dsh-zhiku#readme",
+  "bugs": {
+    "url": "https://github.com/luxiaosen1995/dsh-zhiku/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "fixtures",
+    "icon.svg",
+    "cordis.patch.yml",
+    "scripts/migrate-media.mjs",
+    "scripts/migrate-to-zhiku.mjs"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "optionalDependencies": {
+    "sherpa-onnx-node": "1.13.8"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

@@ -1,0 +1,4049 @@
+/**
+ * dsh-zhiku pipeline orchestrator.
+ *
+ * Ties the read-only Bilibili client, the source services and the composition
+ * layer together:
+ *
+ *   1. parse one sentence into an Intent;
+ *   2. plan a small TaskGraph (resolve -> meta -> channels -> compose -> write);
+ *   3. reuse every `done` node whose input hash and dependency hashes match the
+ *      journal at `local/tasks.json`, so the same request does not refetch;
+ *   4. compose a validated NoteDocument and write it through the store;
+ *   5. when live evidence is insufficient, use the fixture only if
+ *      `config.demoFallback` is on, with `demo:true` and a visible warning.
+ *
+ * The graph journal is the TaskGraph described by docs/ARCHITECTURE.md. Failed
+ * nodes are recorded and retried on the next run; successful nodes are reused.
+ * No credential is read, stored or logged anywhere in this module.
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+
+import {
+  assertCredentialFree,
+  checkBodyPurity,
+  createNoteId,
+  hashObject,
+  noteContentHash,
+  safeJsonRead,
+  safeJsonWrite,
+  sha256,
+  toNoteCard,
+  validateNote,
+} from './contracts.js'
+import { createStore } from './store.js'
+import {
+  createBiliClient,
+  fetchComments,
+  fetchDanmaku,
+  fetchHotComments,
+  fetchShortLink,
+  fetchSubtitles,
+  fetchVideoMeta,
+  searchBili,
+} from './bili.js'
+import {
+  dedupeNoise,
+  downloadVideo,
+  fetchPage,
+  ocrFrames,
+  replayFrame,
+  resolveInput,
+  searchWeb,
+  snapshot,
+  transcribe,
+} from './sources.js'
+import {
+  alignCitation,
+  alignCitationMarkers,
+  alignCitations,
+  applySourceLevelWording,
+  buildAnchors,
+  buildClaimsFromSubtitles,
+  buildDivergenceCards,
+  buildFallbackTemplateData,
+  composeNote,
+  detectTemplate,
+  effectiveSourceLevel,
+  isHighRiskClaim,
+  legacyTemplateForId,
+  markUnresolved,
+  rankSources,
+  sealNoteIntegrity,
+  evidenceRelation,
+  templateIdForLegacyTemplate,
+} from './compose.js'
+import {
+  listTemplates,
+  readTemplate,
+  seedDefaultTemplates,
+  templateBrief,
+  validateTemplateData,
+} from './templates.js'
+import { readSnapshotManifest, summarizeSnapshots } from './snapshots.js'
+import {
+  createSnapshotCollector,
+  snapshotReferenceOf,
+  snapshotSettingsOf,
+} from './snapshot-collect.js'
+import {
+  transcribeViaHostSpeech,
+  transcriptSettingsOf,
+} from './speech.js'
+import {
+  ASSESSMENT_THRESHOLD,
+  EDITORIAL_POLICY_VERSION,
+  callEditorialModel,
+  editorialCapabilities,
+  editorialSettingsActive,
+  editorialSettingsOf,
+  editorialTierOf,
+  normaliseAssessment,
+  parseEditorialJson,
+} from './editorial.js'
+import {
+  buildAssessmentPrompt,
+  buildSynthesisPrompt,
+} from './editorial-prompts.js'
+import {
+  editorialFingerprint,
+  findAssessment,
+  listAssessments,
+  recordAssessment,
+} from './editorial-store.js'
+
+export const DEMO_WARNING =
+  '演示模式：实时证据不可用，本次使用本地 fixture（标记 demo:true），不是真实原片证据；请以真实 run 结果为准。'
+export const DEMO_BODY_PREFIX = '演示：本条笔记来自本地 fixture，不是真实原片证据。'
+export const TASK_JOURNAL_SCHEMA_VERSION = 1
+export const MIN_LIVE_ANCHORS = 3
+export const DEMO_FIXTURE_RELATIVE = 'fixtures/demo-lajizi.json'
+
+export const PIPELINE_OPERATIONS = Object.freeze([
+  'resolve_input',
+  'fetch_video_meta',
+  'fetch_subtitles',
+  'fetch_danmaku',
+  'fetch_comments',
+  'search_bili',
+  'search_web',
+  'fetch_page',
+  'verify_second_source',
+  'transcribe',
+  'ocr_frames',
+  'align_citation',
+  'dedupe_noise',
+  'rank_sources',
+  'compose_note',
+  'build_anchors',
+  'build_divergence_cards',
+  'mark_unresolved',
+  'download_video',
+  'snapshot',
+  'replay_frame',
+  'kb_search',
+  'kb_get_note',
+])
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function fail(code, message, extra = {}) {
+  return { ok: false, code, message, ...extra }
+}
+
+function isoOf(now) {
+  const value = typeof now === 'function' ? now() : now
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString()
+}
+
+function normalizeRequest(request) {
+  return String(request ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+// Fetch/creation timestamps must not invalidate an otherwise identical node.
+const VOLATILE_KEYS = new Set(['fetchedAt', 'resolvedAt', 'updatedAt', 'generatedAt'])
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue)
+  if (!isPlainObject(value)) return value
+  const output = {}
+  for (const [key, child] of Object.entries(value)) {
+    if (VOLATILE_KEYS.has(key)) continue
+    output[key] = stableValue(child)
+  }
+  return output
+}
+
+function stableHash(value) {
+  return hashObject(stableValue(value))
+}
+
+const OBJECT_STOPWORDS = new Set([
+  '视频',
+  '教程',
+  '笔记',
+  '评测',
+  '测评',
+  '讲解',
+  '介绍',
+  '做法',
+  '方法',
+  '内容',
+  '资料',
+  '东西',
+  '信息',
+  '搜索',
+  '搜一下',
+  '找一下',
+  '查一下',
+  '检索',
+  '一下',
+  '帮我',
+  '帮忙',
+  '谢谢',
+  '证据',
+])
+
+const POLITE_PREFIX_RE =
+  /^(?:请|麻烦|帮我|帮忙|给我|替我|我想|我要|能不能|可以|可不可以|请问|你能)+/
+const SEARCH_VERB_RE =
+  /^(?:搜索一下|搜索下|搜索|搜一下|搜下|搜|查找一下|查找|查一下|查下|查|找一下|找下|找|检索一下|检索|看一下|看看)/
+const NOTE_VERB_RE =
+  /^(?:整理一下|整理成|整理|总结一下|总结成|总结|提炼|归纳|生成|做成|写成|转成|弄成|变成)(?:一下|下)?/
+const QUESTION_SHELL_RE =
+  /^(?:如何|怎么|怎样)(?:去|来|做|弄|制作|选|挑|炒|煮|炸|烤|腌|拍|切|写|画)?(?:出)?/
+const TOPIC_TAIL_RE =
+  /(?:的)?(?:视频|教程|笔记|评测|测评|讲解|介绍|做法|方法|内容|资料|步骤|技巧|攻略|教学|指南|总结|摘要)$/
+
+/**
+ * Extract 1-3 object phrases from one sentence. Ordered shell stripping only:
+ * polite words, the leading action verb and a trailing generic noun are
+ * removed in passes, but characters inside a proper noun are never deleted and
+ * "和/与/及/斜杠" are not treated as separators. A search keyword therefore
+ * keeps 和平精英, 饱和脂肪 and TCP/IP intact.
+ */
+export function extractObjects(request) {
+  const raw = normalizeRequest(request)
+  if (!raw) return []
+  const objects = []
+  const seen = new Set()
+  const add = (value, { allowLong = false } = {}) => {
+    const text = normalizeRequest(value)
+    if (!text || seen.has(text)) return
+    if (allowLong ? text.length > 200 : text.length < 2 || text.length > 24) return
+    seen.add(text)
+    objects.push(text)
+  }
+  const bv = raw.match(/BV[0-9A-Za-z]{10}/)
+  if (bv) add(bv[0])
+  else {
+    const av = raw.match(/\bav(\d+)\b/i)
+    if (av) add('av' + av[1])
+  }
+  const url = raw.match(/https?:\/\/\S+/i)
+  if (url) add(url[0], { allowLong: true })
+
+  let text = raw
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/BV[0-9A-Za-z]{10}/g, ' ')
+    .replace(/\bav\d+\b/gi, ' ')
+  for (let pass = 0; pass < 6; pass += 1) {
+    const before = text
+    text = text.replace(POLITE_PREFIX_RE, '').trim()
+    text = text.replace(SEARCH_VERB_RE, '').replace(/^(?:一下|下)\s*/, '').trim()
+    text = text.replace(NOTE_VERB_RE, '').trim()
+    text = text.replace(QUESTION_SHELL_RE, '').trim()
+    text = text.replace(/^(?:关于|有关|针对)/, '').trim()
+    text = text.replace(/^(?:把|将|对|给)\s*/, '').trim()
+    text = text.replace(TOPIC_TAIL_RE, '').trim()
+    if (text === before) break
+  }
+  for (const segment of text.split(/[，,。；;、！？!?·\s]+/)) {
+    let value = segment.trim()
+    if (!value) continue
+    value = value.replace(POLITE_PREFIX_RE, '').replace(SEARCH_VERB_RE, '').trim()
+    value = value.replace(NOTE_VERB_RE, '').trim()
+    value = value.replace(TOPIC_TAIL_RE, '').trim()
+    value = value.replace(/^[的了]\s*/, '').trim()
+    if (!value || OBJECT_STOPWORDS.has(value)) continue
+    if (/^(?:一下|下|一个|一份|一篇|证据|笔记|总结|摘要)$/.test(value)) continue
+    add(value)
+  }
+  return objects.slice(0, 3)
+}
+
+/** Parse one request into the Intent shape stored in the task journal. */
+export function parseIntent(request) {
+  const text = normalizeRequest(request)
+  const actions = []
+  if (/(笔记|整理|总结|做成|生成|提炼|归纳)/.test(text)) actions.push('note')
+  if (/(搜索|搜一下|找一下|查一下|检索)/.test(text)) actions.push('search')
+  if (/(刷新|更新|重跑|重新生成)/.test(text)) actions.push('refresh')
+  if (!actions.includes('note')) actions.push('note')
+  const quality = /(证据|可靠|可信|出处|来源|引用)/.test(text) ? 'evidence' : 'standard'
+  const delivery = /(面板|工作台|界面|panel)/i.test(text) ? 'panel' : 'note'
+  return { objects: extractObjects(text), actions, quality, delivery }
+}
+
+function mapReasonCode(code) {
+  const map = {
+    BILI_RATE_LIMITED: 'RATE_LIMITED',
+    BILI_BLOCKED: 'SOURCE_BLOCKED',
+    BILI_UNAVAILABLE: 'SOURCE_UNREACHABLE',
+    BILI_NOT_FOUND: 'SOURCE_MISSING',
+    DEPENDENCY_MISSING: 'SOURCE_MISSING',
+    NO_SUBTITLE: 'NO_SUBTITLE',
+    NO_DANMAKU: 'NO_DANMAKU',
+    NO_COMMENTS: 'NO_COMMENTS',
+  }
+  return map[code] ?? 'SOURCE_MISSING'
+}
+
+export const SECOND_SOURCE_MAX_CLAIMS = 3
+export const SECOND_SOURCE_MAX_PAGES = 2
+export const SECOND_SOURCE_TIMEOUT_MS = 4000
+
+const OFFICIAL_SOURCE_HOST_RE =
+  /(^|\.)(gov\.cn|edu\.cn|who\.int|nih\.gov|cdc\.gov|europa\.eu|un\.org|oecd\.org)$/i
+
+function addWarning(list, code) {
+  if (typeof code !== 'string' || !code) return
+  if (list.includes(code)) return
+  list.push(code)
+}
+
+function provenanceLabel(provenance) {
+  if (provenance === 'human') return '人工字幕'
+  if (provenance === 'ai') return 'AI 转写，待核对'
+  if (provenance === 'auto_translate') return '自动翻译，待核对'
+  if (provenance === 'demo') return '演示数据'
+  return '来源方式未知，待核实'
+}
+
+function externalSourceLevel(level) {
+  if (level === 'official') return 'official'
+  if (level === 'community') return 'community'
+  if (level === 'original') return 'original'
+  return 'third_party'
+}
+
+function webSourceLevel(url) {
+  try {
+    const host = new URL(url).hostname
+    return OFFICIAL_SOURCE_HOST_RE.test(host) ? 'official' : 'third_party'
+  } catch {
+    return 'third_party'
+  }
+}
+
+function secondSourceQuery({ title = '', quote = '' } = {}) {
+  const topic = normalizeRequest(quote).replace(/[，。！？；：、,.!?;:]/g, ' ').trim()
+  const head = normalizeRequest(title).slice(0, 24)
+  const tail = topic.slice(0, 40)
+  return (head + ' ' + tail).trim() || tail
+}
+
+function secondSourceSentences(text) {
+  const rows = String(text ?? '').split(/[。！？!?\n]+/)
+  const output = []
+  const seen = new Set()
+  for (const row of rows) {
+    const sentence = normalizeRequest(row)
+      .replace(/^[，,；;：:\s]+/, '')
+      .replace(/[，,；;：:\s]+$/, '')
+    if (sentence.length < 6 || sentence.length > 240) continue
+    if (seen.has(sentence)) continue
+    seen.add(sentence)
+    output.push(sentence)
+    if (output.length >= 80) break
+  }
+  return output
+}
+
+function withSecondSourceTimeout(promise, timeoutMs) {
+  let timer
+  const limit = Math.max(20, Number(timeoutMs) || SECOND_SOURCE_TIMEOUT_MS)
+  const fallback = new Promise((resolve) => {
+    timer = setTimeout(
+      () =>
+        resolve({
+          ok: false,
+          code: 'SECOND_SOURCE_TIMEOUT',
+          message: 'second-source request timed out',
+        }),
+      limit,
+    )
+  })
+  const guarded = Promise.resolve(promise).catch((cause) => ({
+    ok: false,
+    code: 'SECOND_SOURCE_FAILED',
+    message: String(cause?.message ?? cause),
+  }))
+  return Promise.race([guarded, fallback]).finally(() => clearTimeout(timer))
+}
+
+function summarizeSecondSource(node) {
+  const output = isPlainObject(node?.output) ? node.output : null
+  if (!output || output.ok === false) {
+    return {
+      status: 'failed',
+      checked: 0,
+      supported: 0,
+      contradicted: 0,
+      missing: 0,
+      failed: 0,
+      sources: 0,
+      divergence: 0,
+      warnings: [],
+      reason: output?.code ?? null,
+    }
+  }
+  const counts = isPlainObject(output.counts) ? output.counts : {}
+  return {
+    status: typeof output.status === 'string' ? output.status : 'unknown',
+    checked: Number.isInteger(counts.checked) ? counts.checked : 0,
+    supported: Number.isInteger(counts.supported) ? counts.supported : 0,
+    contradicted: Number.isInteger(counts.contradicted) ? counts.contradicted : 0,
+    missing: Number.isInteger(counts.missing) ? counts.missing : 0,
+    failed: Number.isInteger(counts.failed) ? counts.failed : 0,
+    sources: Array.isArray(output.sources) ? output.sources.length : 0,
+    divergence: Array.isArray(output.divergence) ? output.divergence.length : 0,
+    warnings: Array.isArray(output.warnings) ? output.warnings : [],
+  }
+}
+
+/**
+ * Check high-risk claims against an external web source. Never pretends to
+ * have verified anything: a missing provider, an empty search, a timeout or a
+ * fetch error becomes a warning plus an unverified row, and the caller turns
+ * that into a pending claim. A contradictory sentence only produces a neutral
+ * divergence card; no side is chosen.
+ */
+export async function verifySecondSource(input = {}, { ctx = {}, config = {}, now } = {}) {
+  const warnings = []
+  const maxClaims =
+    Number.isInteger(input.maxClaims) && input.maxClaims > 0
+      ? input.maxClaims
+      : SECOND_SOURCE_MAX_CLAIMS
+  const maxPages =
+    Number.isInteger(input.maxPages) && input.maxPages > 0
+      ? input.maxPages
+      : SECOND_SOURCE_MAX_PAGES
+  const timeoutMs =
+    Number.isFinite(Number(config.secondSourceTimeoutMs)) && Number(config.secondSourceTimeoutMs) > 0
+      ? Number(config.secondSourceTimeoutMs)
+      : SECOND_SOURCE_TIMEOUT_MS
+  const claims = (Array.isArray(input.claims) ? input.claims : [])
+    .filter(
+      (row) =>
+        isPlainObject(row) &&
+        typeof row.claimId === 'string' &&
+        typeof row.quote === 'string' &&
+        row.quote.trim(),
+    )
+    .slice(0, maxClaims)
+  const rows = []
+  const sources = []
+  const sourceByUrl = new Map()
+  const divergenceItems = []
+  const counts = { checked: 0, supported: 0, contradicted: 0, missing: 0, failed: 0 }
+  const provider = ctx?.web
+
+  if (claims.length === 0) {
+    return {
+      ok: true,
+      status: 'not_required',
+      warnings,
+      claims: [],
+      divergence: [],
+      sources: [],
+      counts,
+    }
+  }
+
+  if (!provider || typeof provider.search !== 'function') {
+    addWarning(warnings, 'SECOND_SOURCE_NOT_CONFIGURED')
+    for (const claim of claims) {
+      counts.missing += 1
+      rows.push({
+        claimId: claim.claimId,
+        quote: claim.quote,
+        status: 'unverified',
+        reason: 'SECOND_SOURCE_NOT_CONFIGURED',
+        support: [],
+        opposite: [],
+        related: 0,
+      })
+    }
+    return {
+      ok: true,
+      status: 'unavailable',
+      warnings,
+      claims: rows,
+      divergence: [],
+      sources: [],
+      counts,
+    }
+  }
+
+  for (const claim of claims) {
+    counts.checked += 1
+    const query = secondSourceQuery({ title: input.title, quote: claim.quote })
+    const search = await withSecondSourceTimeout(
+      searchWeb({ query, limit: 3 }, { ctx }),
+      timeoutMs,
+    )
+    if (!search?.ok) {
+      counts.failed += 1
+      addWarning(warnings, 'SECOND_SOURCE_SEARCH_FAILED:' + String(search?.code ?? 'UNKNOWN'))
+      rows.push({
+        claimId: claim.claimId,
+        quote: claim.quote,
+        status: 'error',
+        reason: search?.code ?? 'SECOND_SOURCE_SEARCH_FAILED',
+        support: [],
+        opposite: [],
+        related: 0,
+      })
+      continue
+    }
+    if (!Array.isArray(search.results) || search.results.length === 0) {
+      counts.missing += 1
+      rows.push({
+        claimId: claim.claimId,
+        quote: claim.quote,
+        status: 'none',
+        reason: 'NO_SECOND_SOURCE',
+        support: [],
+        opposite: [],
+        related: 0,
+      })
+      continue
+    }
+
+    const pages = []
+    for (const result of search.results.slice(0, maxPages)) {
+      const page = await withSecondSourceTimeout(
+        fetchPage(
+          { url: result.url, maxChars: 3000, timeoutMs },
+          { ctx, config, fetchImpl: ctx?.fetch, now },
+        ),
+        timeoutMs,
+      )
+      if (!page?.ok) {
+        addWarning(warnings, 'SECOND_SOURCE_FETCH_FAILED:' + String(page?.code ?? 'UNKNOWN'))
+        continue
+      }
+      pages.push({ result, page: page.page })
+      const url = page.page.url
+      if (sourceByUrl.has(url)) continue
+      const level = webSourceLevel(url)
+      const sourceRow = {
+        level,
+        title:
+          typeof page.page.title === 'string' && page.page.title
+            ? page.page.title
+            : result.title || url,
+        url,
+        fetchedAt:
+          typeof page.page.fetchedAt === 'string' ? page.page.fetchedAt : isoOf(now),
+        hash:
+          typeof page.page.hash === 'string' ? page.page.hash : sha256(String(page.page.text ?? '')),
+        provenance: 'unknown',
+      }
+      sourceByUrl.set(url, sourceRow)
+      sources.push(sourceRow)
+    }
+
+    const support = []
+    const opposite = []
+    const related = []
+    const seenSentences = new Set()
+    for (const { result, page } of pages) {
+      const level = webSourceLevel(page.url)
+      for (const sentence of secondSourceSentences(page.text)) {
+        if (seenSentences.has(sentence)) continue
+        seenSentences.add(sentence)
+        const relation = evidenceRelation(claim.quote, sentence)
+        const entry = {
+          title:
+            typeof page.title === 'string' && page.title
+              ? page.title
+              : result.title || page.url,
+          url: page.url,
+          level,
+          text: applySourceLevelWording(sentence, level),
+          score: relation.score,
+        }
+        if (relation.relation === 'exact' || relation.relation === 'near') {
+          if (support.length < 2) support.push(entry)
+        } else if (relation.relation === 'opposite') {
+          if (opposite.length < 2) {
+            opposite.push({ ...entry, conflicts: relation.conflicts })
+          }
+        } else if (relation.relation === 'related') {
+          related.push(entry)
+        }
+      }
+    }
+
+    if (opposite.length > 0) {
+      counts.contradicted += 1
+      const originalLevel = effectiveSourceLevel('original', claim.provenance)
+      const sides = [
+        {
+          label: claim.provenance === 'human' ? '原片里的说法' : '视频里的说法',
+          text: claim.quote,
+          sourceLevel: originalLevel,
+          evidence:
+            claim.provenance === 'human'
+              ? '字幕'
+              : provenanceLabel(claim.provenance) + ' · 字幕',
+        },
+      ]
+      for (const row of support.slice(0, 1)) {
+        sides.push({
+          label: '外部支持观点',
+          text: row.text,
+          sourceLevel: row.level,
+          evidence: row.title,
+        })
+      }
+      for (let index = 0; index < opposite.length; index += 1) {
+        const row = opposite[index]
+        sides.push({
+          label: '外部不同说法 ' + String.fromCharCode(65 + index),
+          text: row.text,
+          sourceLevel: row.level,
+          evidence: row.title,
+        })
+      }
+      divergenceItems.push({
+        question: '「' + claim.quote + '」还有其他说法，哪一边成立？',
+        sides,
+      })
+      rows.push({
+        claimId: claim.claimId,
+        quote: claim.quote,
+        status: 'contradicted',
+        reason: 'CONFLICT_UNRESOLVED',
+        support,
+        opposite,
+        related: related.length,
+      })
+    } else if (support.length > 0) {
+      counts.supported += 1
+      rows.push({
+        claimId: claim.claimId,
+        quote: claim.quote,
+        status: 'supported',
+        reason: null,
+        support,
+        opposite: [],
+        related: related.length,
+      })
+    } else if (related.length > 0) {
+      counts.missing += 1
+      rows.push({
+        claimId: claim.claimId,
+        quote: claim.quote,
+        status: 'low_confidence',
+        reason: 'LOW_CONFIDENCE',
+        support: [],
+        opposite: [],
+        related: related.length,
+      })
+    } else {
+      counts.missing += 1
+      rows.push({
+        claimId: claim.claimId,
+        quote: claim.quote,
+        status: 'none',
+        reason: 'NO_SECOND_SOURCE',
+        support: [],
+        opposite: [],
+        related: 0,
+      })
+    }
+  }
+
+  const divergence = buildDivergenceCards({ items: divergenceItems })
+  if (divergence.length < divergenceItems.length) {
+    addWarning(warnings, 'SECOND_SOURCE_DIVERGENCE_INCOMPLETE')
+  }
+  return {
+    ok: true,
+    status: warnings.length > 0 ? 'partial' : 'checked',
+    warnings,
+    claims: rows,
+    divergence,
+    sources,
+    counts,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Store-bound read helpers (also used by createOperations)
+// ---------------------------------------------------------------------------
+
+function storeKbSearch(store, query, options) {
+  try {
+    return store.kbSearch(query, options)
+  } catch (cause) {
+    return fail(cause?.code ?? 'STORE_ERROR', String(cause?.message ?? cause))
+  }
+}
+
+function storeGetNote(store, id) {
+  const noteId = typeof id === 'string' ? id.trim() : ''
+  if (!noteId) return fail('NOTE_NOT_FOUND', 'note id is required', { id: noteId })
+  try {
+    const note = store.getNote(noteId)
+    if (!note) return fail('NOTE_NOT_FOUND', 'note not found', { id: noteId })
+    return { ok: true, note }
+  } catch (cause) {
+    return fail(cause?.code ?? 'STORE_ERROR', String(cause?.message ?? cause), { id: noteId })
+  }
+}
+
+/** `align_citation` accepts either a quote or `{{cite:n}}` / `[n]` markers. */
+function alignCitationOperation(input = {}) {
+  const text = typeof input?.text === 'string' ? input.text : ''
+  const markerSyntax = /\{\{\s*cite:\s*\d+\s*\}\}|\[\d+\]/.test(text)
+  if (markerSyntax || input?.citations !== undefined) {
+    return alignCitationMarkers(input)
+  }
+  return alignCitation(input)
+}
+
+function readJournal(store) {
+  if (!fs.existsSync(store.paths.tasksFile)) return { journal: null, warning: null }
+  const result = safeJsonRead(store.paths.tasksFile)
+  if (!result.ok) {
+    return {
+      journal: null,
+      warning: `TASK_JOURNAL_UNREADABLE：${result.code}`,
+    }
+  }
+  const data = result.data
+  if (
+    !isPlainObject(data) ||
+    data.schemaVersion !== TASK_JOURNAL_SCHEMA_VERSION ||
+    !Array.isArray(data.nodes)
+  ) {
+    return { journal: null, warning: 'TASK_JOURNAL_INVALID：任务图日志结构不符，已重新开始' }
+  }
+  return { journal: data, warning: null }
+}
+
+// ---------------------------------------------------------------------------
+// Template selection (P2): model proposal → validated, else deterministic
+// ---------------------------------------------------------------------------
+
+function cloneJsonLike(value) {
+  try {
+    return structuredClone(value)
+  } catch {
+    try {
+      return JSON.parse(JSON.stringify(value))
+    } catch {
+      return value
+    }
+  }
+}
+
+export const WRITING_LIMITS = Object.freeze({
+  titleMin: 4,
+  titleMax: 60,
+  overviewMax: 240,
+  claimsMin: 3,
+  claimsMax: 200,
+  claimTextMin: 6,
+  claimTextMax: 90,
+  transcriptMaxRows: 200,
+  transcriptMaxChars: 8000,
+})
+
+const WRITING_CONTROL_RE = /[\u0000-\u001f\u007f]/
+const QUOTE_NORMALIZE_RE =
+  /[\s\u00a0\u3000，。！？；：、,.!?;:'"“”‘’（）()【】\[\]《》<>—…·|]/g
+
+function collapseWhitespace(value) {
+  return String(value ?? '')
+    .replace(/[\s\u00a0\u3000]+/g, ' ')
+    .trim()
+}
+
+function normalizeQuoteForMatch(value) {
+  return String(value ?? '').replace(QUOTE_NORMALIZE_RE, '')
+}
+
+function validateModelTitle(raw) {
+  if (typeof raw !== 'string' || WRITING_CONTROL_RE.test(raw)) {
+    return { ok: false, reason: 'TITLE_INVALID' }
+  }
+  const title = collapseWhitespace(raw)
+  const length = [...title].length
+  if (length < WRITING_LIMITS.titleMin || length > WRITING_LIMITS.titleMax) {
+    return { ok: false, reason: 'TITLE_LENGTH' }
+  }
+  if (!checkBodyPurity(title, 'title').ok) return { ok: false, reason: 'TITLE_IMPURE' }
+  return { ok: true, title }
+}
+
+function validateModelOverview(raw) {
+  if (typeof raw !== 'string') return { ok: false, reason: 'OVERVIEW_INVALID' }
+  const normalized = collapseWhitespace(
+    raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\[\d+\]/g, ' '),
+  )
+  if (!normalized) return { ok: false, reason: 'OVERVIEW_EMPTY' }
+  if ([...normalized].length > WRITING_LIMITS.overviewMax) {
+    return { ok: false, reason: 'OVERVIEW_TOO_LONG' }
+  }
+  if (!checkBodyPurity(normalized, 'overview').ok) {
+    return { ok: false, reason: 'OVERVIEW_IMPURE' }
+  }
+  return { ok: true, overview: normalized }
+}
+
+function normalizeRawSubtitleRows(rows) {
+  const out = []
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!isPlainObject(row)) continue
+    const rawText =
+      typeof row.text === 'string'
+        ? row.text
+        : typeof row.content === 'string'
+          ? row.content
+          : ''
+    const text = collapseWhitespace(rawText)
+    const start = Number(row.start ?? row.from)
+    const end = Number(row.end ?? row.to)
+    if (!text || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start) {
+      continue
+    }
+    out.push({ start, end, text })
+  }
+  return out
+}
+
+function matchSubtitleQuote(quote, rows) {
+  if (typeof quote !== 'string' || !quote.trim()) return { ok: false, reason: 'QUOTE_EMPTY' }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(quote)) {
+    return { ok: false, reason: 'QUOTE_CONTROL' }
+  }
+  if (!checkBodyPurity(quote, 'quote').ok) return { ok: false, reason: 'QUOTE_IMPURE' }
+  const wanted = normalizeQuoteForMatch(quote)
+  if (!wanted) return { ok: false, reason: 'QUOTE_EMPTY' }
+  const normalizedRows = rows.map((row) => normalizeQuoteForMatch(row.text))
+  const matches = []
+  for (let startIndex = 0; startIndex < rows.length; startIndex += 1) {
+    let accumulated = ''
+    for (let endIndex = startIndex; endIndex < rows.length; endIndex += 1) {
+      accumulated += normalizedRows[endIndex]
+      if (accumulated === wanted) {
+        matches.push({
+          start: rows[startIndex].start,
+          end: rows[endIndex].end,
+          quoteText: rows
+            .slice(startIndex, endIndex + 1)
+            .map((row) => row.text)
+            .join('\n'),
+          rowStart: startIndex,
+          rowEnd: endIndex,
+        })
+        break
+      }
+      if (accumulated.length >= wanted.length) break
+    }
+    if (matches.length > 1) break
+  }
+  if (matches.length === 0) return { ok: false, reason: 'QUOTE_NOT_FOUND' }
+  if (matches.length > 1) return { ok: false, reason: 'QUOTE_AMBIGUOUS' }
+  return { ok: true, ...matches[0] }
+}
+
+function resolveModelClaims({
+  claimsInput,
+  subtitleRows,
+  minNeeded = WRITING_LIMITS.claimsMin,
+}) {
+  if (!Array.isArray(claimsInput)) return { ok: false, reason: 'CLAIMS_NOT_ARRAY' }
+  if (
+    claimsInput.length < WRITING_LIMITS.claimsMin ||
+    claimsInput.length > WRITING_LIMITS.claimsMax
+  ) {
+    return { ok: false, reason: 'CLAIMS_COUNT' }
+  }
+  const rows = normalizeRawSubtitleRows(subtitleRows)
+  if (rows.length === 0) return { ok: false, reason: 'NO_SUBTITLE' }
+  const entries = []
+  const seenText = new Set()
+  const seenQuote = new Set()
+  const seenSpan = new Set()
+  for (const raw of claimsInput) {
+    if (!isPlainObject(raw)) return { ok: false, reason: 'CLAIM_SHAPE' }
+    if (typeof raw.text !== 'string' || typeof raw.quote !== 'string') {
+      return { ok: false, reason: 'CLAIM_SHAPE' }
+    }
+    if (WRITING_CONTROL_RE.test(raw.text)) return { ok: false, reason: 'CLAIM_TEXT_CONTROL' }
+    const text = collapseWhitespace(raw.text.replace(/\[\d+\]/g, ' '))
+    const length = [...text].length
+    if (!text || length < WRITING_LIMITS.claimTextMin || length > WRITING_LIMITS.claimTextMax) {
+      return { ok: false, reason: 'CLAIM_TEXT_LENGTH' }
+    }
+    if (!checkBodyPurity(text, 'claim.text').ok) {
+      return { ok: false, reason: 'CLAIM_TEXT_IMPURE' }
+    }
+    const quoteInput = collapseWhitespace(raw.quote)
+    if (!quoteInput) return { ok: false, reason: 'QUOTE_EMPTY' }
+    const matched = matchSubtitleQuote(quoteInput, rows)
+    if (!matched.ok) return { ok: false, reason: matched.reason }
+    const normalizedText = normalizeQuoteForMatch(text)
+    const normalizedQuote = normalizeQuoteForMatch(quoteInput)
+    if (!normalizedText) return { ok: false, reason: 'CLAIM_TEXT_EMPTY' }
+    const spanKey = `${matched.start}|${matched.end}`
+    if (seenText.has(normalizedText) || seenQuote.has(normalizedQuote) || seenSpan.has(spanKey)) {
+      return { ok: false, reason: 'CLAIM_DUPLICATE' }
+    }
+    seenText.add(normalizedText)
+    seenQuote.add(normalizedQuote)
+    seenSpan.add(spanKey)
+    entries.push({
+      text,
+      quoteInput,
+      quoteText: matched.quoteText,
+      start: matched.start,
+      end: matched.end,
+    })
+  }
+  if (entries.length < minNeeded) return { ok: false, reason: 'CLAIMS_BELOW_MIN' }
+  return { ok: true, entries }
+}
+
+/**
+ * Choose templateId/templateVersion/templateData for one composed note.
+ *
+ * 1. A model-supplied `templateId` + `templateData` is used only when the
+ *    template file validates and `validateTemplateData` passes against the
+ *    note's real claims.
+ * 2. Otherwise fall back deterministically: legacy `detectTemplate` result →
+ *    new template id → `buildFallbackTemplateData` from the real claims,
+ *    divergence and pending claims → `validateTemplateData`.
+ * 3. If that still fails, the minimal generic template is used.
+ *
+ * Never throws; invalid fallbacks simply omit templateData.
+ */
+function selectTemplateForNote({
+  modelTemplateId,
+  modelTemplateData,
+  legacyTemplate,
+  title,
+  overview,
+  claims,
+  divergence,
+  readTemplateById,
+}) {
+  const warnings = []
+  const legacy = typeof legacyTemplate === 'string' && legacyTemplate ? legacyTemplate : 'generic'
+  const read = (id) => {
+    try {
+      return typeof readTemplateById === 'function' ? readTemplateById(id) : null
+    } catch {
+      return null
+    }
+  }
+  const modelId =
+    typeof modelTemplateId === 'string' && modelTemplateId.trim() ? modelTemplateId.trim() : null
+  if (modelId) {
+    if (isPlainObject(modelTemplateData)) {
+      const found = read(modelId)
+      if (found && found.ok === true) {
+        const check = validateTemplateData(found.template, modelTemplateData, claims)
+        if (check.ok) {
+          return {
+            templateId: modelId,
+            templateVersion: found.version,
+            templateData: cloneJsonLike(modelTemplateData),
+            legacyTemplate: legacyTemplateForId(modelId, 'generic'),
+            warnings,
+          }
+        }
+      }
+    }
+    addWarning(warnings, 'TEMPLATE_FALLBACK')
+  } else {
+    addWarning(warnings, 'TEMPLATE_FALLBACK')
+  }
+
+  // Deterministic fallback never invents thesis/verdict/summary fields. Only
+  // recipe has honest steps/cautions; every other template leaves templateData
+  // absent so the reader shows the neutral claims/pending list.
+  if (legacy === 'cooking') {
+    const found = read('recipe')
+    if (found && found.ok === true) {
+      const data = buildFallbackTemplateData(found.template, {
+        title,
+        claims,
+        divergence,
+        overview,
+      })
+      if (data && validateTemplateData(found.template, data, claims).ok) {
+        return {
+          templateId: 'recipe',
+          templateVersion: found.version,
+          templateData: data,
+          legacyTemplate: legacyTemplateForId('recipe', legacy),
+          warnings,
+        }
+      }
+    }
+  }
+  return { templateId: null, templateVersion: null, templateData: null, legacyTemplate: legacy, warnings }
+}
+
+// ---------------------------------------------------------------------------
+// Editorial evidence mapping (assessment -> synthesis -> note)
+// ---------------------------------------------------------------------------
+
+const EDITORIAL_LEVEL_WEIGHT = Object.freeze({
+  original: 4,
+  official: 3,
+  third_party: 2,
+  community: 1,
+})
+
+function editorialErr(pathName, message, code = 'EDITORIAL_EVIDENCE_INVALID') {
+  return { code, path: pathName, message }
+}
+
+function validateModelExternalUrl(raw) {
+  if (typeof raw !== 'string') return { ok: false, error: '外部来源 url 必须是字符串' }
+  const value = raw.trim()
+  if (!value) return { ok: false, error: '外部来源 url 不能为空' }
+  if (value.length > 2048) return { ok: false, error: '外部来源 url 过长（最多 2048 字符）' }
+  if (/[\u0000-\u001f\u007f\s]/.test(value)) return { ok: false, error: '外部来源 url 含空白或控制字符' }
+  let parsed
+  try { parsed = new URL(value) } catch { return { ok: false, error: '外部来源 url 不是合法 URL' } }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { ok: false, error: '外部来源只接受 http(s) 公网 URL' }
+  if (parsed.username || parsed.password) return { ok: false, error: '外部来源 url 不得包含凭据' }
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '')
+  if (!host) return { ok: false, error: '外部来源 url 缺少主机名' }
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host === 'home.arpa') {
+    return { ok: false, error: '外部来源 url 不得指向本机或内网主机' }
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (ipv4) {
+    const [a, b, c, d] = ipv4.slice(1).map(Number)
+    const isPrivate = a === 0 || a === 10 || a === 127 || a >= 224 || c > 255 || d > 255 ||
+      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19))
+    if (isPrivate) return { ok: false, error: '外部来源 url 不得指向私网、本机或保留地址' }
+  } else if (host.startsWith('[')) {
+    const bare = host.slice(1, -1)
+    if (bare === '::1' || bare === '::' || bare.startsWith('::ffff:') || /^f[cd]/.test(bare) || /^fe[89ab]/.test(bare)) {
+      return { ok: false, error: '外部来源 url 不得指向本机或内网地址' }
+    }
+  } else if (!host.includes('.')) {
+    return { ok: false, error: '外部来源 url 必须是公网域名或公网地址' }
+  }
+  return { ok: true, url: parsed.href }
+}
+
+/**
+ * Web tier: the model uses its own built-in search and reports the pages it
+ * saw. The plugin can validate shape/URL and attribute the claim to the model;
+ * it did NOT fetch the page, so provenance is 'ai' and corroboration is not
+ * granted from model-reported pages alone.
+ */
+function resolveModelExternalEvidence(item, pack, options = {}) {
+  const urlCheck = validateModelExternalUrl(item.url)
+  if (!urlCheck.ok) return { ok: false, error: urlCheck.error }
+  if (item.title !== undefined && item.title !== null && typeof item.title !== 'string') {
+    return { ok: false, error: '外部来源 title 必须是字符串或省略' }
+  }
+  const rawTitle = typeof item.title === 'string' ? item.title : ''
+  if (WRITING_CONTROL_RE.test(rawTitle)) return { ok: false, error: '外部来源 title 含控制字符' }
+  let title = collapseWhitespace(rawTitle)
+  if ([...title].length > 160) return { ok: false, error: '外部来源 title 过长（最多 160 字）' }
+  if (!title) title = new URL(urlCheck.url).hostname.replace(/^www\./, '')
+  const rawQuote = typeof item.quote === 'string' ? item.quote : ''
+  if (WRITING_CONTROL_RE.test(rawQuote)) return { ok: false, error: '外部来源 quote 含控制字符' }
+  const quote = collapseWhitespace(rawQuote)
+  const quoteLength = [...quote].length
+  if (quoteLength < 2 || quoteLength > 500) return { ok: false, error: '外部来源 quote 长度须为 2–500 字' }
+  if (Array.isArray(pack.warnings)) addWarning(pack.warnings, 'MODEL_WEB_SOURCES_UNVERIFIED')
+  return {
+    ok: true,
+    channel: 'external',
+    time: false,
+    quote,
+    level: webSourceLevel(urlCheck.url),
+    provenance: 'ai',
+    reportedBy: 'model',
+    title,
+    sourceUrl: urlCheck.url,
+    fetchedAt: options.fetchedAt ?? new Date().toISOString(),
+  }
+}
+
+function resolveEditorialEvidence(item, pack, options = {}) {
+  if (!isPlainObject(item) || typeof item.channel !== 'string') {
+    return { ok: false, error: '证据项必须是带 channel 的对象' }
+  }
+  if (item.channel === 'external') {
+    if (options.tier !== 'web') return { ok: false, error: '外部证据只在联网档（web）接受模型自带搜索返回的来源' }
+    return resolveModelExternalEvidence(item, pack, options)
+  }
+  const quote = collapseWhitespace(typeof item.quote === 'string' ? item.quote : '')
+  if (!quote) return { ok: false, error: '证据项缺少原文引文 quote' }
+  if (item.channel === 'transcript') {
+    const matched = matchSubtitleQuote(quote, pack.transcriptRows ?? [])
+    if (!matched.ok) return { ok: false, error: `字幕引文未匹配（${matched.reason}）` }
+    return {
+      ok: true,
+      channel: 'transcript',
+      time: true,
+      quote: matched.quoteText,
+      start: matched.start,
+      end: matched.end,
+      level: effectiveSourceLevel('original', pack.provenance),
+      provenance: pack.provenance,
+    }
+  }
+  if (item.channel === 'danmaku') {
+    const row = (pack.danmaku ?? []).find((entry) => entry.id === item.id)
+    if (!row) return { ok: false, error: `弹幕 id 不存在：${String(item.id ?? '')}` }
+    if (!normalizeQuoteForMatch(quote) || !normalizeQuoteForMatch(row.text).includes(normalizeQuoteForMatch(quote))) {
+      return { ok: false, error: `弹幕引文不在 ${row.id} 原文中` }
+    }
+    return {
+      ok: true,
+      channel: 'danmaku',
+      time: true,
+      quote: row.text,
+      start: row.time,
+      end: row.time,
+      level: 'community',
+      provenance: 'unknown',
+    }
+  }
+  if (item.channel === 'comment') {
+    const row = (pack.comments ?? []).find((entry) => entry.id === item.id)
+    if (!row) return { ok: false, error: `评论 id 不存在：${String(item.id ?? '')}` }
+    if (!normalizeQuoteForMatch(quote) || !normalizeQuoteForMatch(row.text).includes(normalizeQuoteForMatch(quote))) {
+      return { ok: false, error: `评论引文不在 ${row.id} 原文中` }
+    }
+    return {
+      ok: true,
+      channel: 'comment',
+      time: false,
+      quote: row.text,
+      level: 'community',
+      provenance: 'unknown',
+      sourceUrl: row.sourceUrl ?? (pack.video.url + '#reply'),
+      fetchedAt: pack.fetchedAt,
+    }
+  }
+  return { ok: false, error: `未知证据通道：${item.channel}` }
+}
+
+function mapEditorialDraft(raw, pack, options = {}) {
+  const errors = []
+  if (!isPlainObject(raw)) {
+    return { ok: false, errors: [editorialErr('$', '模型输出必须是 JSON 对象', 'EDITORIAL_OUTPUT_INVALID')] }
+  }
+  const checkedTitle = validateModelTitle(raw.title)
+  if (!checkedTitle.ok) errors.push(editorialErr('title', '标题不符合纯净或长度要求：' + checkedTitle.reason))
+  const checkedOverview = validateModelOverview(raw.overview)
+  if (!checkedOverview.ok) errors.push(editorialErr('overview', '导语不符合纯净或长度要求：' + checkedOverview.reason))
+
+  const references = []
+  const referenceByKey = new Map()
+  const externalEvidenceUrls = new Set()
+  const anchors = []
+  const anchorByKey = new Map()
+  const claims = []
+  const seenClaimTexts = new Set()
+
+  function registerReference(ev) {
+    let kind
+    let title
+    let sourceUrl
+    if (ev.channel === 'comment') {
+      kind = 'comment'
+      title = '评论区讨论'
+      sourceUrl = ev.sourceUrl
+    } else if (ev.channel === 'external') {
+      kind = 'external'
+      title = ev.title
+      sourceUrl = ev.sourceUrl
+    } else {
+      return null
+    }
+    const key = [kind, sourceUrl, ev.quote].join('|')
+    if (referenceByKey.has(key)) return referenceByKey.get(key)
+    const reference = {
+      id: `ref_${references.length + 1}`,
+      kind,
+      quote: ev.quote,
+      title,
+      sourceUrl,
+      sourceLevel: ev.level,
+      provenance: ev.provenance,
+      fetchedAt: ev.fetchedAt,
+    }
+    references.push(reference)
+    referenceByKey.set(key, reference)
+    if (kind === 'external' && typeof sourceUrl === 'string' && sourceUrl) externalEvidenceUrls.add(sourceUrl)
+    return reference
+  }
+
+  function registerAnchor(ev) {
+    const kind = ev.channel === 'transcript' ? 'subtitle' : 'danmaku'
+    const key = [kind, ev.start, ev.end, ev.quote].join('|')
+    if (anchorByKey.has(key)) return anchorByKey.get(key)
+    const sourceUrl = pack.video.url + '?t=' + String(Math.max(0, Math.floor(Number(ev.start) || 0)))
+    const anchor = {
+      id: `anchor_${anchors.length + 1}`,
+      kind,
+      start: ev.start,
+      end: ev.end,
+      quote: ev.quote,
+      sourceUrl,
+      sourceLevel: ev.level,
+      provenance: ev.provenance,
+      evidence: kind === 'subtitle' ? { subtitle: ev.quote } : { danmaku: [ev.quote] },
+    }
+    anchors.push(anchor)
+    anchorByKey.set(key, anchor)
+    return anchor
+  }
+
+  const rawClaims = Array.isArray(raw.claims) ? raw.claims : null
+  if (!rawClaims) {
+    errors.push(editorialErr('claims', 'claims 必须是数组'))
+  } else if (rawClaims.length < WRITING_LIMITS.claimsMin || rawClaims.length > WRITING_LIMITS.claimsMax) {
+    errors.push(editorialErr('claims', `claims 数量必须在 ${WRITING_LIMITS.claimsMin}–${WRITING_LIMITS.claimsMax} 之间`))
+  } else {
+    rawClaims.forEach((rawClaim, claimIndex) => {
+      const base = `claims[${claimIndex}]`
+      if (!isPlainObject(rawClaim) || typeof rawClaim.text !== 'string' || !Array.isArray(rawClaim.evidence)) {
+        errors.push(editorialErr(base, 'claim 需要 text 字符串和 evidence 数组'))
+        return
+      }
+      if (WRITING_CONTROL_RE.test(rawClaim.text)) {
+        errors.push(editorialErr(base + '.text', 'claim.text 含控制字符'))
+        return
+      }
+      const cleanText = collapseWhitespace(rawClaim.text.replace(/\[\d+\]/g, ' '))
+      const textLength = [...cleanText].length
+      if (textLength < WRITING_LIMITS.claimTextMin || textLength > WRITING_LIMITS.claimTextMax) {
+        errors.push(editorialErr(base + '.text', `claim.text 长度须为 ${WRITING_LIMITS.claimTextMin}–${WRITING_LIMITS.claimTextMax} 字（引用角标不计）`))
+        return
+      }
+      if (!checkBodyPurity(cleanText, base + '.text').ok) {
+        errors.push(editorialErr(base + '.text', 'claim.text 不得含时间码、URL、BV 号等不纯净内容'))
+        return
+      }
+      if (rawClaim.evidence.length === 0) {
+        errors.push(editorialErr(base + '.evidence', '每条 claim 至少绑定一条本次证据'))
+        return
+      }
+      const resolved = []
+      for (let itemIndex = 0; itemIndex < rawClaim.evidence.length; itemIndex += 1) {
+        const result = resolveEditorialEvidence(rawClaim.evidence[itemIndex], pack, options)
+        if (!result.ok) {
+          errors.push(editorialErr(`${base}.evidence[${itemIndex}]`, result.error))
+          continue
+        }
+        resolved.push(result)
+      }
+      if (resolved.some((row) => row.channel === 'comment' || row.channel === 'external')) {
+        // fall through
+      }
+      if (errors.length > 0) return
+
+      // Independent corroboration: an original transcript plus at least one
+      // independently fetched page, or two distinct such pages. Danmaku/
+      // comments are reactions, and model-reported pages (provenance 'ai')
+      // were not fetched by the plugin, so neither counts as a second source.
+      const externalUrls = new Set(resolved.filter((row) => row.channel === 'external' && row.provenance !== 'ai').map((row) => row.sourceUrl))
+      const hasTranscript = resolved.some((row) => row.channel === 'transcript')
+      // Two pages on the same host (or mirrored copies) are not independent
+      // confirmation; count distinct external sites for the second source.
+      const externalSites = new Set()
+      for (const url of externalUrls) {
+        try {
+          externalSites.add(new URL(url).hostname.toLowerCase().replace(/^www\./, ''))
+        } catch {
+          externalSites.add(String(url))
+        }
+      }
+      const independentCorroboration = (hasTranscript && externalSites.size >= 1) || externalSites.size >= 2
+
+      // Highest evidence level decides the required wording. Community-only
+      // claims keep the "待核实" phrase unless a higher source corroborates.
+      const primary = resolved.reduce(
+        (best, row) => (EDITORIAL_LEVEL_WEIGHT[row.level] > EDITORIAL_LEVEL_WEIGHT[best] ? row.level : best),
+        'community',
+      )
+      let claimText = applySourceLevelWording(cleanText, primary, {
+        corroborated: independentCorroboration,
+        ...(primary === 'original' ? { provenance: pack.provenance } : {}),
+      })
+      if (seenClaimTexts.has(claimText)) {
+        errors.push(editorialErr(base + '.text', 'claim.text 与其他要点重复'))
+        return
+      }
+      seenClaimTexts.add(claimText)
+
+      const highRisk = isHighRiskClaim(cleanText)
+      const pending = highRisk && !independentCorroboration
+      const claim = {
+        id: `claim_${claimIndex + 1}`,
+        text: claimText,
+        cite: [],
+        anchors: [],
+        references: [],
+        unresolved: pending,
+        pendingReason: pending ? 'NO_SECOND_SOURCE' : null,
+      }
+
+      const timeAnchors = []
+      for (const ev of resolved) {
+        if (ev.time) {
+          const anchor = registerAnchor(ev)
+          if (!timeAnchors.some((row) => row.id === anchor.id)) timeAnchors.push(anchor)
+        } else {
+          const reference = registerReference(ev)
+          if (reference && !claim.references.includes(reference.id)) claim.references.push(reference.id)
+        }
+      }
+      // A pending high-risk claim still shows the evidence it came from; the
+      // pending state is about corroboration, not about hiding the source.
+      if (timeAnchors.length > 0) {
+        const citeNumbers = []
+        for (const anchor of timeAnchors) {
+          const number = anchors.findIndex((row) => row.id === anchor.id) + 1
+          claim.anchors.push(anchor.id)
+          if (!pending) citeNumbers.push(number)
+        }
+        if (!pending) {
+          claim.cite = citeNumbers
+          claim.text = claimText + citeNumbers.map((number) => ` [${number}]`).join('')
+        }
+      }
+      claims.push(claim)
+    })
+  }
+
+  const divergence = []
+  if (raw.conflicts !== undefined) {
+    if (!Array.isArray(raw.conflicts)) {
+      errors.push(editorialErr('conflicts', 'conflicts 必须是数组'))
+    } else {
+      const items = []
+      raw.conflicts.slice(0, 20).forEach((conflict, conflictIndex) => {
+        const base = `conflicts[${conflictIndex}]`
+        if (!isPlainObject(conflict) || typeof conflict.question !== 'string' || !Array.isArray(conflict.sides)) {
+          errors.push(editorialErr(base, '冲突需要 question 字符串和 sides 数组'))
+          return
+        }
+        const question = collapseWhitespace(conflict.question)
+        if (!question || !checkBodyPurity(question, base + '.question').ok) {
+          errors.push(editorialErr(base + '.question', '冲突问题不得为空或含时间码/URL'))
+          return
+        }
+        if (conflict.sides.length < 2) {
+          errors.push(editorialErr(base + '.sides', '冲突必须保留至少两方'))
+          return
+        }
+        const sides = []
+        conflict.sides.slice(0, 8).forEach((side, sideIndex) => {
+          const sideBase = `${base}.sides[${sideIndex}]`
+          if (!isPlainObject(side) || typeof side.text !== 'string' || !Array.isArray(side.evidence) || side.evidence.length === 0) {
+            errors.push(editorialErr(sideBase, '冲突的一方需要 text 和 evidence'))
+            return
+          }
+          const sideText = collapseWhitespace(side.text)
+          if (!sideText || [...sideText].length > 160 || !checkBodyPurity(sideText, sideBase + '.text').ok) {
+            errors.push(editorialErr(sideBase + '.text', '冲突一方文字须纯净且不超过 160 字'))
+            return
+          }
+          const resolvedSides = []
+          for (let ei = 0; ei < side.evidence.length; ei += 1) {
+            const result = resolveEditorialEvidence(side.evidence[ei], pack, options)
+            if (!result.ok) {
+              errors.push(editorialErr(`${sideBase}.evidence[${ei}]`, result.error))
+              continue
+            }
+            resolvedSides.push(result)
+          }
+          if (resolvedSides.length === 0) return
+          for (const row of resolvedSides) {
+            if (row.channel === 'external' && typeof row.sourceUrl === 'string' && row.sourceUrl) {
+              externalEvidenceUrls.add(row.sourceUrl)
+            }
+          }
+          const primary = resolvedSides.reduce(
+            (best, row) => (EDITORIAL_LEVEL_WEIGHT[row.level] > EDITORIAL_LEVEL_WEIGHT[best] ? row.level : best),
+            'community',
+          )
+          sides.push({
+            label: typeof side.label === 'string' && side.label.trim() ? collapseWhitespace(side.label).slice(0, 20) : String.fromCharCode(65 + sideIndex),
+            text: sideText,
+            sourceLevel: primary,
+            evidence: resolvedSides.map((row) => row.quote).join(' / ').slice(0, 300),
+          })
+        })
+        if (sides.length >= 2) items.push({ question, sides })
+      })
+      if (errors.length === 0) {
+        divergence.push(...buildDivergenceCards(items))
+      }
+    }
+  }
+
+  if (errors.length > 0) return { ok: false, errors }
+  return {
+    ok: true,
+    value: {
+      title: checkedTitle.title,
+      overview: checkedOverview.overview,
+      claims,
+      anchors,
+      references,
+      externalEvidenceUrls: [...externalEvidenceUrls],
+      citationIndex: Object.fromEntries(anchors.map((anchor, index) => [String(index + 1), anchor.id])),
+      divergence,
+      templateId: typeof raw.templateId === 'string' ? raw.templateId : '',
+      templateData: isPlainObject(raw.templateData) ? raw.templateData : null,
+    },
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Snapshot summary helpers
+// ---------------------------------------------------------------------------
+
+function snapshotManifestFields(manifest) {
+  return {
+    bvid: manifest.bvid,
+    p: manifest.p,
+    capturedAt: manifest.capturedAt,
+    hash: manifest.contentHash,
+    counts: manifest.counts,
+    videoBackup: manifest.videoBackup,
+    ...(isPlainObject(manifest.complete) ? { complete: manifest.complete } : {}),
+  }
+}
+
+/** Compact snapshot summary kept in run/poll/rule tool results. */
+function summarizeSnapshotResult(result) {
+  if (!isPlainObject(result)) {
+    return {
+      ok: false,
+      status: 'failed',
+      code: 'SNAPSHOT_FAILED',
+      warnings: ['SNAPSHOT_FAILED'],
+    }
+  }
+  const manifest = isPlainObject(result.manifest) ? result.manifest : null
+  const warnings = (Array.isArray(result.warnings) ? result.warnings : []).filter(
+    (row) => typeof row === 'string' && row,
+  )
+  if (result.ok === false) {
+    const code = typeof result.code === 'string' && result.code ? result.code : 'SNAPSHOT_FAILED'
+    if (warnings.length === 0) warnings.push(code)
+    return {
+      ok: false,
+      status: typeof result.status === 'string' ? result.status : 'failed',
+      code,
+      ...(typeof result.reason === 'string' ? { reason: result.reason } : {}),
+      ...(typeof result.message === 'string' ? { message: result.message } : {}),
+      ...(typeof result.dir === 'string' ? { dir: result.dir } : {}),
+      ...(manifest ? snapshotManifestFields(manifest) : {}),
+      ...(isPlainObject(result.counts) && !manifest ? { counts: result.counts } : {}),
+      ...(isPlainObject(result.videoBackup) ? { videoBackup: result.videoBackup } : {}),
+      warnings,
+    }
+  }
+  return {
+    ok: true,
+    status: typeof result.status === 'string' ? result.status : 'ok',
+    ...(typeof result.dir === 'string' ? { dir: result.dir } : {}),
+    ...(manifest
+      ? snapshotManifestFields(manifest)
+      : {
+          ...(isPlainObject(result.counts) ? { counts: result.counts } : {}),
+          ...(isPlainObject(result.videoBackup) ? { videoBackup: result.videoBackup } : {}),
+        }),
+    warnings,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Orchestrator
+// ---------------------------------------------------------------------------
+
+/**
+ * Create a pipeline bound to one store/workspace.
+ *
+ * @param {{
+ *   store?: object, workspacePath?: string, dataDirName?: string, packageDir?: string,
+ *   cwd?: string, config?: object, ctx?: object, now?: () => Date|string|number,
+ *   client?: object, fetchImpl?: Function,
+ * }} [options]
+ */
+export function createOrchestrator(options = {}) {
+  const config = isPlainObject(options.config) ? options.config : {}
+  const baseCtx = isPlainObject(options.ctx) ? options.ctx : {}
+  const nowOption = options.now
+  const now =
+    typeof nowOption === 'function'
+      ? nowOption
+      : nowOption === undefined
+        ? () => new Date()
+        : () => nowOption
+  const store =
+    options.store ??
+    createStore({
+      workspacePath: options.workspacePath,
+      dataDirName: options.dataDirName,
+      packageDir: options.packageDir,
+      cwd: options.cwd,
+      now,
+      ensure: true,
+    })
+  const fetchImpl = options.fetchImpl ?? baseCtx.fetch ?? globalThis.fetch
+  const readCredential =
+    typeof options.resolveCookie === 'function'
+      ? options.resolveCookie
+      : typeof options.getCookie === 'function'
+        ? options.getCookie
+        : typeof baseCtx.cookieProvider === 'function'
+          ? baseCtx.cookieProvider
+          : null
+  const client =
+    options.client ??
+    createBiliClient({
+      fetchImpl,
+      now,
+      userAgent: config.userAgent,
+      referer: config.referer,
+      timeoutMs: config.timeoutMs,
+      ...(readCredential
+        ? {
+            getCookie: async () => {
+              const resolved = await readCredential()
+              if (typeof resolved === 'string') return resolved
+              if (!resolved || typeof resolved !== 'object') return ''
+              if (resolved.state === 'configured' || resolved.ok === true) {
+                if (typeof resolved.value === 'string') return resolved.value
+                if (typeof resolved.cookie === 'string') return resolved.cookie
+              }
+              return ''
+            },
+          }
+        : {}),
+    })
+  const mode = config.mode === 'demo' || config.demo === true ? 'demo' : 'live'
+  // The fixture is acceptance/review material, not evidence: opt-in only.
+  const demoFallback = config.demoFallback === true
+  const minLiveAnchors =
+    Number.isInteger(config.minLiveAnchors) && config.minLiveAnchors > 0
+      ? config.minLiveAnchors
+      : MIN_LIVE_ANCHORS
+  const maxClaims = Number.isInteger(config.maxClaims) && config.maxClaims > 0
+    ? config.maxClaims
+    : 5
+  const maxDanmaku = Number.isInteger(config.maxDanmaku) && config.maxDanmaku > 0
+    ? config.maxDanmaku
+    : 120
+  const maxComments = Number.isInteger(config.maxComments) && config.maxComments > 0
+    ? config.maxComments
+    : 20
+  const injectedSnapshotCollector =
+    options.snapshotCollector && typeof options.snapshotCollector.collectForNote === 'function'
+      ? options.snapshotCollector
+      : null
+  const lastSnapshots = new Map()
+
+  function ensureTemplatesSeeded(warnings) {
+    try {
+      const seeded = seedDefaultTemplates(store.paths)
+      if (seeded?.ok === false) addWarning(warnings, 'TEMPLATES_SEED_FAILED')
+    } catch {
+      addWarning(warnings, 'TEMPLATES_SEED_FAILED')
+    }
+  }
+
+  function loadTemplateCatalog() {
+    const rows = []
+    try {
+      const listed = listTemplates(store.paths)
+      for (const row of Array.isArray(listed?.templates) ? listed.templates : []) {
+        if (!row?.valid) continue
+        const read = readTemplate(store.paths, row.id)
+        if (!read.ok) continue
+        rows.push({
+          id: row.id,
+          name: row.name,
+          kind: row.kind,
+          when: Array.isArray(row.when) ? row.when : [],
+          version: read.version,
+          brief: templateBrief(read.template),
+        })
+      }
+    } catch {
+      return []
+    }
+    return rows
+  }
+
+  function makeTemplateReader() {
+    const cache = new Map()
+    return (id) => {
+      if (typeof id !== 'string' || !id) {
+        return { ok: false, code: 'INVALID_TEMPLATE_ID', message: 'invalid template id' }
+      }
+      if (cache.has(id)) return cache.get(id)
+      let result
+      try {
+        result = readTemplate(store.paths, id)
+      } catch (cause) {
+        result = {
+          ok: false,
+          code: 'TEMPLATES_READ_FAILED',
+          message: String(cause?.message ?? cause),
+        }
+      }
+      cache.set(id, result)
+      return result
+    }
+  }
+
+  function pickSnapshotCollector(ctx) {
+    const candidates = [
+      ctx?.snapshotCollector,
+      baseCtx?.snapshotCollector,
+      injectedSnapshotCollector,
+      config?.__collector,
+      config?.__snapshotCollector,
+    ]
+    for (const candidate of candidates) {
+      if (candidate && typeof candidate.collectForNote === 'function') return candidate
+    }
+    try {
+      return createSnapshotCollector({
+        paths: store.paths,
+        config,
+        ctx,
+        now,
+        fetchImpl,
+      })
+    } catch {
+      return null
+    }
+  }
+
+  function attachSnapshotToPersistedNote(baseNote, manifest) {
+    try {
+      const ref = snapshotReferenceOf(manifest)
+      if (!ref) return { ok: false, code: 'SNAPSHOT_INVALID' }
+      const latest = storeGetNote(store, baseNote.id)?.note ?? baseNote
+      const next = sealNoteIntegrity({ ...structuredClone(latest), snapshot: ref })
+      const validation = validateNote(next)
+      if (!validation.ok) {
+        return { ok: false, code: 'NOTE_SNAPSHOT_REF_INVALID', errors: validation.errors }
+      }
+      const saved = store.saveNote(next, { preserveManual: true })
+      const persisted = storeGetNote(store, saved.note.id)?.note ?? saved.note
+      return { ok: true, note: persisted }
+    } catch (cause) {
+      return {
+        ok: false,
+        code: typeof cause?.code === 'string' ? cause.code : 'NOTE_SNAPSHOT_REF_FAILED',
+        message: String(cause?.message ?? cause),
+      }
+    }
+  }
+
+  // One pipeline run at a time: `local/tasks.json` and `kb.json` are read,
+  // merged and rewritten per node, so a poll cycle and a manual tool call must
+  // not interleave. Queued runs keep their original request and context.
+  let queue = Promise.resolve()
+  async function runSerialized(task) {
+    const previous = queue
+    let release
+    queue = new Promise((resolve) => {
+      release = resolve
+    })
+    await previous
+    try {
+      return await task()
+    } finally {
+      release()
+    }
+  }
+
+  /**
+   * Deterministic subtitle claims with a graceful fallback: try merged blocks
+   * first, then a smaller merge granularity, then single subtitle rows so a
+   * video with many short lines can still supply `minLiveAnchors` claims.
+   */
+  function subtitleClaimsWithFallback(
+    subtitleRows,
+    { sourceLevel, provenance, minNeeded = minLiveAnchors } = {},
+  ) {
+    const base = { subtitles: subtitleRows, maxClaims, sourceLevel, provenance }
+    const attempts = [
+      {},
+      { maxChars: 48, maxRows: 2, maxGap: 0.5 },
+      { merge: false },
+    ]
+    let best = []
+    for (const extra of attempts) {
+      let claims = []
+      try {
+        claims = buildClaimsFromSubtitles({ ...base, ...extra })
+      } catch {
+        claims = []
+      }
+      if (claims.length > best.length) best = claims
+      if (claims.length >= minNeeded) return claims
+    }
+    return best
+  }
+
+  function newJournal({ request, intent, requestHash }) {
+    return {
+      schemaVersion: TASK_JOURNAL_SCHEMA_VERSION,
+      taskId: `task_${requestHash.slice(7, 23)}`,
+      request,
+      intent,
+      requestHash,
+      liveNoteId: null,
+      demoNoteId: null,
+      nodes: [],
+      updatedAt: isoOf(now),
+    }
+  }
+
+  function persistSourceSnapshots(note) {
+    const saved = []
+    const errors = []
+    const anchors = Array.isArray(note?.anchors) ? note.anchors : []
+    for (const anchor of anchors) {
+      if (!isPlainObject(anchor) || typeof anchor.id !== 'string') continue
+      try {
+        const result = store.saveSource({
+          id: anchor.id,
+          noteId: note.id,
+          quote: anchor.quote,
+          start: anchor.start,
+          end: anchor.end,
+          sourceLevel: anchor.sourceLevel,
+          kind: anchor.kind,
+          evidence: isPlainObject(anchor.evidence)
+            ? anchor.evidence
+            : { subtitle: anchor.quote, danmaku: [], comments: [] },
+          sourceUrl: anchor.sourceUrl,
+          hash: anchor.hash,
+          subtitles: [{ start: anchor.start, end: anchor.end, text: anchor.quote }],
+          danmaku: Array.isArray(anchor.evidence?.danmaku) ? anchor.evidence.danmaku : [],
+          comments: Array.isArray(anchor.evidence?.comments) ? anchor.evidence.comments : [],
+          fetchedAt: isPlainObject(note.source) ? note.source.fetchedAt ?? null : null,
+        })
+        saved.push(result.anchorId)
+      } catch (cause) {
+        errors.push({ anchorId: anchor.id, code: cause?.code ?? 'SOURCE_SAVE_FAILED' })
+      }
+    }
+    return { saved, errors }
+  }
+
+  /**
+   * E6: acquire transcript rows in the order configured on the settings page.
+   * Public Bilibili subtitle tracks remain first by default; local/cloud host
+   * speech providers are tried only when their step is enabled. A failed step
+   * records an attempt and the next step runs. When the platform subtitle step
+   * exists and fails, its original code/message is preserved for compatibility
+   * even if later transcription steps also fail.
+   */
+  async function resolveTranscriptSource({ video, ctx, fetchPlatform }) {
+    const settings = transcriptSettingsOf(config)
+    const attempts = []
+    let platformResult = null
+    let lastFailure = null
+    for (const source of settings.order) {
+      if (source === 'bilibili') {
+        let result
+        try {
+          result = await fetchPlatform()
+        } catch (cause) {
+          result = {
+            ok: false,
+            code: typeof cause?.code === 'string' ? cause.code : 'SUBTITLE_FETCH_FAILED',
+            message: String(cause?.message ?? cause),
+          }
+        }
+        platformResult = result
+        if (result && result.ok === true && Array.isArray(result.subtitles) && result.subtitles.length > 0) {
+          attempts.push({ source: 'bilibili', ok: true, rows: result.subtitles.length })
+          return { ...result, transcriptSource: 'bilibili', transcriptAttempts: attempts }
+        }
+        attempts.push({ source: 'bilibili', ok: false, code: result?.code ?? 'NO_SUBTITLE' })
+        continue
+      }
+      if (source !== 'local' && source !== 'cloud') continue
+      const providerId = source === 'local' ? settings.localProviderId : settings.cloudProviderId
+      const url = typeof video?.url === 'string' && video.url
+        ? video.url
+        : `https://www.bilibili.com/video/${video?.bvid ?? ''}${Number(video?.part) > 1 ? `?p=${video.part}` : ''}`
+      const result = await transcribeViaHostSpeech({
+        service: ctx?.speechToText,
+        providerKind: source,
+        providerId,
+        language: settings.language,
+        url,
+        ...(isPlainObject(ctx?.speechDeps) ? { deps: ctx.speechDeps } : {}),
+      })
+      if (result && result.ok === true) {
+        attempts.push({ source, ok: true, providerId: result.providerId, rows: result.count })
+        return { ...result, transcriptAttempts: attempts }
+      }
+      lastFailure = result
+      attempts.push({
+        source,
+        ok: false,
+        code: result?.code ?? (source === 'local' ? 'ASR_LOCAL_UNAVAILABLE' : 'ASR_CLOUD_UNAVAILABLE'),
+        ...(result?.providerId ? { providerId: result.providerId } : {}),
+        ...(result?.phase ? { phase: result.phase } : {}),
+      })
+    }
+    if (platformResult) return { ...platformResult, ok: false, transcriptAttempts: attempts }
+    if (lastFailure) return { ...lastFailure, transcriptAttempts: attempts }
+    return {
+      ok: false,
+      code: 'NO_SUBTITLE',
+      message: '没有启用的字幕或语音转写来源',
+      transcriptAttempts: attempts,
+    }
+  }
+
+  async function executeEditorial({ request, intent, ctx, templateId = null }) {
+    const settings = editorialSettingsOf(config)
+    const tier = editorialTierOf(settings)
+    const threshold = settings.assessment.threshold
+    const warnings = []
+    const caps = editorialCapabilities(ctx, { threshold })
+    if (!caps.model.available) {
+      return fail(
+        'EDITORIAL_MODEL_UNAVAILABLE',
+        '当前宿主没有可用的默认 DeepSeek 模型路由，无法判断或写作；本次未生成笔记。',
+        {
+          capabilities: caps,
+          warnings,
+          provider: caps.model.provider,
+          model: caps.model.model,
+          retryable: true,
+          tier,
+          notice: '默认模型当前不可用（提供方 ' + String(caps.model.provider ?? '未配置') + ' / 模型 ' + String(caps.model.model ?? '未配置') + ' / 档位 ' + tier + '），无法判断或写作。这是模型调用失败，不是视频不值得；未生成笔记、快照或原片备份，也未写入“未收录”记录。请先在宿主配置可用的默认模型后重试。',
+        },
+      )
+    }
+    const provider = caps.model.provider
+    const model = caps.model.model
+
+    function failureNotice(result) {
+      const code = String(result?.code ?? 'EDITORIAL_FAILED')
+      const detail = String(result?.message ?? '模型调用失败')
+      const isUnavailable = code === 'EDITORIAL_MODEL_UNAVAILABLE'
+      const isValidation = code === 'EDITORIAL_OUTPUT_INVALID'
+      const lead = isValidation
+        ? '模型输出未通过编辑校验（不是视频不值得）'
+        : (isUnavailable ? '默认模型当前不可用（不是视频不值得）' : '编辑模型调用失败（不是视频不值得）')
+      return lead + '：' + detail + ' [提供方 ' + String(result?.provider ?? provider ?? '未配置') + ' / 模型 ' + String(result?.model ?? model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”负面记录；内容没有被判定为低价值。' + (isValidation ? '请查看下面的具体校验错误定位问题；' : '') + '可稍后直接重试。'
+    }
+
+    async function askJson({ system, prompt, check, maxTokens = 4096, timeoutMs = 180000, reasoningEffort, stage = '编辑输出' }) {
+      let currentPrompt = prompt
+      let lastErrors = []
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const called = await callEditorialModel(ctx, {
+          system,
+          prompt: currentPrompt,
+          maxTokens,
+          timeoutMs,
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+        })
+        if (!called.ok) {
+          const failed = {
+            ...called,
+            provider: called.provider ?? provider,
+            model: called.model ?? model,
+            tier,
+            warnings,
+            retryable: called.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && called.code !== 'EDITORIAL_MODEL_ABORTED',
+          }
+          return { ...failed, notice: failureNotice(failed) }
+        }
+        const parsed = parseEditorialJson(called.text)
+        if (!parsed.ok) {
+          lastErrors = [parsed.message]
+          currentPrompt = prompt + '\n上次输出无法解析为 JSON：' + parsed.message + '。请只输出一个合法 JSON 对象。'
+          continue
+        }
+        const checked = check(parsed.value)
+        if (checked && checked.ok) {
+          return {
+            ok: true,
+            value: checked.value,
+            provider: called.provider,
+            model: called.model,
+            usage: called.usage,
+          }
+        }
+        lastErrors = (Array.isArray(checked?.errors) ? checked.errors : [checked?.error ?? '输出未通过校验']).map(
+          (row) => (typeof row === 'string' ? row : String(row?.path ?? '') + ': ' + String(row?.message ?? '')),
+        )
+        currentPrompt = prompt + '\n上次输出未通过校验：' + lastErrors.join('；') + '。请修正后重新输出完整 JSON。'
+      }
+      const invalid = fail(
+        'EDITORIAL_OUTPUT_INVALID',
+        'DeepSeek 在' + stage + '阶段连续三次输出未通过校验：' + lastErrors.join('；'),
+        { errors: lastErrors, provider, model, tier, warnings, retryable: true, errorsStage: stage },
+      )
+      return { ...invalid, notice: failureNotice(invalid) }
+    }
+
+    let resolve
+    try {
+      resolve = await resolveInput({ request, keyword: intent.objects[0] ?? request }, { client, ctx, config, now })
+    } catch (cause) {
+      return fail(typeof cause?.code === 'string' ? cause.code : 'RESOLVE_FAILED', String(cause?.message ?? cause))
+    }
+    if (!resolve || resolve.ok === false) {
+      return fail(resolve?.code ?? 'RESOLVE_FAILED', resolve?.message ?? 'resolve failed')
+    }
+    let meta
+    try {
+      meta = await fetchVideoMeta(client, {
+        bvid: resolve.bvid ?? undefined,
+        aid: resolve.aid ?? undefined,
+        part: resolve.part ?? 1,
+      })
+    } catch (cause) {
+      return fail(typeof cause?.code === 'string' ? cause.code : 'META_FAILED', String(cause?.message ?? cause))
+    }
+    if (!meta || meta.ok === false || !isPlainObject(meta.video)) {
+      return fail(meta?.code ?? 'META_FAILED', meta?.message ?? 'video metadata unavailable')
+    }
+    const video = meta.video
+    const part = Number.isInteger(video.part) && video.part > 0 ? video.part : Number(resolve.part) || 1
+    const fetchedAt = video.fetchedAt ?? isoOf(now)
+
+    let subtitles
+    try {
+      subtitles = await resolveTranscriptSource({
+        video,
+        ctx,
+        fetchPlatform: () => fetchSubtitles(client, { bvid: video.bvid, cid: video.cid }),
+      })
+    } catch (cause) {
+      subtitles = {
+        ok: false,
+        code: typeof cause?.code === 'string' ? cause.code : 'SUBTITLE_FETCH_FAILED',
+        message: String(cause?.message ?? cause),
+      }
+    }
+    const transcriptRows = normalizeRawSubtitleRows(subtitles?.subtitles)
+    const provenance =
+      typeof subtitles?.provenance === 'string' && subtitles.provenance ? subtitles.provenance : 'unknown'
+    const transcriptSource = subtitles?.transcriptSource ?? 'bilibili'
+    const transcriptAvailable = subtitles?.ok === true && transcriptRows.length > 0
+
+    function skipResult(record, extra = {}) {
+      const isInsufficient = record.status === 'insufficient'
+      const recordThreshold = Number.isFinite(Number(record.threshold)) ? Number(record.threshold) : threshold
+      const recordTier = record.tier || tier
+      const recordProvider = record.provider || provider || '未配置'
+      const recordModel = record.model || model || '未配置'
+      const reasons = Array.isArray(record.reasons)
+        ? record.reasons.filter((row) => typeof row === 'string' && row.trim()).slice(0, 3)
+        : []
+      let notice
+      if (isInsufficient) {
+        const missing = Array.isArray(record.missing)
+          ? record.missing.filter((row) => typeof row === 'string' && row.trim()).slice(0, 6)
+          : []
+        const parts = []
+        if (missing.length > 0) parts.push('缺少或不足：' + missing.join('；'))
+        if (reasons.length > 0) parts.push('原因：' + reasons.join('；'))
+        if (Number.isFinite(Number(record.score))) parts.push('总分 ' + record.score + ' / 当前阈值 ' + recordThreshold + '，差 ' + Math.max(0, Math.round((recordThreshold - Number(record.score)) * 10) / 10) + ' 分')
+        notice = '材料不足，本次未达到可查证成文的条件。' + parts.join('。') + '。未生成笔记、快照或原片备份，仅记入本地“未收录”记录（提供方 ' + recordProvider + ' / 模型 ' + recordModel + ' / 档位 ' + recordTier + '）。补足材料后可直接重试；收录判断阈值当前为 ' + recordThreshold + ' 分（默认 60，可在设置页手动调整）。'
+      } else {
+        const score = Number(record.score)
+        const diff = Number.isFinite(score) ? Math.max(0, Math.round((recordThreshold - score) * 10) / 10) : null
+        notice = '综合评分 ' + (Number.isFinite(score) ? score : '未知') + ' / 当前阈值 ' + recordThreshold + (diff === null ? '' : '，差 ' + diff + ' 分') + '，未达到收录标准。' +
+          (reasons.length > 0 ? '理由：' + reasons.join('；') + '。' : '') +
+          '本次未生成笔记、快照或原片备份，仅记入本地“未收录”记录（提供方 ' + recordProvider + ' / 模型 ' + recordModel + ' / 档位 ' + recordTier + '）。' +
+          '阈值默认 60，可在设置页手动调整；调整阈值后重试即可重新判断（阈值不变时命中同一缓存不会重复调用模型）。'
+      }
+      return {
+        ok: true,
+        mode: 'skipped',
+        created: false,
+        demo: false,
+        noNote: true,
+        assessment: record,
+        threshold: recordThreshold,
+        policyVersion: EDITORIAL_POLICY_VERSION,
+        tier: recordTier,
+        provider: recordProvider,
+        model: recordModel,
+        notice,
+        reason: {
+          code: record.reasonCode || (isInsufficient ? 'MATERIAL_INSUFFICIENT' : 'BELOW_THRESHOLD'),
+          message: notice,
+          ...(Array.isArray(record.missing) && record.missing.length ? { missing: record.missing } : {}),
+          ...(Array.isArray(record.reasons) && record.reasons.length ? { reasons: record.reasons } : {}),
+        },
+        capabilities: caps,
+        warnings,
+        ...extra,
+      }
+    }
+
+    if (!transcriptAvailable) {
+      const missing = ['字幕或语音转写']
+      const record = {
+        bvid: video.bvid,
+        part,
+        title: video.title,
+        status: 'insufficient',
+        score: null,
+        scores: null,
+        reasons: ['没有取得可用字幕或语音转写，无法逐字核对要点；未调用模型编造内容。'],
+        missing,
+        threshold,
+        rubricVersion: EDITORIAL_POLICY_VERSION,
+        policyVersion: EDITORIAL_POLICY_VERSION,
+        tier,
+        provider,
+        model,
+        fingerprint: editorialFingerprint({
+          policyVersion: EDITORIAL_POLICY_VERSION,
+          threshold,
+          tier,
+          provider,
+          model,
+          bvid: video.bvid,
+          part,
+          materialHash: sha256(JSON.stringify({ title: video.title, description: video.description ?? '', transcript: false })),
+        }),
+        reasonCode: subtitles?.code === 'NO_SUBTITLE' ? 'NO_SUBTITLE' : (subtitles?.code || 'MATERIAL_INSUFFICIENT'),
+      }
+      const written = recordAssessment(store.paths, record, { now })
+      if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
+      return skipResult(written.ok ? written.record : record, {
+        transcriptAttempts: Array.isArray(subtitles?.transcriptAttempts) ? subtitles.transcriptAttempts : [],
+      })
+    }
+
+    const danmaku = []
+    const comments = []
+    if (tier === 'community' || tier === 'web') {
+      let danmakuResult
+      try {
+        const danmakuLimit = Number.isInteger(config.editorialDanmakuLimit) && config.editorialDanmakuLimit > 0
+          ? config.editorialDanmakuLimit
+          : 1000
+        danmakuResult = await fetchDanmaku(client, { cid: video.cid, limit: danmakuLimit })
+      } catch (cause) {
+        danmakuResult = { ok: false, code: typeof cause?.code === 'string' ? cause.code : 'DANMAKU_FETCH_FAILED' }
+      }
+      if (danmakuResult?.ok) {
+        ;(Array.isArray(danmakuResult.rows) ? danmakuResult.rows : []).forEach((row, index) => {
+          if (!row || typeof row.text !== 'string' || !row.text.trim()) return
+          danmaku.push({
+            id: 'd_' + String(index + 1),
+            time: Number(row.time) || 0,
+            text: collapseWhitespace(row.text),
+          })
+        })
+        if (danmakuResult.truncated === true) addWarning(warnings, 'DANMAKU_TRUNCATED')
+      } else {
+        addWarning(warnings, 'DANMAKU_UNAVAILABLE')
+      }
+
+      let commentsResult
+      try {
+        const commentsLimit = Number.isInteger(config.editorialCommentsLimit) && config.editorialCommentsLimit > 0
+          ? config.editorialCommentsLimit
+          : 50
+        commentsResult = await fetchHotComments(client, {
+          aid: video.aid,
+          limit: commentsLimit,
+          includeReplies: true,
+          maxRequests: 120,
+        })
+      } catch (cause) {
+        commentsResult = { ok: false, code: typeof cause?.code === 'string' ? cause.code : 'COMMENTS_FETCH_FAILED' }
+      }
+      if (commentsResult?.ok) {
+        let commentIndex = 0
+        const pushComment = (row) => {
+          if (!row || typeof row.text !== 'string' || !row.text.trim()) return
+          commentIndex += 1
+          comments.push({
+            id: 'c_' + String(commentIndex),
+            text: collapseWhitespace(row.text),
+            likes: Number.isFinite(Number(row.like)) ? Number(row.like) : null,
+            sourceUrl: video.url + '#reply-' + String(commentIndex),
+          })
+        }
+        for (const item of Array.isArray(commentsResult.items) ? commentsResult.items : []) {
+          pushComment(item)
+          for (const reply of Array.isArray(item?.replies) ? item.replies : []) pushComment(reply)
+        }
+        if (commentsResult.truncated === true || (Array.isArray(commentsResult.warnings) && commentsResult.warnings.length > 0)) {
+          addWarning(warnings, 'COMMENTS_PARTIAL')
+        }
+      } else {
+        addWarning(warnings, 'COMMENTS_UNAVAILABLE')
+      }
+    }
+
+    const pack = {
+      video: {
+        bvid: video.bvid,
+        aid: video.aid,
+        cid: video.cid,
+        url: video.url,
+        title: video.title,
+        owner: video.owner ?? '',
+        durationSec: video.durationSec ?? 0,
+        part,
+        partTitle: video.partTitle ?? video.pageTitle ?? '',
+        description: typeof video.description === 'string' ? video.description : '',
+      },
+      fetchedAt,
+      provenance,
+      transcriptSource,
+      transcriptRows,
+      danmaku,
+      comments,
+      external: [],
+      warnings,
+    }
+
+    // ---- web tier: the default model's built-in web search ------------------
+    // No host-side search/fetch loop here: web instructions live in the
+    // assessment/synthesis prompts, and only the model's returned external
+    // evidence (validated below) can become a cited source.
+    let researchSummary = null
+    if (tier === 'web') {
+      researchSummary = {
+        mode: 'model_builtin',
+        pagesFetched: 0,
+        pagesCited: 0,
+        externalSourcesReported: 0,
+      }
+    }
+
+    const materialHash = sha256(JSON.stringify({
+      bvid: video.bvid,
+      part,
+      title: video.title,
+      description: video.description ?? '',
+      provenance,
+      transcriptRows,
+      danmaku: danmaku.map((row) => row.text),
+      comments: comments.map((row) => row.text),
+      external: [],
+    }))
+    const fingerprint = editorialFingerprint({
+      policyVersion: EDITORIAL_POLICY_VERSION,
+      threshold,
+      tier,
+      provider,
+      model,
+      bvid: video.bvid,
+      part,
+      materialHash,
+    })
+
+    const cached = findAssessment(store.paths, { bvid: video.bvid, part, fingerprint })
+    if (cached && (cached.status === 'not_worthy' || cached.status === 'insufficient')) {
+      return skipResult(cached, { cached: true, ...(researchSummary ? { research: researchSummary } : {}) })
+    }
+
+    let assessment = null
+    if (settings.assessment.enabled) {
+      const prompt = buildAssessmentPrompt(pack, { tier, threshold })
+      const answer = await askJson({
+        system: prompt.system,
+        prompt: prompt.prompt,
+        stage: '收录判断',
+        maxTokens: 2048,
+        timeoutMs: 120000,
+        check: (value) => {
+          if (!isPlainObject(value)) return { ok: false, errors: ['判断结果必须是 JSON 对象'] }
+          if (value.insufficient === true) {
+            const missing = Array.isArray(value.missing)
+              ? value.missing.filter((row) => typeof row === 'string' && row.trim()).map((row) => row.trim()).slice(0, 6)
+              : []
+            return { ok: true, value: { insufficient: true, missing: missing.length ? missing : ['当前材料不足以判断'] } }
+          }
+          const normalised = normaliseAssessment(value, threshold)
+          if (!normalised.ok) return { ok: false, errors: [normalised.code + ': ' + normalised.message] }
+          return { ok: true, value: { insufficient: false, assessment: normalised.assessment } }
+        },
+      })
+      if (!answer.ok) {
+        return { ...answer, warnings, retryable: answer.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && answer.code !== 'EDITORIAL_MODEL_ABORTED' }
+      }
+      if (answer.value.insufficient) {
+        const record = {
+          bvid: video.bvid,
+          part,
+          title: video.title,
+          status: 'insufficient',
+          score: null,
+          scores: null,
+          reasons: ['DeepSeek 认为现有材料不足以判断或成文。'],
+          missing: answer.value.missing,
+          threshold,
+          rubricVersion: EDITORIAL_POLICY_VERSION,
+          policyVersion: EDITORIAL_POLICY_VERSION,
+          tier,
+          provider,
+          model,
+          fingerprint,
+          reasonCode: 'MODEL_INSUFFICIENT_MATERIAL',
+        }
+        const written = recordAssessment(store.paths, record, { now })
+        if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
+        return skipResult(written.ok ? written.record : record, {
+          usedModel: { provider, model },
+          ...(researchSummary ? { research: researchSummary } : {}),
+        })
+      }
+      assessment = answer.value.assessment
+      if (assessment.verdict !== 'worth') {
+        const record = {
+          bvid: video.bvid,
+          part,
+          title: video.title,
+          status: 'not_worthy',
+          score: assessment.score,
+          scores: assessment.scores,
+          reasons: assessment.reasons,
+          threshold: assessment.threshold,
+          rubricVersion: assessment.rubricVersion,
+          policyVersion: EDITORIAL_POLICY_VERSION,
+          tier,
+          provider,
+          model,
+          fingerprint,
+          reasonCode: 'BELOW_THRESHOLD',
+        }
+        const written = recordAssessment(store.paths, record, { now })
+        if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
+        return skipResult(written.ok ? written.record : record, {
+          usedModel: { provider, model },
+          ...(researchSummary ? { research: researchSummary } : {}),
+        })
+      }
+    }
+
+    // ---- synthesis --------------------------------------------------------
+    ensureTemplatesSeeded(warnings)
+    const readTemplateById = makeTemplateReader()
+    const legacyDetected = detectTemplate({ title: video.title, request })
+    let candidateTemplateId = null
+    if (typeof templateId === 'string' && templateId && readTemplateById(templateId)?.ok) {
+      candidateTemplateId = templateId
+    } else {
+      const mappedId = templateIdForLegacyTemplate(legacyDetected)
+      if (mappedId && readTemplateById(mappedId)?.ok) candidateTemplateId = mappedId
+      else if (readTemplateById('cornell')?.ok) candidateTemplateId = 'cornell'
+      else {
+        const catalog = loadTemplateCatalog()
+        if (catalog.length > 0) candidateTemplateId = catalog[0].id
+      }
+    }
+    const templateInfo = candidateTemplateId ? readTemplateById(candidateTemplateId) : null
+    const templatePromptText = templateInfo && templateInfo.ok ? templateInfo.prompt : ''
+    const synthesisPrompt = buildSynthesisPrompt(pack, {
+      tier,
+      templateId: candidateTemplateId ?? '',
+      templatePrompt: templatePromptText,
+    })
+    const synthAnswer = await askJson({
+      system: synthesisPrompt.system,
+      prompt: synthesisPrompt.prompt,
+      stage: '成文写作',
+      // Evidence-bound drafts for longer tutorials need room beyond 16k; a
+      // max-effort reasoning setting can otherwise spend the cap on thinking
+      // and leave an empty reply. Synthesis uses a bounded low effort and
+      // enough headroom for the QwenWork route (393k output capability).
+      reasoningEffort: 'low',
+      maxTokens: 65536,
+      timeoutMs: 240000,
+      check: (value) => mapEditorialDraft(value, pack, { tier, fetchedAt: isoOf(now) }),
+    })
+    if (!synthAnswer.ok) return { ...synthAnswer, warnings, retryable: true }
+    const draft = synthAnswer.value
+    const citedExternalRefs = draft.references.filter((row) => row.kind === 'external' && typeof row.sourceUrl === 'string' && row.sourceUrl)
+    const citedExternalUrls = new Set(citedExternalRefs.map((row) => row.sourceUrl))
+    if (tier === 'web' && citedExternalUrls.size === 0) {
+      const missingNotice = '联网档（web）没有取得可引用的外部来源：模型本次未返回任何合法的 external 引用（需要 url、quote，title 可省略时取域名），因此不会输出假装联网的稿子。这不是视频不值得；未生成笔记、快照或原片备份，也未写入“未收录”记录，没有降档或伪造引用。请确认默认模型支持并实际使用自带网络搜索后重试，或到设置页把多信源改为 basic / community 档。'
+      return fail('EDITORIAL_WEB_SOURCES_MISSING', missingNotice, {
+        notice: missingNotice,
+        warnings,
+        provider,
+        model,
+        tier,
+        retryable: true,
+        ...(researchSummary ? { research: researchSummary } : {}),
+      })
+    }
+    if (researchSummary) {
+      researchSummary.pagesCited = citedExternalUrls.size
+      researchSummary.externalSourcesReported = citedExternalUrls.size
+    }
+
+    const templateSelection = selectTemplateForNote({
+      modelTemplateId: draft.templateId || candidateTemplateId,
+      modelTemplateData: draft.templateData,
+      legacyTemplate: legacyTemplateForId(candidateTemplateId, legacyDetected),
+      title: draft.title,
+      overview: draft.overview,
+      claims: draft.claims,
+      divergence: draft.divergence,
+      readTemplateById,
+    })
+    for (const warning of Array.isArray(templateSelection.warnings) ? templateSelection.warnings : []) {
+      addWarning(warnings, warning)
+    }
+
+    const subtitleLevel = effectiveSourceLevel('original', provenance)
+    const sources = [
+      {
+        id: 'source_1',
+        level: 'original',
+        title: video.title + ' · 原片',
+        url: video.url,
+        fetchedAt,
+        hash: sha256('original|' + video.bvid + '|' + video.cid + '|' + video.title),
+      },
+    ]
+    if (typeof subtitles?.sourceUrl === 'string' && subtitles.sourceUrl) {
+      sources.push({
+        id: 'source_' + String(sources.length + 1),
+        level: subtitleLevel,
+        title: '字幕转写 · ' + provenanceLabel(provenance),
+        url: subtitles.sourceUrl,
+        fetchedAt,
+        hash: sha256('subtitle|' + video.bvid + '|' + String(subtitles.language ?? '') + '|' + provenance),
+        provenance,
+      })
+    }
+    if (danmaku.length > 0 || comments.length > 0) {
+      sources.push({
+        id: 'source_' + String(sources.length + 1),
+        level: 'community',
+        title: '社区反应 · 评论 ' + String(comments.length) + ' 条 / 弹幕 ' + String(danmaku.length) + ' 条',
+        url: video.url,
+        fetchedAt,
+        hash: sha256('community|' + video.bvid + '|' + comments.map((row) => row.text).join('|') + '|' + danmaku.map((row) => row.text).join('|')),
+        provenance: 'human',
+      })
+    }
+    // Every cited model-reported external URL becomes its own source row, marked
+    // provenance 'ai' because the plugin validated the report but did not fetch it.
+    for (const ref of citedExternalRefs) {
+      if (sources.some((row) => row.url === ref.sourceUrl && row.level !== 'original')) continue
+      sources.push({
+        id: 'source_' + String(sources.length + 1),
+        level: ref.sourceLevel || webSourceLevel(ref.sourceUrl),
+        title: ref.title || ref.sourceUrl,
+        url: ref.sourceUrl,
+        fetchedAt: ref.fetchedAt || isoOf(now),
+        hash: sha256('model_builtin|' + ref.sourceUrl + '|' + String(ref.title || '')),
+        provenance: 'ai',
+      })
+    }
+
+    let existingNote = null
+    try {
+      const summaries = store.listNotes()
+      for (const summary of summaries) {
+        if (summary?.source?.bvid !== video.bvid) continue
+        const got = storeGetNote(store, summary.id)
+        if (!got?.note) continue
+        if (got.note.source?.cid === video.cid || got.note.source?.bvid === video.bvid) {
+          existingNote = got.note
+          break
+        }
+      }
+    } catch {
+      existingNote = null
+    }
+    const stamp = isoOf(now)
+    const composed = composeNote({
+      ...(existingNote ? { noteId: existingNote.id, createdAt: existingNote.createdAt ?? stamp } : {}),
+      title: draft.title,
+      titleSource: 'model',
+      overview: draft.overview,
+      template: templateSelection.legacyTemplate,
+      ...(templateSelection.templateId ? { templateId: templateSelection.templateId } : {}),
+      ...(templateSelection.templateVersion ? { templateVersion: templateSelection.templateVersion } : {}),
+      ...(isPlainObject(templateSelection.templateData) ? { templateData: templateSelection.templateData } : {}),
+      source: {
+        bvid: video.bvid,
+        aid: video.aid,
+        cid: video.cid,
+        url: video.url,
+        title: video.title,
+        owner: video.owner || '未知 UP 主',
+        durationSec: video.durationSec ?? 0,
+        part,
+        fetchedAt,
+        provenance,
+      },
+      claims: draft.claims,
+      anchors: draft.anchors,
+      references: draft.references,
+      divergence: draft.divergence,
+      sources,
+      citationIndex: draft.citationIndex,
+      now,
+      demo: false,
+      createdAt: existingNote?.createdAt ?? stamp,
+      updatedAt: stamp,
+    })
+    if (!composed.ok) {
+      return fail(composed.code ?? 'COMPOSE_FAILED', composed.message ?? 'note composition failed', {
+        errors: composed.errors,
+        retryable: false,
+        warnings,
+      })
+    }
+
+    let saved
+    let persisted
+    try {
+      saved = store.saveNote(composed.note, { preserveManual: true })
+      persisted = store.readNote(saved.note.id) ?? saved.note
+    } catch (cause) {
+      return fail(cause?.code ?? 'NOTE_WRITE_FAILED', String(cause?.message ?? cause), {
+        errors: cause?.details?.errors,
+        warnings,
+        retryable: true,
+      })
+    }
+
+    let transcriptSidecarSaved = false
+    if (transcriptRows.length > 0 && typeof store.saveTranscript === 'function') {
+      try {
+        store.saveTranscript(persisted.id, {
+          rows: transcriptRows,
+          bvid: video.bvid,
+          provenance,
+          transcriptSource,
+          ...(typeof subtitles?.language === 'string' && subtitles.language ? { language: subtitles.language } : {}),
+          ...(typeof subtitles?.sourceUrl === 'string' && subtitles.sourceUrl ? { sourceUrl: subtitles.sourceUrl } : video.url ? { sourceUrl: video.url } : {}),
+        })
+        transcriptSidecarSaved = true
+      } catch {
+        addWarning(warnings, 'TRANSCRIPT_SIDECAR_FAILED')
+      }
+    }
+
+    let finalNote = storeGetNote(store, persisted.id)?.note ?? persisted
+    const snapshotSetting = snapshotSettingsOf(config)
+    let snapshotSummary
+    if (snapshotSetting.enabled === false) {
+      snapshotSummary = { ok: true, status: 'disabled', warnings: [] }
+    } else {
+      let manifest = null
+      if (isPlainObject(finalNote?.snapshot) && typeof finalNote.snapshot.bvid === 'string') {
+        try {
+          const existing = readSnapshotManifest(store.paths, {
+            bvid: finalNote.snapshot.bvid,
+            p: finalNote.snapshot.p ?? 1,
+            capturedAt: finalNote.snapshot.capturedAt,
+          })
+          if (existing.ok) {
+            manifest = existing.manifest
+            snapshotSummary = {
+              ok: true,
+              status: 'reused',
+              dir: existing.dir,
+              ...snapshotManifestFields(existing.manifest),
+              warnings: [],
+            }
+          }
+        } catch {
+          manifest = null
+        }
+      }
+      if (!snapshotSummary) {
+        const collector = pickSnapshotCollector(ctx)
+        if (!collector || typeof collector.collectForNote !== 'function') {
+          snapshotSummary = {
+            ok: false,
+            status: 'failed',
+            code: 'SNAPSHOT_UNAVAILABLE',
+            warnings: ['SNAPSHOT_UNAVAILABLE'],
+          }
+        } else {
+          let collected
+          try {
+            collected = await collector.collectForNote({ note: finalNote, reason: 'editorial_run' })
+          } catch (cause) {
+            collected = {
+              ok: false,
+              status: 'failed',
+              code: typeof cause?.code === 'string' ? cause.code : 'SNAPSHOT_FAILED',
+              message: String(cause?.message ?? cause),
+              warnings: ['SNAPSHOT_FAILED'],
+            }
+          }
+          snapshotSummary = summarizeSnapshotResult(collected)
+          if (isPlainObject(collected?.manifest)) manifest = collected.manifest
+        }
+        for (const warning of snapshotSummary.warnings) addWarning(warnings, warning)
+        if (manifest && snapshotSummary.ok) {
+          const attached = attachSnapshotToPersistedNote(finalNote, manifest)
+          if (attached.ok) {
+            finalNote = attached.note
+            snapshotSummary = { ...snapshotSummary, noteUpdated: true }
+          } else {
+            addWarning(warnings, 'SNAPSHOT_NOTE_UPDATE_FAILED')
+            snapshotSummary = { ...snapshotSummary, noteUpdated: false }
+          }
+        }
+      }
+    }
+    lastSnapshots.set(finalNote.id, snapshotSummary)
+
+    const record = {
+      bvid: video.bvid,
+      part,
+      title: video.title,
+      status: 'included',
+      score: assessment ? assessment.score : null,
+      scores: assessment ? assessment.scores : null,
+      reasons: assessment ? assessment.reasons : ['未启用收录判断，直接进入多信源写作。'],
+      threshold,
+      rubricVersion: EDITORIAL_POLICY_VERSION,
+      policyVersion: EDITORIAL_POLICY_VERSION,
+      tier,
+      provider,
+      model,
+      fingerprint,
+      reasonCode: 'INCLUDED',
+      noteId: finalNote.id,
+    }
+    const writtenRecord = recordAssessment(store.paths, record, { now })
+    if (!writtenRecord.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
+    const assessmentRecord = writtenRecord.ok ? writtenRecord.record : record
+
+    return {
+      ok: true,
+      mode: 'live',
+      created: true,
+      demo: false,
+      provider,
+      model,
+      noteId: finalNote.id,
+      notePath: saved.jsonPath,
+      note: finalNote,
+      card: toNoteCard(finalNote),
+      pending: finalNote.pending,
+      quality: finalNote.quality,
+      titleSource: 'model',
+      overview: finalNote.overview ?? draft.overview,
+      templateId: templateSelection.templateId ?? finalNote.templateId ?? null,
+      templateVersion: templateSelection.templateVersion ?? finalNote.templateVersion ?? null,
+      warnings,
+      snapshot: snapshotSummary,
+      snapshotErrors: [...snapshotSummary.warnings],
+      transcriptSource,
+      transcriptSidecarSaved,
+      transcriptAttempts: Array.isArray(subtitles?.transcriptAttempts) ? subtitles.transcriptAttempts : [],
+      assessment: assessmentRecord,
+      synthesis: {
+        enabled: settings.synthesis.enabled === true,
+        tier,
+        provider,
+        model,
+        claimCount: Array.isArray(finalNote.claims) ? finalNote.claims.length : 0,
+        anchorCount: Array.isArray(finalNote.anchors) ? finalNote.anchors.length : 0,
+        referenceCount: Array.isArray(finalNote.references) ? finalNote.references.length : 0,
+        externalSourcesCited: citedExternalUrls.size,
+        ...(researchSummary ? { research: researchSummary } : {}),
+      },
+      ...(researchSummary ? { research: researchSummary } : {}),
+      editorial: {
+        policyVersion: EDITORIAL_POLICY_VERSION,
+        threshold,
+        assessmentEnabled: settings.assessment.enabled === true,
+        synthesisEnabled: settings.synthesis.enabled === true,
+        tier,
+        provider,
+        model,
+      },
+      notice: null,
+    }
+  }
+
+
+  async function executeTask({
+    request,
+    intent,
+    ctx,
+    allowDemo = true,
+    templateId = null,
+    templateData = null,
+    writing = null,
+  }) {
+    const requestHash = hashObject({ request, intent })
+    const read = readJournal(store)
+    const warnings = read.warning ? [read.warning] : []
+    let journal = read.journal
+    if (!journal || journal.requestHash !== requestHash) {
+      // Keep the previous node outputs as a cache: a new request only re-runs
+      // the nodes whose input hash or dependency outputs actually changed.
+      const carriedNodes = Array.isArray(read.journal?.nodes)
+        ? read.journal.nodes
+            .filter((node) => isPlainObject(node) && typeof node.id === 'string')
+            .map((node) => structuredClone(node))
+        : []
+      journal = newJournal({ request, intent, requestHash })
+      journal.nodes = carriedNodes
+    }
+    const runLog = { reused: [], executed: [] }
+
+    function persist() {
+      journal.updatedAt = isoOf(now)
+      safeJsonWrite(store.paths.tasksFile, journal)
+    }
+
+    function findNode(id) {
+      return journal.nodes.find((node) => node.id === id) ?? null
+    }
+
+    async function runNode({ id, op, dependsOn = [], input, execute, reuseCheck }) {
+      const dependencyHashes = {}
+      for (const dependency of dependsOn) {
+        const node = findNode(dependency)
+        dependencyHashes[dependency] = node?.stableOutputHash ?? node?.outputHash ?? null
+      }
+      const dependencyHash = hashObject(dependencyHashes)
+      const inputHash = hashObject(input ?? null)
+      const existing = findNode(id)
+      const reusable =
+        existing &&
+        existing.status === 'done' &&
+        existing.inputHash === inputHash &&
+        existing.dependencyHash === dependencyHash
+      if (reusable && (!reuseCheck || reuseCheck(existing))) {
+        runLog.reused.push(id)
+        return { reused: true, output: existing.output, node: existing }
+      }
+      let result
+      try {
+        result = await execute()
+      } catch (cause) {
+        result = fail('PIPELINE_EXCEPTION', String(cause?.message ?? cause))
+      }
+      if (!isPlainObject(result)) result = fail('PIPELINE_INVALID_RESULT', 'node returned no result')
+      const record = {
+        id,
+        op,
+        dependsOn: [...dependsOn],
+        inputHash,
+        dependencyHash,
+        status: result.ok === false ? 'failed' : 'done',
+        outputHash: hashObject(result),
+        stableOutputHash: stableHash(result),
+        output: result,
+        error:
+          result.ok === false
+            ? { code: result.code ?? 'UNKNOWN', message: String(result.message ?? '') }
+            : null,
+        updatedAt: isoOf(now),
+      }
+      const position = journal.nodes.findIndex((node) => node.id === id)
+      if (position >= 0) journal.nodes[position] = record
+      else journal.nodes.push(record)
+      persist()
+      runLog.executed.push(id)
+      return { reused: false, output: record.output, node: record }
+    }
+
+    function graphSummary() {
+      return {
+        taskId: journal.taskId,
+        request: journal.request,
+        intent: journal.intent,
+        journalPath: store.paths.tasksFile,
+        reused: [...runLog.reused],
+        executed: [...runLog.executed],
+        nodes: journal.nodes.map((node) => ({
+          id: node.id,
+          op: node.op,
+          status: node.status,
+          outputHash: node.outputHash,
+          error: node.error?.code ?? null,
+        })),
+      }
+    }
+
+    function attemptSummary(liveNodes) {
+      if (!liveNodes) return null
+      const nodes = {}
+      for (const [id, result] of Object.entries(liveNodes)) {
+        if (!result) continue
+        nodes[id] = {
+          status: result.node?.status ?? null,
+          reused: result.reused === true,
+          ok: result.output?.ok !== false,
+          code: result.output?.ok === false ? result.output.code ?? 'UNKNOWN' : null,
+          endpoint: result.output?.endpoint ?? null,
+          httpStatus: result.output?.status ?? null,
+        }
+      }
+      return { nodes }
+    }
+
+    function buildDemoFixtureNote() {
+      const fixturePath = path.join(store.paths.packageDir, DEMO_FIXTURE_RELATIVE)
+      const fixture = safeJsonRead(fixturePath)
+      if (!fixture.ok) {
+        return fail('FIXTURE_MISSING', 'the demo fixture could not be read', {
+          path: fixturePath,
+          cause: fixture.code,
+        })
+      }
+      let note
+      try {
+        note = structuredClone(fixture.data)
+      } catch (cause) {
+        return fail('FIXTURE_INVALID', String(cause?.message ?? cause))
+      }
+      note.demo = true
+      note.updatedAt = isoOf(now)
+      note.demoWarning = DEMO_WARNING
+      if (typeof note.body === 'string' && !note.body.startsWith(DEMO_BODY_PREFIX)) {
+        note.body = `${DEMO_BODY_PREFIX}\n\n${note.body}`
+      }
+      note = sealNoteIntegrity(note)
+      const validation = validateNote(note)
+      if (!validation.ok) {
+        return fail('FIXTURE_INVALID', 'the demo fixture does not validate', {
+          errors: validation.errors,
+        })
+      }
+      try {
+        const saved = store.saveNote(note, { preserveManual: true })
+        const persisted = store.readNote(saved.note.id)
+        return {
+          ok: true,
+          noteId: persisted.id,
+          notePath: saved.jsonPath,
+          markdownPath: saved.markdownPath,
+          note: persisted,
+          sourceSnapshots: persistSourceSnapshots(persisted),
+        }
+      } catch (cause) {
+        return fail(cause?.code ?? 'NOTE_WRITE_FAILED', String(cause?.message ?? cause), {
+          errors: cause?.details?.errors,
+        })
+      }
+    }
+
+    function demoResult(demoNode, { reason, liveNodes }) {
+      if (!demoNode.output?.ok) {
+        return fail(
+          demoNode.output?.code ?? 'DEMO_FIXTURE_FAILED',
+          demoNode.output?.message ?? 'demo fixture could not be used',
+          {
+            attempts: attemptSummary(liveNodes),
+            graph: graphSummary(),
+            errors: demoNode.output?.errors,
+          },
+        )
+      }
+      journal.demoNoteId = demoNode.output.noteId
+      persist()
+      const note = storeGetNote(store, demoNode.output.noteId)?.note ?? demoNode.output.note
+      return {
+        ok: true,
+        mode: 'demo',
+        demo: true,
+        reason,
+        noteId: demoNode.output.noteId,
+        notePath: demoNode.output.notePath,
+        note,
+        card: toNoteCard(note),
+        pending: note.pending,
+        quality: note.quality,
+        titleSource:
+          typeof note.titleSource === 'string' && note.titleSource ? note.titleSource : 'source',
+        templateId: typeof note.templateId === 'string' ? note.templateId : null,
+        templateVersion: typeof note.templateVersion === 'string' ? note.templateVersion : null,
+        snapshot: { ok: true, status: 'skipped', code: 'SNAPSHOT_DEMO', warnings: [] },
+        snapshotErrors: [],
+        warning: DEMO_WARNING,
+        warnings: [...warnings, DEMO_WARNING],
+        liveAttempt: attemptSummary(liveNodes),
+        graph: graphSummary(),
+      }
+    }
+
+    async function finishWithFallback({ reason, liveNodes }) {
+      // The poller runs unattended: a demo fixture written on a transient live
+      // failure would look like a real note. `allowDemo:false` therefore refuses
+      // the fallback outright, even when `config.demoFallback` is on.
+      if (allowDemo === false) {
+        return fail(
+          'LIVE_EVIDENCE_UNAVAILABLE',
+          'live evidence was insufficient and demo fallback is disabled for this run',
+          {
+            reason,
+            attempts: attemptSummary(liveNodes),
+            graph: graphSummary(),
+          },
+        )
+      }
+      if (!demoFallback) {
+        return fail(
+          'LIVE_EVIDENCE_UNAVAILABLE',
+          'live evidence was insufficient and demoFallback is disabled',
+          {
+            reason,
+            attempts: attemptSummary(liveNodes),
+            graph: graphSummary(),
+          },
+        )
+      }
+      const dependsOn = ['resolve', 'meta', 'subtitles', 'danmaku', 'comments'].filter((id) =>
+        findNode(id),
+      )
+      const demoNode = await runNode({
+        id: 'demo_fixture',
+        op: 'demo_fallback',
+        dependsOn,
+        input: { requestHash, fixture: DEMO_FIXTURE_RELATIVE },
+        execute: buildDemoFixtureNote,
+      })
+      return demoResult(demoNode, { reason, liveNodes })
+    }
+
+    function composeLiveNote({
+      request,
+      video,
+      subtitleRows,
+      danmakuResult,
+      commentsResult,
+      existingNote,
+      provenance = 'unknown',
+      verification = null,
+      subtitleSource = null,
+      legacyTemplate = null,
+      modelTemplate = null,
+      readTemplateById = null,
+      prebuiltClaims = null,
+      writing = null,
+    }) {
+      const subtitleLevel = effectiveSourceLevel('original', provenance)
+      const rawClaims = Array.isArray(prebuiltClaims)
+        ? prebuiltClaims
+        : subtitleClaimsWithFallback(subtitleRows, {
+            sourceLevel: subtitleLevel,
+            provenance,
+            minNeeded: minLiveAnchors,
+          })
+      if (rawClaims.length < minLiveAnchors) {
+        return fail('INSUFFICIENT_ANCHORS', 'not enough subtitle claims for a live note', {
+          available: rawClaims.length,
+          required: minLiveAnchors,
+        })
+      }
+      // Merged subtitle blocks already carry real start/end from the original
+      // rows; trust those instead of re-aligning the joined text to one line.
+      const aligned = rawClaims.map((claim) => ({ ...claim, quote: claim.subtitleText }))
+      const alignment = {
+        ok: true,
+        resolved: rawClaims.map((claim) => ({
+          id: claim.id,
+          quote: claim.subtitleText,
+          start: claim.start,
+          end: claim.end,
+          match: 'exact',
+          score: 1,
+          subtitle: claim.subtitleText,
+        })),
+        unresolved: [],
+      }
+      const noise = dedupeNoise(
+        {
+          danmaku: danmakuResult?.ok ? danmakuResult.rows : [],
+          comments: commentsResult?.ok ? commentsResult.comments : [],
+        },
+        { maxDanmaku, maxComments },
+      )
+      const noteId =
+        existingNote?.id ??
+        journal.liveNoteId ??
+        createNoteId(Date.parse(isoOf(now)) || Date.now())
+      const anchorPrefix = noteId.replace(/^note_/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12)
+      const anchorIdPrefix = anchorPrefix || 'live'
+      const sourceTitle = collapseWhitespace(video.title).slice(0, 120) || '视频证据笔记'
+      const writingWarnings = []
+      const hasWritingClaims =
+        writing !== null && writing && writing.claims !== undefined && writing.claims !== null
+      let modelEntries = null
+      let claimsFallback = false
+      if (hasWritingClaims) {
+        const resolvedWriting = resolveModelClaims({
+          claimsInput: writing.claims,
+          subtitleRows,
+          minNeeded: minLiveAnchors,
+        })
+        if (resolvedWriting.ok) modelEntries = resolvedWriting.entries
+        else {
+          claimsFallback = true
+          addWarning(writingWarnings, 'WRITING_FALLBACK')
+        }
+      }
+      let built
+      let claims
+      if (modelEntries) {
+        const modelItems = modelEntries.map((entry, index) => ({
+          id: 'claim_' + (index + 1),
+          quote: entry.quoteText,
+          subtitle: entry.quoteText,
+          start: entry.start,
+          end: entry.end,
+          sourceLevel: subtitleLevel,
+          provenance,
+          kind: 'subtitle',
+        }))
+        built = buildAnchors({
+          items: modelItems,
+          bvid: video.bvid,
+          danmaku: noise.danmaku,
+          comments: noise.comments,
+          sourceLevel: subtitleLevel,
+          provenance,
+          idPrefix: anchorIdPrefix,
+        })
+        const verifiedByQuote = new Map()
+        for (const row of Array.isArray(verification?.claims) ? verification.claims : []) {
+          if (!isPlainObject(row) || typeof row.quote !== 'string') continue
+          const key = normalizeQuoteForMatch(row.quote)
+          if (key && !verifiedByQuote.has(key)) verifiedByQuote.set(key, row)
+        }
+        claims = modelEntries.map((entry, index) => {
+          const number = index + 1
+          const id = 'claim_' + number
+          const anchorId = built.byClaim[id]
+          const verificationRow =
+            verifiedByQuote.get(normalizeQuoteForMatch(entry.quoteText)) ?? null
+          const highRisk =
+            isHighRiskClaim(entry.text) ||
+            isHighRiskClaim(entry.text + ' ' + entry.quoteText)
+          let pendingReason = null
+          if (!anchorId) pendingReason = 'SOURCE_MISSING'
+          else if (verificationRow?.status === 'contradicted') pendingReason = 'CONFLICT_UNRESOLVED'
+          else if (highRisk) {
+            if (verificationRow?.status === 'supported') pendingReason = null
+            else if (verificationRow?.status === 'low_confidence') pendingReason = 'LOW_CONFIDENCE'
+            else pendingReason = 'NO_SECOND_SOURCE'
+          }
+          if (pendingReason) {
+            return {
+              id,
+              text: entry.text,
+              cite: [],
+              anchors: anchorId ? [anchorId] : [],
+              unresolved: true,
+              pendingReason,
+            }
+          }
+          return {
+            id,
+            text: entry.text + '[' + number + ']',
+            cite: [number],
+            anchors: [anchorId],
+            unresolved: false,
+            pendingReason: null,
+          }
+        })
+      } else {
+        built = buildAnchors({
+          items: aligned.map((claim) => ({
+            id: claim.id,
+            quote: claim.subtitleText,
+            subtitle: claim.subtitleText,
+            start: claim.start,
+            end: claim.end,
+            sourceLevel: subtitleLevel,
+            provenance,
+            kind: 'subtitle',
+          })),
+          bvid: video.bvid,
+          danmaku: noise.danmaku,
+          comments: noise.comments,
+          sourceLevel: subtitleLevel,
+          provenance,
+          idPrefix: anchorIdPrefix,
+        })
+        if (built.anchors.length < minLiveAnchors) {
+          return fail('INSUFFICIENT_ANCHORS', 'not enough anchors could be built', {
+            anchors: built.anchors.length,
+            required: minLiveAnchors,
+          })
+        }
+        const verifiedById = new Map(
+          (Array.isArray(verification?.claims) ? verification.claims : [])
+            .filter((row) => isPlainObject(row) && typeof row.claimId === 'string')
+            .map((row) => [row.claimId, row]),
+        )
+        claims = aligned.map((claim, index) => {
+          const number = index + 1
+          const anchorId = built.byClaim[String(claim.id)]
+          const verificationRow = verifiedById.get(claim.id) ?? null
+          let pendingReason = null
+          if (!anchorId) pendingReason = 'SOURCE_MISSING'
+          else if (verificationRow?.status === 'contradicted') pendingReason = 'CONFLICT_UNRESOLVED'
+          else if (isHighRiskClaim(claim.subtitleText)) {
+            if (verificationRow?.status === 'supported') pendingReason = null
+            else if (verificationRow?.status === 'low_confidence') pendingReason = 'LOW_CONFIDENCE'
+            else pendingReason = 'NO_SECOND_SOURCE'
+          }
+          if (pendingReason) {
+            return {
+              id: 'claim_' + number,
+              text: claim.text,
+              cite: [],
+              anchors: anchorId ? [anchorId] : [],
+              unresolved: true,
+              pendingReason,
+            }
+          }
+          return {
+            id: 'claim_' + number,
+            text: claim.text + '[' + number + ']',
+            cite: [number],
+            anchors: [anchorId],
+            unresolved: false,
+            pendingReason: null,
+          }
+        })
+      }
+      const unresolvedSpecs = []
+      if (!commentsResult?.ok) {
+        unresolvedSpecs.push({
+          text: `评论区未能取得（${commentsResult?.code ?? 'UNKNOWN'}），相关旁证尚未补齐。`,
+          reason: mapReasonCode(commentsResult?.code),
+        })
+      } else if (noise.comments.length === 0) {
+        unresolvedSpecs.push({
+          text: '评论区暂时没有可用评论，相关旁证尚未补齐。',
+          reason: 'NO_COMMENTS',
+        })
+      }
+      if (!danmakuResult?.ok) {
+        unresolvedSpecs.push({
+          text: `弹幕未能取得（${danmakuResult?.code ?? 'UNKNOWN'}），当时的现场反应尚未补齐。`,
+          reason: mapReasonCode(danmakuResult?.code),
+        })
+      }
+      const unresolvedClaims = unresolvedSpecs.map((spec, index) => ({
+        id: `claim_${claims.length + index + 1}`,
+        text: spec.text,
+        cite: [],
+        anchors: [],
+        unresolved: true,
+        pendingReason: spec.reason,
+      }))
+      const marked = markUnresolved({
+        claims: [...claims, ...unresolvedClaims],
+        reasons: Object.fromEntries(
+          unresolvedClaims.map((claim) => [claim.id, claim.pendingReason]),
+        ),
+      })
+      const fetchedAt = video.fetchedAt ?? isoOf(now)
+      const sources = [
+        {
+          id: 'source_1',
+          level: 'original',
+          title: video.title + ' · 原片',
+          url: video.url,
+          fetchedAt,
+          hash: sha256('original|' + video.bvid + '|' + video.cid + '|' + video.title),
+        },
+      ]
+      const transcriptUrl =
+        typeof subtitleSource?.sourceUrl === 'string' ? subtitleSource.sourceUrl : null
+      if (transcriptUrl) {
+        sources.push({
+          id: 'source_' + (sources.length + 1),
+          level: subtitleLevel,
+          title: '字幕转写 · ' + provenanceLabel(provenance),
+          url: transcriptUrl,
+          fetchedAt,
+          hash: sha256(
+            'subtitle|' +
+              video.bvid +
+              '|' +
+              String(subtitleSource?.language ?? '') +
+              '|' +
+              provenance,
+          ),
+          provenance,
+        })
+      }
+      if (noise.comments.length > 0 || noise.danmaku.length > 0) {
+        sources.push({
+          id: 'source_' + (sources.length + 1),
+          level: 'community',
+          title:
+            '社区反应 · 评论 ' +
+            noise.comments.length +
+            ' 条 / 弹幕 ' +
+            noise.danmaku.length +
+            ' 条',
+          url: video.url,
+          fetchedAt,
+          hash: sha256(
+            'community|' +
+              video.bvid +
+              '|' +
+              noise.comments.join('|') +
+              '|' +
+              noise.danmaku.join('|'),
+          ),
+          provenance: 'human',
+        })
+      }
+      for (const row of Array.isArray(verification?.sources) ? verification.sources : []) {
+        if (!isPlainObject(row) || typeof row.url !== 'string' || !row.url) continue
+        sources.push({
+          id: 'source_' + (sources.length + 1),
+          level: externalSourceLevel(row.level),
+          title: typeof row.title === 'string' && row.title ? row.title : row.url,
+          url: row.url,
+          fetchedAt: typeof row.fetchedAt === 'string' ? row.fetchedAt : fetchedAt,
+          hash: typeof row.hash === 'string' ? row.hash : sha256(row.url),
+          provenance: 'unknown',
+        })
+      }
+      const divergenceCards = Array.isArray(verification?.divergence) ? verification.divergence : []
+      const skipModelWriting = claimsFallback || (hasWritingClaims && !modelEntries)
+      let finalTitle = sourceTitle
+      let titleSource = 'source'
+      let finalOverview = null
+      if (!skipModelWriting) {
+        if (writing && writing.title !== undefined && writing.title !== null) {
+          const checkedTitle = validateModelTitle(writing.title)
+          if (checkedTitle.ok) {
+            finalTitle = checkedTitle.title
+            titleSource = 'model'
+          } else {
+            addWarning(writingWarnings, 'TITLE_REJECTED')
+          }
+        }
+        if (writing && writing.overview !== undefined && writing.overview !== null) {
+          const checkedOverview = validateModelOverview(writing.overview)
+          if (checkedOverview.ok) finalOverview = checkedOverview.overview
+          else addWarning(writingWarnings, 'OVERVIEW_REJECTED')
+        }
+      }
+      const templateSelection = selectTemplateForNote({
+        modelTemplateId: modelTemplate?.templateId ?? null,
+        modelTemplateData: modelTemplate?.templateData ?? null,
+        legacyTemplate: legacyTemplate ?? detectTemplate({ title: video.title, request }),
+        title: finalTitle,
+        overview: finalOverview,
+        claims: marked.claims,
+        divergence: divergenceCards,
+        readTemplateById,
+      })
+      const composed = composeNote({
+        noteId,
+        title: finalTitle,
+        titleSource,
+        ...(finalOverview ? { overview: finalOverview } : {}),
+        template: templateSelection.legacyTemplate,
+        ...(templateSelection.templateId ? { templateId: templateSelection.templateId } : {}),
+        ...(templateSelection.templateVersion
+          ? { templateVersion: templateSelection.templateVersion }
+          : {}),
+        ...(isPlainObject(templateSelection.templateData)
+          ? { templateData: templateSelection.templateData }
+          : {}),
+        source: {
+          bvid: video.bvid,
+          aid: video.aid,
+          cid: video.cid,
+          url: video.url,
+          title: video.title,
+          owner: video.owner || '未知 UP 主',
+          durationSec: video.durationSec ?? 0,
+          fetchedAt,
+          provenance,
+        },
+        claims: marked.claims,
+        anchors: built.anchors,
+        divergence: divergenceCards,
+        sources,
+        citationIndex: Object.fromEntries(
+          built.anchors.map((anchor, index) => [String(index + 1), anchor.id]),
+        ),
+        now,
+        demo: false,
+        createdAt: existingNote?.createdAt ?? isoOf(now),
+        updatedAt: isoOf(now),
+      })
+      if (!composed.ok) return composed
+      composed.note.quality = {
+        ...(isPlainObject(composed.note.quality) ? composed.note.quality : {}),
+        secondSource: verification?.status ?? 'failed',
+      }
+      return {
+        ...composed,
+        alignment,
+        noiseStats: noise.stats,
+        verification,
+        templateId: templateSelection.templateId ?? null,
+        templateVersion: templateSelection.templateVersion ?? null,
+        templateWarnings: templateSelection.warnings,
+        writingWarnings,
+        titleSource,
+        overview: finalOverview,
+      }
+    }
+
+    // Demo mode never touches the network. A caller that disabled demo
+    // fallback (the poller) must not receive fixture content either.
+    if (mode === 'demo') {
+      if (allowDemo === false) {
+        return fail(
+          'LIVE_EVIDENCE_UNAVAILABLE',
+          'demo mode is disabled for this run and no live pipeline was configured',
+          { reason: { code: 'DEMO_DISABLED', stage: 'config' } },
+        )
+      }
+      const demoNode = await runNode({
+        id: 'demo_fixture',
+        op: 'demo_fallback',
+        input: { requestHash, fixture: DEMO_FIXTURE_RELATIVE },
+        execute: buildDemoFixtureNote,
+      })
+      return demoResult(demoNode, {
+        reason: { code: 'DEMO_MODE', stage: 'config' },
+        liveNodes: null,
+      })
+    }
+
+    const resolve = await runNode({
+      id: 'resolve',
+      op: 'resolve_input',
+      input: { request, intent },
+      execute: () =>
+        resolveInput(
+          { request, keyword: intent.objects[0] ?? request },
+          { client, ctx, config, now },
+        ),
+    })
+    if (!resolve.output?.ok) {
+      return finishWithFallback({
+        reason: { code: resolve.output?.code ?? 'RESOLVE_FAILED', stage: 'resolve' },
+        liveNodes: { resolve },
+      })
+    }
+
+    const meta = await runNode({
+      id: 'meta',
+      op: 'fetch_video_meta',
+      dependsOn: ['resolve'],
+      input: {
+        bvid: resolve.output.bvid ?? null,
+        aid: resolve.output.aid ?? null,
+        part: resolve.output.part ?? 1,
+      },
+      execute: () =>
+        fetchVideoMeta(client, {
+          bvid: resolve.output.bvid ?? undefined,
+          aid: resolve.output.aid ?? undefined,
+          part: resolve.output.part ?? 1,
+        }),
+    })
+    const video = meta.output?.ok ? meta.output.video : null
+    if (!video) {
+      return finishWithFallback({
+        reason: { code: meta.output?.code ?? 'META_FAILED', stage: 'meta' },
+        liveNodes: { resolve, meta },
+      })
+    }
+
+    const subtitles = await runNode({
+      id: 'subtitles',
+      op: 'fetch_subtitles',
+      dependsOn: ['meta'],
+      input: { bvid: video.bvid, cid: video.cid, transcript: transcriptSettingsOf(config) },
+      execute: () =>
+        resolveTranscriptSource({
+          video,
+          ctx,
+          fetchPlatform: () => fetchSubtitles(client, { bvid: video.bvid, cid: video.cid }),
+        }),
+    })
+    const danmaku = await runNode({
+      id: 'danmaku',
+      op: 'fetch_danmaku',
+      dependsOn: ['meta'],
+      input: { cid: video.cid, limit: maxDanmaku },
+      execute: () => fetchDanmaku(client, { cid: video.cid, limit: maxDanmaku }),
+    })
+    const comments = await runNode({
+      id: 'comments',
+      op: 'fetch_comments',
+      dependsOn: ['meta'],
+      input: { aid: video.aid, limit: maxComments },
+      execute: () => fetchComments(client, { aid: video.aid, limit: maxComments }),
+    })
+
+    const subtitleRows = subtitles.output?.ok ? subtitles.output.subtitles : []
+    const subtitleProvenanceValue = subtitles.output?.ok
+      ? subtitles.output.provenance ?? 'unknown'
+      : 'unknown'
+    const subtitleLevel = effectiveSourceLevel('original', subtitleProvenanceValue)
+    const availableClaims = subtitleClaimsWithFallback(subtitleRows, {
+      sourceLevel: subtitleLevel,
+      provenance: subtitleProvenanceValue,
+      minNeeded: minLiveAnchors,
+    })
+    if (availableClaims.length < minLiveAnchors) {
+      return finishWithFallback({
+        reason: {
+          code: subtitles.output?.ok ? 'INSUFFICIENT_ANCHORS' : subtitles.output?.code ?? 'NO_SUBTITLE',
+          stage: 'subtitles',
+          available: availableClaims.length,
+          required: minLiveAnchors,
+        },
+        liveNodes: { resolve, meta, subtitles, danmaku, comments },
+      })
+    }
+
+    const keyClaims = availableClaims
+      .filter((claim) => isHighRiskClaim(claim.subtitleText))
+      .slice(0, SECOND_SOURCE_MAX_CLAIMS)
+      .map((claim) => ({
+        claimId: claim.id,
+        quote: claim.subtitleText,
+        sourceLevel: claim.sourceLevel,
+        provenance: claim.provenance ?? subtitleProvenanceValue,
+      }))
+    const secondSource = await runNode({
+      id: 'second_source',
+      op: 'verify_second_source',
+      dependsOn: ['subtitles'],
+      input: {
+        bvid: video.bvid,
+        title: video.title,
+        claims: keyClaims.map((claim) => ({ claimId: claim.claimId, quote: claim.quote })),
+        provider: Boolean(ctx?.web && typeof ctx.web.search === 'function'),
+        maxClaims: SECOND_SOURCE_MAX_CLAIMS,
+        maxPages: SECOND_SOURCE_MAX_PAGES,
+      },
+      execute: () =>
+        verifySecondSource(
+          {
+            title: video.title,
+            claims: keyClaims,
+            maxClaims: SECOND_SOURCE_MAX_CLAIMS,
+            maxPages: SECOND_SOURCE_MAX_PAGES,
+          },
+          { ctx, config, now },
+        ),
+    })
+    const verificationOutput = isPlainObject(secondSource.output) ? secondSource.output : null
+    for (const warning of Array.isArray(verificationOutput?.warnings)
+      ? verificationOutput.warnings
+      : []) {
+      addWarning(warnings, warning)
+    }
+    if (verificationOutput?.ok === false) {
+      addWarning(warnings, 'SECOND_SOURCE_FAILED:' + String(verificationOutput.code ?? 'UNKNOWN'))
+    }
+
+    ensureTemplatesSeeded(warnings)
+    const templateCatalog = loadTemplateCatalog()
+    const readTemplateById = makeTemplateReader()
+    const legacyTemplate = detectTemplate({ title: video.title, request })
+    const modelTemplate = {
+      templateId: typeof templateId === 'string' && templateId ? templateId : null,
+      templateData: isPlainObject(templateData) ? templateData : null,
+    }
+
+    const existingNote = journal.liveNoteId ? store.getNote(journal.liveNoteId) : null
+    const composed = await runNode({
+      id: 'compose',
+      op: 'compose_note',
+      dependsOn: ['resolve', 'meta', 'subtitles', 'danmaku', 'comments', 'second_source'],
+      input: {
+        requestHash,
+        template: legacyTemplate,
+        templateId: modelTemplate.templateId,
+        templateDataHash: modelTemplate.templateData ? hashObject(modelTemplate.templateData) : null,
+        templateCatalog: templateCatalog.map((row) => row.brief),
+        maxClaims,
+        minLiveAnchors,
+        subtitleProvenance: subtitleProvenanceValue,
+        secondSourceStatus: verificationOutput?.status ?? 'failed',
+        writingHash: hashObject(writing ?? null),
+      },
+      execute: () =>
+        composeLiveNote({
+          request,
+          video,
+          subtitleRows,
+          danmakuResult: danmaku.output,
+          commentsResult: comments.output,
+          existingNote,
+          provenance: subtitleProvenanceValue,
+          verification: verificationOutput,
+          subtitleSource: subtitles.output,
+          legacyTemplate,
+          modelTemplate,
+          readTemplateById,
+          prebuiltClaims: availableClaims,
+          writing,
+        }),
+      })
+    if (!composed.output?.ok) {
+      return fail(
+        composed.output?.code ?? 'COMPOSE_FAILED',
+        composed.output?.message ?? 'note composition failed',
+        {
+          errors: composed.output?.errors,
+          attempts: attemptSummary({ resolve, meta, subtitles, danmaku, comments, second_source: secondSource }),
+          graph: graphSummary(),
+        },
+      )
+    }
+    for (const warning of Array.isArray(composed.output.templateWarnings)
+      ? composed.output.templateWarnings
+      : []) {
+      addWarning(warnings, warning)
+    }
+    for (const warning of Array.isArray(composed.output.writingWarnings)
+      ? composed.output.writingWarnings
+      : []) {
+      addWarning(warnings, warning)
+    }
+    const composedNote = composed.output.note
+    journal.liveNoteId = composedNote.id
+    persist()
+
+    const write = await runNode({
+      id: 'write',
+      op: 'write_note',
+      dependsOn: ['compose'],
+      input: {
+        noteId: composedNote.id,
+        noteHash: noteContentHash(composedNote),
+        secondSource: composedNote.quality?.secondSource ?? null,
+      },
+      reuseCheck: () => Boolean(journal.liveNoteId && store.existsNote(journal.liveNoteId)),
+      execute: () => {
+        try {
+          const saved = store.saveNote(composedNote, { preserveManual: true })
+          const persisted = store.readNote(saved.note.id)
+          return {
+            ok: true,
+            noteId: persisted.id,
+            notePath: saved.jsonPath,
+            markdownPath: saved.markdownPath,
+            contentHash: noteContentHash(persisted),
+            sourceSnapshots: persistSourceSnapshots(persisted),
+          }
+        } catch (cause) {
+          return fail(cause?.code ?? 'NOTE_WRITE_FAILED', String(cause?.message ?? cause), {
+            errors: cause?.details?.errors,
+          })
+        }
+      },
+    })
+    if (!write.output?.ok) {
+      return fail(
+        write.output?.code ?? 'NOTE_WRITE_FAILED',
+        write.output?.message ?? 'note could not be written',
+        {
+          errors: write.output?.errors,
+          attempts: attemptSummary({ resolve, meta, subtitles, danmaku, comments, second_source: secondSource }),
+          graph: graphSummary(),
+        },
+      )
+    }
+    // E3: keep the full subtitle rows next to the note so transcript_lookup
+    // works even when snapshots are disabled or were pruned. Best-effort: a
+    // sidecar failure is a warning and the snapshot fallback still applies.
+    let transcriptSidecarSaved = false
+    const sidecarRows = normalizeRawSubtitleRows(subtitles.output?.subtitles)
+    if (sidecarRows.length > 0 && typeof store.saveTranscript === 'function') {
+      try {
+        store.saveTranscript(write.output.noteId, {
+          rows: sidecarRows,
+          bvid: video.bvid,
+          provenance: subtitleProvenanceValue,
+          transcriptSource: subtitles.output?.transcriptSource ?? 'bilibili',
+          ...(typeof subtitles.output?.language === 'string' && subtitles.output.language ? { language: subtitles.output.language } : {}),
+          ...(typeof subtitles.output?.sourceUrl === 'string' && subtitles.output.sourceUrl ? { sourceUrl: subtitles.output.sourceUrl } : video.url ? { sourceUrl: video.url } : {}),
+        })
+        transcriptSidecarSaved = true
+      } catch {
+        addWarning(warnings, 'TRANSCRIPT_SIDECAR_FAILED')
+      }
+    }
+    let finalNote = storeGetNote(store, write.output.noteId)?.note ?? composedNote
+    const snapshotSetting = snapshotSettingsOf(config)
+    let snapshotSummary
+    if (snapshotSetting.enabled === false) {
+      snapshotSummary = { ok: true, status: 'disabled', warnings: [] }
+    } else {
+      let manifest = null
+      // A valid existing capture is reused, so a repeated run stays cheap.
+      if (isPlainObject(finalNote?.snapshot) && typeof finalNote.snapshot.bvid === 'string') {
+        try {
+          const existing = readSnapshotManifest(store.paths, {
+            bvid: finalNote.snapshot.bvid,
+            p: finalNote.snapshot.p ?? 1,
+            capturedAt: finalNote.snapshot.capturedAt,
+          })
+          if (existing.ok) {
+            manifest = existing.manifest
+            snapshotSummary = {
+              ok: true,
+              status: 'reused',
+              dir: existing.dir,
+              ...snapshotManifestFields(existing.manifest),
+              warnings: [],
+            }
+          }
+        } catch {
+          manifest = null
+        }
+      }
+      if (!snapshotSummary) {
+        const collector = pickSnapshotCollector(ctx)
+        if (!collector || typeof collector.collectForNote !== 'function') {
+          snapshotSummary = {
+            ok: false,
+            status: 'failed',
+            code: 'SNAPSHOT_UNAVAILABLE',
+            warnings: ['SNAPSHOT_UNAVAILABLE'],
+          }
+        } else {
+          let collected
+          try {
+            collected = await collector.collectForNote({ note: finalNote, reason: 'run_auto' })
+          } catch (cause) {
+            collected = {
+              ok: false,
+              status: 'failed',
+              code: typeof cause?.code === 'string' ? cause.code : 'SNAPSHOT_FAILED',
+              message: String(cause?.message ?? cause),
+              warnings: ['SNAPSHOT_FAILED'],
+            }
+          }
+          snapshotSummary = summarizeSnapshotResult(collected)
+          if (isPlainObject(collected?.manifest)) manifest = collected.manifest
+        }
+        for (const warning of snapshotSummary.warnings) addWarning(warnings, warning)
+        if (manifest && snapshotSummary.ok) {
+          const attached = attachSnapshotToPersistedNote(finalNote, manifest)
+          if (attached.ok) {
+            finalNote = attached.note
+            snapshotSummary = { ...snapshotSummary, noteUpdated: true }
+          } else {
+            addWarning(warnings, 'SNAPSHOT_NOTE_UPDATE_FAILED')
+            snapshotSummary = { ...snapshotSummary, noteUpdated: false }
+          }
+        }
+      }
+    }
+    lastSnapshots.set(finalNote.id, snapshotSummary)
+    const finalTitleSource =
+      finalNote.titleSource ?? composed.output.titleSource ?? 'source'
+    const finalOverview = finalNote.overview ?? composed.output.overview ?? null
+    return {
+      ok: true,
+      mode: 'live',
+      demo: false,
+      noteId: write.output.noteId,
+      notePath: write.output.notePath,
+      note: finalNote,
+      card: toNoteCard(finalNote),
+      pending: finalNote.pending,
+      quality: finalNote.quality,
+      titleSource: finalTitleSource,
+      ...(finalOverview ? { overview: finalOverview } : {}),
+      templateId: composed.output.templateId ?? finalNote.templateId ?? null,
+      templateVersion: finalNote.templateVersion ?? null,
+      warnings,
+      snapshot: snapshotSummary,
+      snapshotErrors: [...snapshotSummary.warnings],
+      secondSource: summarizeSecondSource(secondSource),
+      transcriptSource: subtitles.output?.transcriptSource ?? 'bilibili',
+      transcriptSidecarSaved,
+      transcriptAttempts: Array.isArray(subtitles.output?.transcriptAttempts) ? subtitles.output.transcriptAttempts : [],
+      alignment: composed.output.alignment,
+      noiseStats: composed.output.noiseStats,
+      graph: graphSummary(),
+    }
+  }
+
+  /**
+   * Read-only two-step writing helper: resolve -> meta -> subtitles only.
+   * Never writes a note, snapshot, journal or liveNoteId.
+   */
+  async function executeBrief({ request, intent, ctx }) {
+    let resolve
+    try {
+      resolve = await resolveInput(
+        { request, keyword: intent.objects[0] ?? request },
+        { client, ctx, config, now },
+      )
+    } catch (cause) {
+      return fail(
+        typeof cause?.code === 'string' ? cause.code : 'RESOLVE_FAILED',
+        String(cause?.message ?? cause),
+      )
+    }
+    if (!resolve || resolve.ok === false) {
+      return fail(resolve?.code ?? 'RESOLVE_FAILED', resolve?.message ?? 'resolve failed')
+    }
+    let meta
+    try {
+      meta = await fetchVideoMeta(client, {
+        bvid: resolve.bvid ?? undefined,
+        aid: resolve.aid ?? undefined,
+        part: resolve.part ?? 1,
+      })
+    } catch (cause) {
+      return fail(
+        typeof cause?.code === 'string' ? cause.code : 'META_FAILED',
+        String(cause?.message ?? cause),
+      )
+    }
+    if (!meta || meta.ok === false || !isPlainObject(meta.video)) {
+      return fail(meta?.code ?? 'META_FAILED', meta?.message ?? 'video metadata unavailable')
+    }
+    const video = meta.video
+    let subtitles
+    try {
+      subtitles = await resolveTranscriptSource({
+        video,
+        ctx,
+        fetchPlatform: () => fetchSubtitles(client, { bvid: video.bvid, cid: video.cid }),
+      })
+    } catch (cause) {
+      return fail(
+        typeof cause?.code === 'string' ? cause.code : 'SUBTITLE_FETCH_FAILED',
+        String(cause?.message ?? cause),
+      )
+    }
+    if (!subtitles || subtitles.ok === false) {
+      return fail(
+        subtitles?.code ?? 'NO_SUBTITLE',
+        subtitles?.message ?? 'subtitles unavailable',
+        Array.isArray(subtitles?.transcriptAttempts) ? { transcriptAttempts: subtitles.transcriptAttempts } : {},
+      )
+    }
+    const subtitleRows = Array.isArray(subtitles.subtitles) ? subtitles.subtitles : []
+    const provenance =
+      typeof subtitles.provenance === 'string' && subtitles.provenance
+        ? subtitles.provenance
+        : 'unknown'
+    const sourceLevel = effectiveSourceLevel('original', provenance)
+    const claims = subtitleClaimsWithFallback(subtitleRows, {
+      sourceLevel,
+      provenance,
+      minNeeded: minLiveAnchors,
+    })
+    const rows = normalizeRawSubtitleRows(subtitleRows)
+    const transcript = []
+    let chars = 0
+    let truncated = false
+    for (const row of rows) {
+      if (transcript.length >= WRITING_LIMITS.transcriptMaxRows) {
+        truncated = true
+        break
+      }
+      if (chars + row.text.length > WRITING_LIMITS.transcriptMaxChars) {
+        truncated = true
+        break
+      }
+      transcript.push({ start: row.start, end: row.end, text: row.text })
+      chars += row.text.length
+    }
+    return {
+      ok: true,
+      mode: 'brief',
+      brief: {
+        video: {
+          bvid: video.bvid,
+          aid: video.aid,
+          cid: video.cid,
+          title: video.title,
+          owner: video.owner,
+          durationSec: video.durationSec,
+        },
+        candidates: claims.map((claim, index) => ({
+          claimId: claim.id ?? `claim_${index + 1}`,
+          text: claim.text,
+          start: claim.start,
+          end: claim.end,
+          highRisk: isHighRiskClaim(claim.subtitleText ?? claim.text),
+        })),
+        transcript,
+        truncated,
+        transcriptTruncated: truncated,
+        provenance,
+        sourceLevel,
+        transcriptSource: subtitles.transcriptSource ?? 'bilibili',
+        ...(subtitles.providerName ? { asrProvider: { id: subtitles.providerId ?? null, name: subtitles.providerName, location: subtitles.providerLocation ?? null } } : {}),
+        ...(Array.isArray(subtitles.transcriptAttempts) ? { transcriptAttempts: subtitles.transcriptAttempts } : {}),
+      },
+    }
+  }
+
+  return {
+    store,
+    paths: store.paths,
+    config,
+    mode,
+
+    /** Run one request end to end. Never throws for expected failures. */
+    async run({
+      request,
+      ctx: runCtx = {},
+      allowDemo = true,
+      templateId,
+      templateData,
+      brief = false,
+      title,
+      overview,
+      claims,
+    } = {}) {
+      const ctx = { ...baseCtx, ...(isPlainObject(runCtx) ? runCtx : {}) }
+      const normalized = normalizeRequest(request)
+      if (!normalized) {
+        return fail('REQUEST_REQUIRED', 'bili_notes.run needs a one-sentence request')
+      }
+      if (templateId !== undefined && templateId !== null && typeof templateId !== 'string') {
+        return fail('INVALID_TEMPLATE_ID', 'templateId must be a string')
+      }
+      if (
+        templateData !== undefined &&
+        templateData !== null &&
+        !isPlainObject(templateData)
+      ) {
+        return fail('INVALID_TEMPLATE_DATA', 'templateData must be an object')
+      }
+      const normalizedTemplateId =
+        typeof templateId === 'string' && templateId.trim() ? templateId.trim() : null
+      const normalizedTemplateData = isPlainObject(templateData) ? templateData : null
+      const editorialSettings = editorialSettingsOf(config)
+      const editorialActive = editorialSettingsActive(editorialSettings)
+      if (editorialActive) {
+        const supplied = []
+        if (title !== undefined && title !== null) supplied.push('title')
+        if (overview !== undefined && overview !== null) supplied.push('overview')
+        if (claims !== undefined && claims !== null) supplied.push('claims')
+        if (templateData !== undefined && templateData !== null) supplied.push('templateData')
+        if (supplied.length > 0) {
+          return fail(
+            'EDITORIAL_CALLER_CONTENT_REJECTED',
+            '判断或多信源开关已打开，笔记由服务端 DeepSeek 流水线负责；调用方不能传 ' + supplied.join('、') + ' 绕过。请只传 request（可选 templateId 作模板建议）。',
+            { rejectedFields: supplied, nothingWritten: true },
+          )
+        }
+        if (brief === true) {
+          return fail(
+            'BRIEF_DISABLED_IN_EDITORIAL_MODE',
+            '判断或多信源开关已打开，旧的 brief 两步写作已停用；请直接调用 run({request})，由服务端后台调用 DeepSeek 判断并成文。',
+            { nothingWritten: true },
+          )
+        }
+      }
+      if (normalizedTemplateId || normalizedTemplateData) {
+        const templateCredentialCheck = assertCredentialFree(
+          { templateId: normalizedTemplateId, templateData: normalizedTemplateData },
+          'template',
+        )
+        if (!templateCredentialCheck.ok) {
+          return fail(
+            'CREDENTIAL_IN_PAYLOAD',
+            'templateData looks like it contains a credential; nothing was written',
+            { path: templateCredentialCheck.path },
+          )
+        }
+      }
+      const hasTitle = title !== undefined && title !== null
+      const hasOverview = overview !== undefined && overview !== null
+      const hasClaims = claims !== undefined && claims !== null
+      const writing =
+        hasTitle || hasOverview || hasClaims
+          ? {
+              ...(hasTitle ? { title } : {}),
+              ...(hasOverview ? { overview } : {}),
+              ...(hasClaims ? { claims } : {}),
+            }
+          : null
+      const credentialCheck = assertCredentialFree(
+        {
+          request: normalized,
+          ...(hasTitle ? { title } : {}),
+          ...(hasOverview ? { overview } : {}),
+          ...(hasClaims ? { claims } : {}),
+        },
+        'request',
+      )
+      if (!credentialCheck.ok) {
+        return fail(
+          'CREDENTIAL_IN_PAYLOAD',
+          'the request looks like it contains a credential; nothing was written',
+          { path: credentialCheck.path },
+        )
+      }
+      const intent = parseIntent(normalized)
+      const briefRequested = brief === true
+      return runSerialized(async () => {
+        try {
+          if (editorialActive) {
+            return await executeEditorial({
+              request: normalized,
+              intent,
+              ctx,
+              templateId: normalizedTemplateId,
+            })
+          }
+          if (briefRequested) {
+            return await executeBrief({ request: normalized, intent, ctx })
+          }
+          return await executeTask({
+            request: normalized,
+            intent,
+            ctx,
+            allowDemo: allowDemo !== false,
+            templateId: normalizedTemplateId,
+            templateData: normalizedTemplateData,
+            writing,
+          })
+        } catch (cause) {
+          return fail('PIPELINE_FAILED', String(cause?.message ?? cause))
+        }
+      })
+    },
+
+    /** Last snapshot summary recorded for one note (used by poll/rule tools). */
+    getSnapshotSummary(noteId) {
+      return typeof noteId === 'string' && lastSnapshots.has(noteId)
+        ? lastSnapshots.get(noteId)
+        : null
+    },
+
+    kbSearch(query, searchOptions = {}) {
+      return storeKbSearch(store, query, searchOptions)
+    },
+
+    getNote(id) {
+      return storeGetNote(store, id)
+    },
+
+    /** Read-only local assessment list (never contains transcript/page text). */
+    listAssessments(options = {}) {
+      return listAssessments(store.paths, options)
+    },
+
+    status() {
+      const read = readJournal(store)
+      const journal = read.journal
+      let snapshotsSummary = {
+        ok: true,
+        items: [],
+        totals: { count: 0, htmlBytes: 0, videoBytes: 0, totalBytes: 0 },
+      }
+      try {
+        snapshotsSummary = summarizeSnapshots(store.paths)
+      } catch {
+        // Status must stay readable even if snapshots/ cannot be listed.
+      }
+      let templatesSummary = []
+      try {
+        const listed = listTemplates(store.paths)
+        templatesSummary = (Array.isArray(listed?.templates) ? listed.templates : [])
+          .filter((row) => row?.valid)
+          .map((row) => ({
+            id: row.id,
+            name: row.name,
+            kind: row.kind,
+            when: row.when,
+            version: row.version,
+            builtin: row.builtin,
+          }))
+      } catch {
+        templatesSummary = []
+      }
+      const snapshotSettings = snapshotSettingsOf(config)
+      const settingsView = {
+        receiptDefaultOpen:
+          typeof config?.reading?.receiptDefaultOpen === 'boolean'
+            ? config.reading.receiptDefaultOpen
+            : true,
+        snapshot: {
+          enabled: snapshotSettings.enabled,
+          videoBackup: snapshotSettings.videoBackup,
+          hotCommentsLimit: snapshotSettings.hotCommentsLimit,
+          videoQuality: snapshotSettings.videoQuality,
+          videoMaxHeight: snapshotSettings.videoMaxHeight,
+          videoBitrateKbps: snapshotSettings.videoBitrateKbps,
+        },
+      }
+      return {
+        ok: true,
+        mode,
+        demoFallback,
+        workspace: store.paths.workspaceRoot,
+        dataRoot: store.paths.dataRoot,
+        journalPath: store.paths.tasksFile,
+        snapshots: snapshotsSummary,
+        templates: templatesSummary,
+        settings: settingsView,
+        lastTask: journal
+          ? {
+              taskId: journal.taskId,
+              request: journal.request,
+              intent: journal.intent,
+              nodeCount: journal.nodes.length,
+              failed: journal.nodes
+                .filter((node) => node.status === 'failed')
+                .map((node) => node.id),
+            }
+          : null,
+      }
+    },
+  }
+}
+
+/**
+ * Standalone knowledge-base reads over one store. The orchestrator instance
+ * exposes bound versions too; these named exports keep the HTTP host simple.
+ */
+export const kbSearch = storeKbSearch
+export const getNote = storeGetNote
+
+/**
+ * Verification hook: run the offline demo into a (usually temporary) workspace.
+ * The result is the normal orchestrator result, with the note already on disk.
+ */
+export async function runDemo({
+  workspacePath,
+  request = '关于辣子鸡的教程',
+  now,
+  config = {},
+  dataDirName,
+  packageDir,
+  cwd,
+} = {}) {
+  const clock =
+    typeof now === 'function' ? now : now === undefined ? () => new Date() : () => now
+  const store = createStore({
+    workspacePath,
+    dataDirName,
+    packageDir,
+    cwd,
+    now: clock,
+  })
+  const orchestrator = createOrchestrator({
+    store,
+    config: { ...config, mode: 'demo' },
+    now: clock,
+  })
+  return orchestrator.run({ request })
+}
+
+/**
+ * Bind every atomic source/compose operation for callers that need them as
+ * services (the model-facing tools only expose `run`, `kb_search`, `status`).
+ */
+export function createOperations({
+  store,
+  config = {},
+  ctx = {},
+  client,
+  now = () => new Date(),
+  fetchImpl,
+} = {}) {
+  const bili =
+    client ??
+    createBiliClient({
+      fetchImpl: fetchImpl ?? ctx?.fetch,
+      now,
+      userAgent: config.userAgent,
+      referer: config.referer,
+      timeoutMs: config.timeoutMs,
+    })
+  return Object.freeze({
+    resolve_input: (input) => resolveInput(input, { client: bili, ctx, config, now }),
+    fetch_video_meta: (input) => fetchVideoMeta(bili, input),
+    fetch_subtitles: (input) => fetchSubtitles(bili, input),
+    fetch_danmaku: (input) => fetchDanmaku(bili, input),
+    fetch_comments: (input) => fetchComments(bili, input),
+    fetch_short_link: (input) => fetchShortLink(bili, input),
+    search_bili: (input) => searchBili(bili, input),
+    search_web: (input) => searchWeb(input, { ctx }),
+    fetch_page: (input) =>
+      fetchPage(input, { ctx, config, fetchImpl: fetchImpl ?? ctx?.fetch, now }),
+    verify_second_source: (input) => verifySecondSource(input, { ctx, config, now }),
+    transcribe: (input) => transcribe(input, { ctx, config }),
+    ocr_frames: (input) => ocrFrames(input, { ctx }),
+    download_video: (input) => downloadVideo(input, { ctx, config, store }),
+    snapshot: (input) => snapshot(input, { store, now }),
+    replay_frame: (input) => replayFrame(input, { ctx, config, store }),
+    align_citation: (input) => alignCitationOperation(input),
+    align_citation_markers: (input) => alignCitationMarkers(input),
+    align_citations: (input) => alignCitations(input),
+    dedupe_noise: (input, options) => dedupeNoise(input, options),
+    rank_sources: (items) => rankSources(items),
+    build_claims_from_subtitles: (input) => buildClaimsFromSubtitles(input),
+    build_anchors: (input) => buildAnchors(input),
+    build_divergence_cards: (input) => buildDivergenceCards(input),
+    mark_unresolved: (input) => markUnresolved(input),
+    compose_note: (input) => composeNote(input),
+    detect_template: (input) => detectTemplate(input),
+    apply_source_level_wording: (text, level, options) =>
+      applySourceLevelWording(text, level, options),
+    parse_intent: (request) => parseIntent(request),
+    kb_search: (query, searchOptions) => storeKbSearch(store, query, searchOptions),
+    kb_get_note: (id) => storeGetNote(store, id),
+  })
+}

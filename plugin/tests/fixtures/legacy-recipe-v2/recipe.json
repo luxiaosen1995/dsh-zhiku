@@ -1,0 +1,65 @@
+{
+  "id": "recipe",
+  "name": "做法型",
+  "kind": "教程 / 做法",
+  "when": [
+    "教程",
+    "做法",
+    "菜谱",
+    "how-to",
+    "步骤"
+  ],
+  "fields": [
+    {
+      "key": "outcome",
+      "label": "一句话要点",
+      "type": "text"
+    },
+    {
+      "key": "ingredients",
+      "label": "用料",
+      "type": "ingredients",
+      "max": 24
+    },
+    {
+      "key": "params",
+      "label": "关键参数",
+      "type": "kv",
+      "max": 4
+    },
+    {
+      "key": "steps",
+      "label": "步骤",
+      "type": "steps",
+      "ordered": true,
+      "max": 12,
+      "anchor": "timecode",
+      "required": true
+    },
+    {
+      "key": "cautions",
+      "label": "注意事项",
+      "type": "cautions",
+      "status": [
+        "conflict",
+        "pending"
+      ]
+    },
+    {
+      "key": "practice",
+      "label": "已核验 · 待实践",
+      "type": "checklist",
+      "extra": "reviewDate"
+    }
+  ],
+  "evidence": {
+    "anchor": "required",
+    "status": [
+      "verified",
+      "pending",
+      "conflict"
+    ],
+    "noAnchor": "warn"
+  },
+  "prompt": "recipe.prompt.md"
+}

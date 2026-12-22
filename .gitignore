@@ -1,0 +1,11 @@
+node_modules/
+*.log
+*.tgz
+release/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+coverage/
+tmp/

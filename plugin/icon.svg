@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Bilibili notes">
+  <rect width="64" height="64" rx="14" fill="#f8f2e6"/>
+  <path d="M16 17h32a4 4 0 0 1 4 4v25a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4Z" fill="none" stroke="#24211c" stroke-width="2.4"/>
+  <path d="M20 25.5h16M20 32h24M20 38.5h18" stroke="#24211c" stroke-width="2.1" stroke-linecap="round"/>
+  <circle cx="47" cy="43" r="9" fill="#a23928"/>
+  <path d="M44 39.5v7l6-3.5-6-3.5Z" fill="#f8f2e6"/>
+  <path d="M23 48h10" stroke="#a23928" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

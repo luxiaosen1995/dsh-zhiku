@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "id": "note_demo_lajizi",
+  "title": "辣子鸡：复炸、糍粑辣椒与一撮糖",
+  "template": "cooking",
+  "createdAt": "2026-12-10T04:00:00.000Z",
+  "updatedAt": "2026-12-10T04:00:00.000Z",
+  "demo": true,
+  "source": {
+    "bvid": "BV1cZWu6ZENJ",
+    "aid": 0,
+    "cid": 0,
+    "url": "https://www.bilibili.com/video/BV1cZWu6ZENJ",
+    "title": "《吃懂一只鸡01》辣子鸡：传统辣子鸡要炸干？我这只 90 天的嫩鸡，不行",
+    "owner": "演示来源（未绑定 UP 主）",
+    "durationSec": 275,
+    "fetchedAt": "2026-12-10T04:00:00.000Z"
+  },
+  "body": "这条视频把辣子鸡拆成三步：选肉、处理辣椒、两次油炸。\n\n鸡腿肉比鸡胸更适合，带皮切成两厘米见方，腌二十分钟，让盐先进入肉里。[1]\n\n辣椒先剪段、去籽，再用温水泡软；这样下锅时香气出得来，又不容易糊。[2]\n\n第一次油炸让肉定型，第二次高温复炸让表皮变脆。比起盯着秒数，更该盯油温和颜色。[3]\n\n原片没有加糖。两条高赞评论建议用一小撮糖提鲜，但这个说法还没有第二来源。\n\n花椒青红各半、出锅前补花椒油，来自评论区；目前只找到一条可回查的表述。\n\n鸡肉要不要先焯水，原片和第三方长文有不同做法。这里把双方并排保留，不替读者选边。",
+  "claims": [
+    {
+      "id": "claim_1",
+      "text": "鸡腿肉比鸡胸更适合，带皮切成两厘米见方，腌二十分钟，让盐先进入肉里。[1]",
+      "cite": [1],
+      "anchors": ["anchor_1"],
+      "unresolved": false,
+      "pendingReason": null
+    },
+    {
+      "id": "claim_2",
+      "text": "辣椒先剪段、去籽，再用温水泡软；这样下锅时香气出得来，又不容易糊。[2]",
+      "cite": [2],
+      "anchors": ["anchor_2"],
+      "unresolved": false,
+      "pendingReason": null
+    },
+    {
+      "id": "claim_3",
+      "text": "第一次油炸让肉定型，第二次高温复炸让表皮变脆。比起盯着秒数，更该盯油温和颜色。[3]",
+      "cite": [3],
+      "anchors": ["anchor_3"],
+      "unresolved": false,
+      "pendingReason": null
+    },
+    {
+      "id": "claim_4",
+      "text": "原片没有加糖。两条高赞评论建议用一小撮糖提鲜，但这个说法还没有第二来源。",
+      "cite": [],
+      "anchors": [],
+      "unresolved": true,
+      "pendingReason": "NO_SECOND_SOURCE"
+    },
+    {
+      "id": "claim_5",
+      "text": "花椒青红各半、出锅前补花椒油，来自评论区；目前只找到一条可回查的表述。",
+      "cite": [],
+      "anchors": [],
+      "unresolved": true,
+      "pendingReason": "LOW_CONFIDENCE"
+    }
+  ],
+  "anchors": [
+    {
+      "id": "anchor_1",
+      "start": 42,
+      "end": 49,
+      "quote": "鸡腿肉比鸡胸更适合，带皮切成两厘米见方，腌二十分钟。",
+      "sourceLevel": "original",
+      "kind": "subtitle",
+      "evidence": {
+        "subtitle": "鸡腿肉比鸡胸更适合，带皮切成两厘米见方，腌二十分钟。",
+        "danmaku": ["带皮更香", "两厘米好入口"],
+        "comments": ["我按这个大小做过，受热比较均匀。"]
+      },
+      "sourceUrl": "https://www.bilibili.com/video/BV1cZWu6ZENJ",
+      "hash": "sha256:cc17c131b62b1dd8c962b7439d44722af2b7d71aebf26cbbc84396950b6d8e6d"
+    },
+    {
+      "id": "anchor_2",
+      "start": 78,
+      "end": 86,
+      "quote": "辣椒先剪段、去籽，再用温水泡软，这样下锅不容易糊。",
+      "sourceLevel": "original",
+      "kind": "subtitle",
+      "evidence": {
+        "subtitle": "辣椒先剪段、去籽，再用温水泡软，这样下锅不容易糊。",
+        "danmaku": ["泡软真的不容易糊", "去籽很重要"],
+        "comments": ["我试过不泡，辣椒一下锅就黑了。"]
+      },
+      "sourceUrl": "https://www.bilibili.com/video/BV1cZWu6ZENJ",
+      "hash": "sha256:3128d782411c8ac9a7fa21e9801aa1c53d5ee378a570adf8fd3b01108f0cfe8e"
+    },
+    {
+      "id": "anchor_3",
+      "start": 370,
+      "end": 382,
+      "quote": "第一次让肉定型，第二次高温复炸让表皮变脆。",
+      "sourceLevel": "original",
+      "kind": "subtitle",
+      "evidence": {
+        "subtitle": "第一次让肉定型，第二次高温复炸让表皮变脆。",
+        "danmaku": ["复炸才是脆的关键", "油温比秒数重要"],
+        "comments": ["家用灶大火复炸二十秒就够。"]
+      },
+      "sourceUrl": "https://www.bilibili.com/video/BV1cZWu6ZENJ",
+      "hash": "sha256:e98f4d67b202ad06b0f44aae5ad787f346f5fcac2c6542c16753d3d1c1d958d2"
+    }
+  ],
+  "divergence": [
+    {
+      "id": "divergence_1",
+      "question": "鸡肉要不要先焯水？",
+      "sides": [
+        {
+          "label": "A · 原片里的做法",
+          "text": "不焯。血水靠浸泡和腌制处理，焯水会让表面蛋白质提前收紧。",
+          "sourceLevel": "original",
+          "evidence": "01:46 · 原片原声"
+        },
+        {
+          "label": "B · 第三方长文里的做法",
+          "text": "冷水下锅焯三十秒，去腥更稳，再擦干表面后腌制。",
+          "sourceLevel": "third_party",
+          "evidence": "第 3 节 · 外部长文"
+        }
+      ],
+      "neutral": true
+    }
+  ],
+  "pending": [
+    {
+      "claimId": "claim_4",
+      "text": "原片没有加糖。两条高赞评论建议用一小撮糖提鲜，但这个说法还没有第二来源。",
+      "reason": "NO_SECOND_SOURCE",
+      "projections": {"body": true, "index": true, "card": true, "export": true}
+    },
+    {
+      "claimId": "claim_5",
+      "text": "花椒青红各半、出锅前补花椒油，来自评论区；目前只找到一条可回查的表述。",
+      "reason": "LOW_CONFIDENCE",
+      "projections": {"body": true, "index": true, "card": true, "export": true}
+    }
+  ],
+  "sources": [
+    {
+      "id": "source_1",
+      "level": "original",
+      "title": "原片 · 02:13",
+      "url": "https://www.bilibili.com/video/BV1cZWu6ZENJ",
+      "fetchedAt": "2026-12-10T04:00:00.000Z",
+      "hash": "sha256:8a51feb167a28852ee1135b4ca4cee52609d390dd76dc13382456ca7b5a4097d"
+    },
+    {
+      "id": "source_2",
+      "level": "third_party",
+      "title": "第三方长文 · 干辣椒风味的两种做法",
+      "url": "https://example.com/lajizi-longform",
+      "fetchedAt": "2026-12-10T04:00:00.000Z",
+      "hash": "sha256:9bb4d19eac31b5bd580162c8137002296c0f26d3e542ae20b1fbe4588dfa14d3"
+    },
+    {
+      "id": "source_3",
+      "level": "community",
+      "title": "社区讨论 · 37 条高赞评论",
+      "url": "https://www.bilibili.com/video/BV1cZWu6ZENJ",
+      "fetchedAt": "2026-12-10T04:00:00.000Z",
+      "hash": "sha256:c8b5e4430e8dc7bc0787c9a98db01a99084e306a32a49f0745e0d352422a9db5"
+    }
+  ],
+  "citationIndex": {"1": "anchor_1", "2": "anchor_2", "3": "anchor_3"},
+  "quality": {
+    "schemaValid": true,
+    "bodyPure": true,
+    "pendingFourPlaces": true,
+    "sourceLevelsApplied": true,
+    "hash": "sha256:acef2c15bcd349db900dffece73e1256e881c4416fc1f2d3a494640183490d9a"
+  },
+  "demoWarning": "演示笔记：锚点帧与评论为验收样例，不冒充真实原片证据；请以真实 run 结果为准。"
+}

@@ -1,0 +1,24 @@
+{
+  "name": "dsh-zhiku-workspace",
+  "version": "0.13.4",
+  "private": true,
+  "license": "MIT",
+  "description": "知库：把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luxiaosen1995/dsh-zhiku.git"
+  },
+  "homepage": "https://github.com/luxiaosen1995/dsh-zhiku#readme",
+  "bugs": {
+    "url": "https://github.com/luxiaosen1995/dsh-zhiku/issues"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node plugin/scripts/verify.mjs",
+    "verify": "node plugin/scripts/verify.mjs && npm run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}
