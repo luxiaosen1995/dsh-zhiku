@@ -234,6 +234,26 @@ export async function evaluate(session, expression) {
   return result.result ? result.result.value : undefined
 }
 
+/** Wait for finite CSS animations/transitions to finish and paint their final frame.
+ *  Opening a page only waits a fixed time; a slow runner can still catch a
+ *  short pop-in while its ancestor opacity is below 1, producing a transient
+ *  contrast reading that is not the settled interface. Infinite animations
+ *  are ignored, and a stuck finite animation is bounded by timeoutMs. */
+export async function waitForAnimations(session, timeoutMs = 2000) {
+  return evaluate(session, `(async function () {
+  var running = document.getAnimations().filter(function (animation) {
+    try { return Number.isFinite(animation.effect.getComputedTiming().endTime) } catch (error) { return false }
+  })
+  if (!running.length) return 0
+  await Promise.race([
+    Promise.all(running.map(function (animation) { return animation.finished.catch(function () {}) })),
+    new Promise(function (resolve) { setTimeout(resolve, ${timeoutMs}) })
+  ])
+  await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve) }) })
+  return running.length
+})()`)
+}
+
 export async function screenshot(session, file) {
   const shot = await session.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false })
   fs.writeFileSync(file, Buffer.from(shot.data, 'base64'))

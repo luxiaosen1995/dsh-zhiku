@@ -25,7 +25,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pageAudit } from './browser-smoke/audit.mjs'
-import { evaluate, findBrowser, launchBrowser, openPage, screenshot, sendKey } from './browser-smoke/browser.mjs'
+import { evaluate, findBrowser, launchBrowser, openPage, screenshot, sendKey, waitForAnimations } from './browser-smoke/browser.mjs'
 import { keyboardEvidence } from './browser-smoke/keyboard.mjs'
 import { createPageBuilder } from './browser-smoke/pages.mjs'
 
@@ -208,6 +208,7 @@ async function main() {
           features: [{ name: 'prefers-color-scheme', value: entry.theme === 'dark' ? 'dark' : 'light' }]
         })
         await openPage(session, { file: entry.file, width: built.width, height: built.height, waitMs: 120 })
+        await waitForAnimations(session)
         const audit = await evaluate(session, auditExpression({
           bodySelectors: built.bodySelectors,
           clipSelectors: builder.clipSelectors,
