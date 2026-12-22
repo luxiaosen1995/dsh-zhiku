@@ -402,7 +402,7 @@ export function isWithinWorkspace(root, cwd, platform = process.platform) {
     // Use the path semantics of the platform being checked, not the one this
     // process happens to run on. On Windows `path.relative` itself folds case;
     // POSIX keeps a differing-case sibling outside.
-    const pathModule = platform === 'win32' ? path : path.posix
+    const pathModule = platform === 'win32' ? path.win32 : path.posix
     const rootAbs = pathModule.resolve(root)
     const targetAbs = pathModule.resolve(cwd)
     const relative = pathModule.relative(rootAbs, targetAbs)

@@ -63,8 +63,8 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.13.4.tgz
 | 安装项 | 说明 |
 |---|---|
 | DSH 版本 | `^0.3.0-rc.1` |
-| 发布包 | `dsh-zhiku-0.13.4.tgz`，667,859 字节，54 个文件，解包约 2.8 MB |
-| SHA-256 | `95901ece317b1174bc9990fb700ee06513011f628f8d0b91d59050cbc7174df9` |
+| 发布包 | `dsh-zhiku-0.13.4.tgz`，667,863 字节，54 个文件，解包约 2.8 MB |
+| SHA-256 | `738e33574ed8db9ee0c5042f354eaf93f5f930d55c48f9707552fbe7f8f6fba1` |
 | 校验文件 | Release 同时附 `dsh-zhiku-0.13.4.tgz.sha256`；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.13.4.tgz -Algorithm SHA256).Hash` 对照 |
 | 包内内容 | 运行所需的服务端模块、`client.js`、图标、模板配置、迁移辅助脚本、合成 demo fixture、README 与 MIT LICENSE；不含测试、开发文档、截图或日志 |
 
@@ -126,6 +126,8 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.13.4.tgz
 ## 9. 本次修复与验证
 
 **0.13.4 的修复。** 阅读页打开某句证据的回执时，回执头原本为单行且徽章不换行、不收缩。主区较窄或堆叠布局时，自然文案「仅一处来源」的胶囊会越过纸面右界；换成更长的状态文案时越界更明显。修复让回执头可以换行、徽章按可用宽度收缩，并在胶囊内折行；普通文案仍靠右、颜色和圆角不变。修复没有改 API、文案或统计口径，`client.js` 仍守住 1,300,234 字节的硬预算。
+
+同版还修了一个跨平台路径判断问题：显式按 Windows 语义比较工作区路径时，代码改用 `path.win32`，不再误用宿主自身的路径实现。在 Linux 上核验 Windows 大小写折叠语义时，旧代码会错误地按 POSIX 严格区分大小写。P2 快照测试的元数据 fetcher 也改为明确的离线假数据，刷新测试不再依赖 B 站实时接口能否响应。
 
 | 验证项 | 结果 |
 |---|---|

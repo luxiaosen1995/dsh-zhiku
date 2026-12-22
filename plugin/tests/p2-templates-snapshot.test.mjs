@@ -547,6 +547,16 @@ test('P2 bili_notes.templates tool lists, reads, writes and refuses invalid inpu
 
 function fakeFetchers(overrides = {}) {
   return {
+    // Demo notes intentionally have aid/cid 0; supply deterministic metadata
+    // so the refresh tests stay offline instead of falling back to the live API.
+    meta: async () => ({
+      ok: true,
+      aid: 117591288843426,
+      cid: 333444555,
+      title: '快照示例视频',
+      owner: '演示 UP',
+      durationSec: 120,
+    }),
     html: async () => ({
       ok: true,
       text:
