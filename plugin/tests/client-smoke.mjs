@@ -3229,8 +3229,15 @@ function buttonLabelled(tree, label) {
   assert.equal(pagesEl().props['data-page'], 'settings', 'the settings entry routes to the settings page')
   assert.ok(renderNode(tree).text.includes(t('pbiSetLead')), 'the settings page renders its lead copy')
   assert.ok(findElements(tree, (el) => el.props.className === 'bn-page bn-pg-settings').length === 1, 'settings is one page section')
-  assert.equal(findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('bn-set-sec') >= 0).length, 10, 'the page owns six top-level groups plus four sub-groups in More')
-  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['reading', 'snapshot', 'editorial', 'transcript', 'evidence', 'more', 'more.workspace', 'more.watch', 'more.gates', 'more.account'], 'the accordion keeps the approved section ids in reading order')
+  assert.equal(findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('bn-set-sec') >= 0).length, 10, 'the page owns seven top-level groups plus three sub-groups in More')
+  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['account', 'reading', 'editorial', 'transcript', 'evidence', 'snapshot', 'more', 'more.workspace', 'more.gates', 'more.watch'], 'account sign-in leads; reading, sourcing, visuals, archive and advanced groups follow')
+  const accountSection = findElements(tree, (el) => el.props['data-settings-section'] === 'account')[0]
+  assert.ok(accountSection.props.className.split(' ').includes('is-featured') && !accountSection.props.className.split(' ').includes('is-nested'), 'account sign-in is a standalone featured top-level section')
+  assert.equal(accountSection.props['data-open'], 'true', 'account sign-in starts open')
+  const accountTools = findElements(tree, (el) => el.type === 'details' && el.props['data-account-tools'] === 'true')
+  assert.equal(accountTools.length, 1, 'favorites sync, organize and account writes live in one separate disclosure')
+  assert.equal(accountTools[0].props.open, false, 'advanced account tools start folded so login is the primary entry')
+  assert.ok(renderNode(accountTools[0]).text.includes(t('accountTools')), 'the disclosure is labelled')
   assert.ok(findElements(tree, (el) => el.props.className === 'bn-settings-watch').length === 1, 'the embedded settings keep the watch section mounted while collapsed')
 
   // Default-expand switch: local + tolerated set_settings call.
@@ -4090,12 +4097,14 @@ const paperNote = H.normalizeNote(JSON.parse(fs.readFileSync(path.resolve(here, 
   assert.equal(defaults.webSide, 252)
   assert.equal(defaults.libraryFilter, 'all')
   const defaultOpen = plain(defaults.settingsOpen)
-  assert.deepEqual(defaultOpen, { reading: true, snapshot: false, editorial: false, transcript: false, evidence: false, more: false, 'more.workspace': false, 'more.watch': false, 'more.gates': false, 'more.account': false }, 'settings each group has an explicit default: only reading is open')
-  const rememberedOpen = H.normalizeUiState({ settingsOpen: { reading: false, snapshot: true, more: true, 'more.account': true, editorial: 'yes', bogus: true } }).settingsOpen
+  assert.deepEqual(defaultOpen, { account: true, reading: true, editorial: false, transcript: false, evidence: false, snapshot: false, more: false, 'more.workspace': false, 'more.gates': false, 'more.watch': false }, 'settings each group has an explicit default: account sign-in and reading are open')
+  const rememberedOpen = H.normalizeUiState({ settingsOpen: { account: false, reading: false, snapshot: true, more: true, 'more.gates': true, 'more.account': true, editorial: 'yes', bogus: true } }).settingsOpen
+  assert.equal(rememberedOpen.account, false, 'collapsing the promoted account section is remembered')
   assert.equal(rememberedOpen.reading, false, 'a closed group stays closed on reload')
   assert.equal(rememberedOpen.snapshot, true, 'an open group stays open on reload')
   assert.equal(rememberedOpen.more, true)
-  assert.equal(rememberedOpen['more.account'], true, 'nested groups remember their own state')
+  assert.equal(rememberedOpen['more.gates'], true, 'nested groups remember their own state')
+  assert.equal(Object.prototype.hasOwnProperty.call(rememberedOpen, 'more.account'), false, 'the retired nested account key is dropped; account is top-level now')
   assert.equal(rememberedOpen.editorial, false, 'a non-boolean value falls back to that group default')
   assert.equal(rememberedOpen.transcript, false, 'omitted groups still receive defaults')
   assert.equal(Object.prototype.hasOwnProperty.call(rememberedOpen, 'bogus'), false, 'unknown group keys are dropped')

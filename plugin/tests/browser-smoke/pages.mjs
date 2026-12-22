@@ -435,8 +435,12 @@ const PROBE_TEMPLATE_EDITOR = P('var out=[];' +
 
 const PROBE_SETTINGS = P('var out=[];' + PROBE_SHELL +
   'out.push(ok(!!$$(".bn-pg-settings")&&!!$$(".bn-set-wrap"),"settings page rendered"));' +
-  'var secs=$$all(".bn-set-sec");out.push(ok(secs.length===10&&$$all("[data-settings-toggle]").length===10,"six top groups plus four More sub-groups are mounted"));' +
-  'var rd=$$(\'[data-settings-toggle="reading"]\'),sn=$$(\'[data-settings-toggle="snapshot"]\');out.push(ok(!!rd&&rd.getAttribute("aria-expanded")==="true"&&!!sn&&sn.getAttribute("aria-expanded")==="false","reading starts open and snapshot starts folded"));' +
+  'var secs=$$all(".bn-set-sec");out.push(ok(secs.length===10&&$$all("[data-settings-toggle]").length===10,"seven top groups plus three More sub-groups are mounted"));' +
+  'var order=$$all("[data-settings-section]").map(function(s){return s.getAttribute("data-settings-section")}).join(",");out.push(ok(order==="account,reading,editorial,transcript,evidence,snapshot,more,more.workspace,more.gates,more.watch","account first, then reading, sourcing, visuals, archive and advanced: "+order));' +
+  'var acc=$$(\'[data-settings-section="account"]\'),rd=$$(\'[data-settings-toggle="reading"]\'),sn=$$(\'[data-settings-toggle="snapshot"]\');out.push(ok(!!acc&&acc.classList.contains("is-featured")&&!acc.classList.contains("is-nested")&&acc.getAttribute("data-open")==="true","account sign-in is a featured standalone open section"));' +
+  'out.push(ok(!!rd&&rd.getAttribute("aria-expanded")==="true"&&!!sn&&sn.getAttribute("aria-expanded")==="false","reading starts open and snapshot starts folded"));' +
+  'var tools=$$(".bn-account-tools");out.push(ok(!!tools&&!tools.open&&tools.querySelector("summary").textContent.trim()==="收藏夹同步、整理与写入","advanced account tools are separated behind a closed disclosure"));' +
+  'var hero=acc?acc.querySelector(".bn-account > .bn-account-connect, .bn-account > .bn-account-login"):null;out.push(ok(!!hero&&inView(hero)&&h(hero)>=44,"the sign-in status card is directly visible at the top of the page"));' +
   'var sb=$$("#bn-set-body-snapshot");out.push(ok(!!sb&&sb.hasAttribute("hidden")&&!!sb.querySelector(\'[data-setting="videoBackup"]\'),"a folded body is hidden yet keeps its controls mounted"));' +
   'out.push(ok(!!$$(".bn-settings-watch")&&!!$$(".bn-setting-row"),"existing watch and write-permission components stay mounted"));' +
   'var sw=$$(\'[data-setting="receiptDefaultOpen"]\');out.push(ok(!!sw&&sw.getAttribute("aria-checked")==="true","default-expand switch starts on"));' +
@@ -453,6 +457,17 @@ const PROBE_SETTINGS_OFF = P('var out=[];' +
   'var sw=$$(\'[data-setting="receiptDefaultOpen"]\');out.push(ok(!!sw&&sw.getAttribute("aria-checked")==="false","switch turned off"));' +
   'out.push(ok(!!sw&&sw.className.indexOf("is-on")<0,"switch knob reflects the off state"));' +
   'var toast=$$(".bn-toast");out.push(ok(!toast||(toast.textContent.indexOf("失败")<0&&toast.textContent.indexOf("错误")<0),"no false error toast on local toggle"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_SIGNED_OUT = P('var out=[];' + PROBE_SHELL +
+  'var acc=$$(\'[data-settings-section="account"]\');var card=acc?acc.querySelector(".bn-account > .bn-account-connect"):null;' +
+  'var sign=card?card.querySelector(".bn-btn--primary"):null;var tools=$$(".bn-account-tools");' +
+  'out.push(ok(!!acc&&acc.classList.contains("is-featured")&&acc.getAttribute("data-open")==="true","signed-out account sign-in stays the featured open top section"));' +
+  'out.push(ok(!!card&&inView(card)&&card.textContent.indexOf("登录后可同步收藏夹")>=0,"sign-in explanation renders directly in the top card"));' +
+  'out.push(ok(!!sign&&inView(sign)&&sign.textContent.trim()==="登录 B站账号","primary sign-in button is directly visible"));' +
+  'out.push(ok(!!$$(".bn-account-state")&&$$(".bn-account-state").textContent.indexOf("未连接")>=0,"status chip honestly says not connected"));' +
+  'out.push(ok(!!tools&&!tools.open&&tools.querySelector("summary").textContent.trim()==="收藏夹同步、整理与写入","account tools stay folded while signed out"));' +
+  'out.push(ok(!!acc&&acc.scrollWidth<=acc.clientWidth+1,"account hero does not overflow"));' +
   'return out;')
 
 const PROBE_ACCOUNT_COOKIE = P('var out=[];' + PROBE_SHELL +
@@ -1112,33 +1127,44 @@ export const PAGES = [
     probe: PROBE_SETTINGS_OFF
   },
   {
-    name: 'settings-account-cookie',
-    label: '设置页：切换账号 → Cookie 导入，保存/清除/取消三个动作完整可见',
+    name: 'settings-account-signed-out',
+    label: '设置页（未登录）：账号登录卡置顶，登录说明与主按钮直接可见，账号工具保持收起',
     theme: 'light',
     viewports: ['1440x900', '900x800'],
-    steps: ['openSettings', 'expandSettingsMore', 'expandSettingsAccount', 'openAccountLogin', 'chooseCookieLogin'],
+    scenario: { accountSignedOut: true },
+    steps: ['openSettings'],
+    expect: ['bn-pg-settings', 'bn-account', 'data-account-tools="true"'],
+    expectText: ['账号登录', '未连接', '登录 B站账号', '收藏夹同步、整理与写入'],
+    probe: PROBE_ACCOUNT_SIGNED_OUT
+  },
+  {
+    name: 'settings-account-cookie',
+    label: '设置页：账号登录置顶 → 切换账号 → Cookie 导入，保存/清除/取消三个动作完整可见',
+    theme: 'light',
+    viewports: ['1440x900', '900x800'],
+    steps: ['openSettings', 'openAccountLogin', 'chooseCookieLogin'],
     expect: ['bn-account-login', 'type="password"'],
     expectText: ['B站 Cookie', '保存 Cookie', '清除 Cookie', '取消'],
     probe: PROBE_ACCOUNT_COOKIE
   },
   {
     name: 'settings-account-writes',
-    label: '设置页：账号写已开启且通道支持时，五个写入动作与刷新按钮完整排布',
+    label: '设置页：从账号登录卡展开收藏夹同步、整理与写入后，五个写入动作与刷新按钮完整排布',
     theme: 'light',
     viewports: ['1440x900', '900x800'],
     scenario: { accountWritesOn: true },
-    steps: ['openSettings', 'expandSettingsMore', 'expandSettingsAccount'],
+    steps: ['openSettings', 'expandAccountTools'],
     expect: ['bn-account-write', 'data-write-action="folder-create"', 'data-write-action="fav-add"', 'data-write-action="fav-move"', 'data-write-action="folder-rename"', 'data-write-action="folder-delete"'],
     expectText: ['收藏夹与视频写入', '新建收藏夹', '收藏视频到收藏夹', '移动视频到其他收藏夹', '重命名收藏夹', '删除收藏夹', '刷新结果'],
     probe: PROBE_ACCOUNT_WRITES
   },
   {
     name: 'settings-account-write-confirm',
-    label: '设置页：新建收藏夹点击后确认区紧跟按钮并处于当前视口（不落在五步之后）',
+    label: '设置页：展开账号工具后新建收藏夹，确认区紧跟按钮并处于当前视口（不落在五步之后）',
     theme: 'light',
     viewports: ['1440x900', '900x800'],
     scenario: { accountWritesOn: true },
-    steps: ['openSettings', 'expandSettingsMore', 'expandSettingsAccount', 'fillFolderCreateName', 'armCreateFolder'],
+    steps: ['openSettings', 'expandAccountTools', 'fillFolderCreateName', 'armCreateFolder'],
     expect: ['data-write-kind="create"'],
     expectText: ['周末下厨', '将立即在 B站创建收藏夹'],
     probe: PROBE_ACCOUNT_WRITE_CONFIRM
@@ -1170,7 +1196,7 @@ export const PAGES = [
     label: '账号写入日志弹窗：暖纸表格、回滚入口、空撤销提示与关闭',
     theme: 'light',
     viewports: ['1440x900', '900x800'],
-    ui: function () { return { page: 'settings', settingsOpen: { reading: false, more: true, 'more.account': true } } },
+    ui: function () { return { page: 'settings', settingsOpen: { account: true, reading: false, more: false } } },
     scenario: {
       journal: {
         ok: true, total: 4,
@@ -1183,7 +1209,7 @@ export const PAGES = [
         rollbackableBatches: [{ batchId: 'batch_20261221_01', kind: 'single', itemCount: 1, status: 'done' }]
       }
     },
-    steps: ['expandSettingsMore', 'expandSettingsAccount', 'openJournal'],
+    steps: ['openSettings', 'expandAccountTools', 'openJournal'],
     modal: '.bn-j-modal',
     expect: ['bn-j-modal', 'role="dialog"', 'data-action="rollback-batch"', 'data-j-unknown="true"'],
     expectText: ['写入日志与撤销', 'favorite-add', '已发送', '撤销这次操作'],
@@ -1339,12 +1365,12 @@ export const PAGES = [
   },
   {
     name: 'adaptive-settings-side700',
-    label: '设置页 + 700px 侧栏：阅读设置各分组在 stacked 主区里自适应无溢出',
+    label: '设置页 + 700px 侧栏：账号登录置顶与展开的账号工具在 stacked 主区里自适应无溢出',
     theme: 'light',
     viewports: ['1440x900'],
     chat: true,
     ui: function () { return { page: 'settings', sideWidth: 700 } },
-    steps: ['openSettings', 'expandSettingsMore', 'expandSettingsAccount'],
+    steps: ['openSettings', 'expandAccountTools'],
     expect: ['bn-pg-settings', 'bn-set-sec', 'bn-top-exit'],
     probe: PROBE_ADAPTIVE_STACKED
   },
@@ -1407,12 +1433,12 @@ export const PAGES = [
   },
   {
     name: 'stress-settings-280',
-    label: '极小主区 280px：设置行、说明与开关仍可用不溢出',
+    label: '极小主区 280px：账号登录与展开的账号工具、设置行、说明与开关仍可用不溢出',
     theme: 'light',
     viewports: ['1196x900'],
     chat: true,
     ui: function () { return { page: 'settings', sideWidth: 916 } },
-    steps: ['openSettings', 'expandSettingsMore', 'expandSettingsAccount'],
+    steps: ['openSettings', 'expandAccountTools'],
     expect: ['bn-pg-settings', 'bn-set-sec', 'bn-top-exit'],
     probe: PROBE_STRESS_280
   },
@@ -1966,6 +1992,7 @@ const STEPS = {
   openKbTitle: function (runtime, ctx) { return runtime.click(byProp('data-open-note-title', ctx.fixtures.note.id)) },
   openTemplates: function (runtime) { return runtime.click(navTo('templates')) },
   openSettings: function (runtime) { return runtime.click(navTo('settings')) },
+  expandAccountTools: function (runtime) { return runtime.click(function (el) { return el.tag === 'summary' && typeof el.props.onClick === 'function' }) },
   openAccountLogin: function (runtime, ctx) { return runtime.click(byButtonLabel(ctx.t('accountSwitch'))) },
   chooseCookieLogin: function (runtime, ctx) { return runtime.click(byButtonLabel(ctx.t('accountLoginUseCookie'))) },
   fillFolderCreateName: function (runtime, ctx) {
@@ -1991,7 +2018,6 @@ const STEPS = {
   expandSettingsTranscript: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'transcript')) },
   expandSettingsEvidence: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'evidence')) },
   expandSettingsMore: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'more')) },
-  expandSettingsAccount: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'more.account')) },
   openPrune: function (runtime) { return runtime.click(byProp('data-setting', 'cleanup')) },
   openJournal: function (runtime) { return runtime.click(byProp('data-setting', 'journal')) },
   confirmPrune: function (runtime) { return runtime.click(byProp('data-action', 'prune-confirm')) },

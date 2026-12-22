@@ -216,6 +216,9 @@ export function createApi(fixtures, scenario) {
     }
     if (action === 'kb_search') return { hits: [] }
     if (action === 'account_status') {
+      if (mode.accountSignedOut === true) {
+        return Object.assign({}, fixtures.account, { authenticated: false, auth: { authenticated: false } })
+      }
       if (mode.accountWritesOn === true) {
         return Object.assign({}, fixtures.account, { gate: Object.assign({}, fixtures.account.gate, { accountWrites: true }) })
       }

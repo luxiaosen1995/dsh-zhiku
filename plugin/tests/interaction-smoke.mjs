@@ -3271,13 +3271,13 @@ function savedUi(x) {
   return JSON.parse(x.runtime.storage.get(x.T.storageKey))
 }
 
-await test('设置 · 分组折叠: 默认只展开阅读；单组/全部展开收起写回本地，重新载入后保持', async () => {
+await test('设置 · 分组折叠: 默认展开账号登录与阅读；单组/全部展开收起写回本地，重新载入后保持', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
-  const topKeys = ['reading', 'snapshot', 'editorial', 'transcript', 'evidence', 'more']
+  const topKeys = ['account', 'reading', 'editorial', 'transcript', 'evidence', 'snapshot', 'more']
   let open = topSettingsOpen(x)
-  eq(Object.keys(open).length, 6, 'six top-level groups rendered')
-  for (const key of topKeys) eq(open[key], key === 'reading' ? 'true' : 'false', key + ' default state')
+  eq(Object.keys(open).length, 7, 'seven top-level groups rendered')
+  for (const key of topKeys) eq(open[key], key === 'account' || key === 'reading' ? 'true' : 'false', key + ' default state')
   const readingBtn = find(x, by('data-settings-toggle', 'reading'), 'reading toggle')
   eq(readingBtn.props['aria-expanded'], 'true', 'open group reports expanded')
   eq(readingBtn.props['aria-controls'], 'bn-set-body-reading', 'toggle controls its body')
@@ -3328,6 +3328,30 @@ await test('设置 · 分组折叠: 默认只展开阅读；单组/全部展开�
   await click(reloaded, by('data-settings-toggle', 'reading'), 'reopen reading after reload')
   eq(topSettingsOpen(reloaded).reading, 'true', 'reopened group works after reload')
   eq(savedUi(reloaded).settingsOpen.reading, true, 'reopened state persisted again')
+})
+
+await test('设置 · 账号登录置顶: 独立强调、先于阅读；收藏夹工具收起且可单独展开', async () => {
+  const x = await fresh({ ui: { page: 'settings' } })
+  await x.runtime.settle(x.root)
+  const sections = x.runtime.elements().filter((el) => el.tag === 'section' && typeof el.props['data-settings-section'] === 'string')
+  const top = sections.filter((el) => el.props['data-settings-section'].indexOf('.') < 0).map((el) => el.props['data-settings-section'])
+  eq(top.join(','), 'account,reading,editorial,transcript,evidence,snapshot,more', 'account first, then reading, sourcing, visuals, archive and advanced')
+  const account = sections.find((el) => el.props['data-settings-section'] === 'account')
+  assert(account && account.props.className.split(' ').includes('is-featured') && !account.props.className.split(' ').includes('is-nested'), 'account sign-in is a standalone featured section')
+  eq(account.props['data-open'], 'true', 'account sign-in is open on entry')
+  const tools = () => x.runtime.elements().find((el) => el.tag === 'details' && el.props['data-account-tools'] === 'true')
+  assert(tools(), 'favorites tools disclosure rendered inside account')
+  eq(tools().props.open, false, 'advanced favorites and write tools start folded')
+  const accountLabel = x.t('pbiSetMoreAccount')
+  eq(accountLabel, '账号登录', 'top section is labelled account sign-in')
+  assert(find(x, textButton(x.t('accountSwitch')), 'top sign-in action'), 'the sign-in action is directly available in the top card')
+  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'open favorites tools disclosure')
+  eq(tools().props.open, true, 'the disclosure opens independently without folding the account section')
+  eq(x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === 'account').props['data-open'], 'true', 'account section stays open while tools expand')
+  assert(x.runtime.elements().some((el) => el.tag === 'section' && el.props['data-step'] === '01'), 'favorites sync step is mounted inside the disclosure')
+  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'close favorites tools disclosure')
+  eq(tools().props.open, false, 'the disclosure folds back to keep login primary')
+  eq(x.runtime.errors.length, 0, 'no runtime errors while toggling account tools')
 })
 
 await test('设置 · 草稿: 折叠不丢、失焦不提交；非法值原位拦截，Enter 保存成功并显示已保存', async () => {

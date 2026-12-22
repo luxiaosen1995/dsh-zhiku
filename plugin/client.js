@@ -160,23 +160,22 @@ window.__ModuleLoader__.load({
       return Math.min(wanted, ceiling)
     }
 
-    /** Settings accordion: six top-level groups and four sub-groups inside
-     *  "more". Only reading starts open; a missing or unknown saved value
-     *  falls back to that default. Components stay mounted while hidden. */
-    const SETTINGS_SECTIONS = ['reading', 'snapshot', 'editorial', 'transcript', 'evidence', 'more']
-    const SETTINGS_SUBSECTIONS = ['more.workspace', 'more.watch', 'more.gates', 'more.account']
+    /** Account sign-in leads; frequent reading controls follow, then note
+     *  generation, archive settings and advanced groups. */
+    const SETTINGS_SECTIONS = ['account', 'reading', 'editorial', 'transcript', 'evidence', 'snapshot', 'more']
+    const SETTINGS_SUBSECTIONS = ['more.workspace', 'more.gates', 'more.watch']
     function defaultSettingsOpen() {
       return {
+        account: true,
         reading: true,
-        snapshot: false,
         editorial: false,
         transcript: false,
         evidence: false,
+        snapshot: false,
         more: false,
         'more.workspace': false,
-        'more.watch': false,
         'more.gates': false,
-        'more.account': false
+        'more.watch': false
       }
     }
 
@@ -1142,7 +1141,8 @@ window.__ModuleLoader__.load({
       topAskNative: '在对话里追问',
       overlayResizeChat: '调整原生对话宽度',
       accountTitle: 'B站账号收藏夹',
-      accountDesc: '导入登录态 Cookie 后同步收藏夹；本地只建索引，不复制视频或笔记。',
+      accountDesc: '扫码或导入 Cookie 登录 B站账号，再同步收藏夹；本地只建索引，不复制视频或笔记。',
+      accountTools: '收藏夹同步、整理与写入',
       accountAuthenticated: '已连接',
       accountUnauthenticated: '未连接',
       accountStateUnknown: '本次无法确认登录状态',
@@ -2029,7 +2029,7 @@ window.__ModuleLoader__.load({
       pbiTplEditorPrompt: '填写提示（prompt）',
       pbiTplEditorPath: '文件位置：templates/{id}.json',
       pbiTplEditorClose: '关闭',
-      pbiSetLead: '阅读偏好、网页存档、数据位置、轮询、账号写入与登录状态。开关即时生效，带数值的项目点「保存」后生效；折起分组不会丢掉未保存的输入。',
+      pbiSetLead: '账号登录置顶。下方按阅读、成文取材、画面与版本、存档与高级选项排列；开关即时生效，数值项点「保存」后生效，折起分组保留未保存的输入。',
       pbiSetReading: '阅读',
       pbiSetReceiptName: '打开笔记时默认展开证据卡',
       pbiSetReceiptDesc: '默认选中第一条待核结论（没有待核时选首条结论）并展开本句证据卡；关闭后打开笔记只看到正文，点句末时间码或证据栏标记才展开。',
@@ -2058,8 +2058,8 @@ window.__ModuleLoader__.load({
       pbiSetSnapCleanupDesc: '清理 30 天前、已核完或不再被引用的快照页面与文本证据；原片备份会保留，不会删除。',
       pbiSetSnapCleanupBtn: '清理…',
       pbiSetMore: '更多设置',
-      pbiSetMoreHint: '数据位置、收藏夹轮询、写入许可与 B 站账号，按需展开。',
-      pbiSetSummaryMore: '数据位置 · 轮询 · 写入许可 · 账号与登录',
+      pbiSetMoreHint: '数据位置、写入许可与收藏夹轮询，按需展开。',
+      pbiSetSummaryMore: '数据位置 · 写入许可 · 收藏夹轮询',
       pbiSetFoldAll: '设置分组展开与收起',
       pbiSetExpandAll: '全部展开',
       pbiSetCollapseAll: '全部收起',
@@ -2080,7 +2080,7 @@ window.__ModuleLoader__.load({
       pbiSetSummaryEvidence: '画面理解 {visual} · {width} px · 旧稿保留 {keep} 份',
       pbiSetMoreGates: '写入许可',
       pbiSetMoreGatesLead: '决定知库能否生成本地笔记、下载原片和快照，以及能否改动你的 B 站账号。改动保存在插件设置中。',
-      pbiSetMoreAccount: '账号与登录',
+      pbiSetMoreAccount: '账号登录',
       pbiTplEditorEditable: '编辑后保存会写入 templates/<id>.json 与 <id>.prompt.md，旧版本自动存入 .history；DeepSeek 也能读写这份文件。',
       pbiTplEditorPromptLabel: '填写提示（prompt.md，给 DeepSeek 看）',
       pbiTplEditorSave: '保存模板',
@@ -2440,7 +2440,8 @@ window.__ModuleLoader__.load({
       topAskNative: 'Ask in chat',
       overlayResizeChat: 'Resize native conversation',
       accountTitle: 'Bilibili favourites',
-      accountDesc: 'Import a signed-in cookie to sync favourites. Only indexes are stored locally; videos and notes are never copied.',
+      accountDesc: 'Scan to sign in or import a cookie, then sync favourites. Only indexes are stored locally; videos and notes are never copied.',
+      accountTools: 'Favourites sync, cleanup & writes',
       accountAuthenticated: 'Connected',
       accountUnauthenticated: 'Not connected',
       accountStateUnknown: 'Sign-in could not be confirmed this time',
@@ -3327,7 +3328,7 @@ window.__ModuleLoader__.load({
       pbiTplEditorPrompt: 'Prompt',
       pbiTplEditorPath: 'File: templates/{id}.json',
       pbiTplEditorClose: 'Close',
-      pbiSetLead: 'Reading, web archive, data location, polling, account writes and sign-in. Switches save immediately; numeric fields apply after you press Save. Folding a group keeps unsaved input.',
+      pbiSetLead: 'Sign in first, then tune reading, sourcing, visuals/versions, archive and advanced options. Switches apply immediately; numeric fields apply on Save. Folding keeps unsaved input.',
       pbiSetReading: 'Reading',
       pbiSetReceiptName: 'Open evidence card by default when opening a note',
       pbiSetReceiptDesc: 'Selects the first pending claim (or the first claim when none is pending) and opens its evidence card; when off, a note opens without a selection until a timecode or an evidence-sidebar mark is clicked.',
@@ -3356,8 +3357,8 @@ window.__ModuleLoader__.load({
       pbiSetSnapCleanupDesc: 'Removes snapshot pages and text evidence older than 30 days that are verified or no longer referenced; video backups are kept and never deleted.',
       pbiSetSnapCleanupBtn: 'Clean…',
       pbiSetMore: 'More settings',
-      pbiSetMoreHint: 'Data location, favourite polling, write permissions and your Bilibili account — expand only what you need.',
-      pbiSetSummaryMore: 'Data location · polling · write permissions · account and sign-in',
+      pbiSetMoreHint: 'Data location, write permissions and favourite polling — expand only what you need.',
+      pbiSetSummaryMore: 'Data location · write permissions · favourite polling',
       pbiSetFoldAll: 'Expand or collapse settings groups',
       pbiSetExpandAll: 'Expand all',
       pbiSetCollapseAll: 'Collapse all',
@@ -3378,7 +3379,7 @@ window.__ModuleLoader__.load({
       pbiSetSummaryEvidence: 'Visual reading {visual} · {width} px · {keep} drafts kept',
       pbiSetMoreGates: 'Write permissions',
       pbiSetMoreGatesLead: 'Controls local note creation, downloads and snapshots, and whether Zhiku can change your Bilibili account. Saved in the plugin settings.',
-      pbiSetMoreAccount: 'Account and sign-in',
+      pbiSetMoreAccount: 'Account sign-in',
       pbiTplEditorEditable: 'Saving writes templates/<id>.json and templates/<id>.prompt.md; previous versions are kept in .history. DeepSeek can read and write these files too.',
       pbiTplEditorPromptLabel: 'Prompt for DeepSeek (prompt.md)',
       pbiTplEditorSave: 'Save template',
@@ -7917,6 +7918,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
    block: folded groups sit closer to the page, the open one is a clean sheet. */
 .bn-root.bn-root--paper .bn-set-sec{position:relative;container-type:inline-size;container-name:bn-settings;margin:0 0 10px;padding:0;background:color-mix(in srgb,var(--bn-sheet) 48%,var(--bn-paper));border:0;border-radius:14px;overflow:visible;transition:background-color .14s ease}
 .bn-root.bn-root--paper .bn-set-sec.is-open{background:var(--bn-sheet)}
+.bn-root.bn-root--paper .bn-set-sec.is-featured{box-shadow:inset 3px 0 0 var(--bn-red)}
 .bn-root.bn-root--paper .bn-set-sec.is-nested{background:color-mix(in srgb,var(--bn-sheet) 40%,transparent);border-radius:11px;margin-bottom:8px}
 .bn-root.bn-root--paper .bn-set-sec.is-nested.is-open{background:color-mix(in srgb,var(--bn-sheet) 58%,transparent)}
 .bn-root.bn-root--paper .bn-set-sec:not(.is-open):hover{background:color-mix(in srgb,var(--bn-sheet) 66%,var(--bn-paper))}
@@ -7993,10 +7995,6 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
   .bn-root.bn-root--paper .bn-set-sec-title{font-size:17px}
 }
 
-/* ── Embedded settings (workspace, watch, gates, account) ───────────────
-   These components also render standalone from other surfaces. Inside a
-   folded group we drop their repeated heading, quiet the dividers and bring
-   every label, field and switch onto the same scale as the outer page. */
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded{display:flex;flex-direction:column;gap:12px;padding:0;margin:0}
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-workspace-head,
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-watch-head{display:none}
@@ -8068,8 +8066,11 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account{display:flex;flex-direction:column;gap:12px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-state{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--bn-line);border-radius:999px;font-size:12.5px;font-weight:600;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-state[data-on="true"]{color:var(--bn-green);border-color:color-mix(in srgb,var(--bn-green) 45%,var(--bn-line));background:color-mix(in srgb,var(--bn-green) 7%,var(--bn-sheet))}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-connect,
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-login{border:0;border-radius:0;background:transparent;padding:0;gap:10px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools .bn-account-connect,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-login .bn-account-connect,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools .bn-account-login{border:0;border-radius:0;background:transparent;padding:0;gap:10px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account > .bn-account-connect,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account > .bn-account-login{padding:14px 16px;border:1px solid var(--bn-line);border-radius:12px;background:var(--bn-sheet-deep);gap:10px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-actions{gap:10px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-hint,
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-meta,
@@ -8079,7 +8080,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-notice[data-kind="ok"]{color:var(--bn-green)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-notice[data-kind="error"]{color:var(--bn-red)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-steps{gap:0}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize{gap:0 28px;border-top:1px solid var(--bn-line);padding-top:2px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize{gap:0 28px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-step{gap:9px;padding:12px 0;border:0;border-radius:0;background:transparent}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-step[data-disabled="true"]{background:transparent}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-step-head{align-items:baseline;gap:8px;font-size:14px;font-weight:650;color:var(--bn-ink)}
@@ -10719,7 +10720,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       const bodyId = settingsDomId('bn-set-body', key)
       const toggle = props.onToggle ? () => props.onToggle(key) : undefined
       return h('section', {
-        className: 'bn-set-sec' + (open ? ' is-open' : '') + (props.nested ? ' is-nested' : ''),
+        className: 'bn-set-sec' + (open ? ' is-open' : '') + (props.nested ? ' is-nested' : '') + (props.featured ? ' is-featured' : ''),
         'data-group': typeof props.group === 'string' ? props.group : key,
         'data-settings-section': key,
         'data-open': open ? 'true' : 'false'
@@ -14107,11 +14108,11 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
       const [auditDone, setAuditDone] = useState(false)
       const [target, setTarget] = useState('')
       const [plan, setPlan] = useState(null)
-      // The preview's plan id is the only thing an apply may write from.
       const [planId, setPlanId] = useState('')
       const [clearArmed, setClearArmed] = useState(false)
       const [applyArmed, setApplyArmed] = useState(false)
       const [loginOpen, setLoginOpen] = useState(false)
+      const [toolsOpen, setToolsOpen] = useState(false)
       const [loginTab, setLoginTab] = useState('qr')
       const [qr, setQr] = useState(null)
 
@@ -14145,9 +14146,6 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
 
       useEffect(() => { void load() }, [load])
 
-      // GateSettings and AccountSettings are siblings. The write gate can be
-      // opened/toggled without reloading this component, so follow the shared
-      // gate event: an enabled gate must unlock the apply controls here at once.
       useEffect(() => {
         if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
         const onGates = (event) => {
@@ -14529,9 +14527,6 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
             role: 'tab',
             className: 'bn-account-login-tab',
             'aria-selected': loginTab === tab.id ? 'true' : 'false',
-            // These two tabs stay clickable so their unsupported explanation is
-            // readable. Do not mark them disabled or fade them below contrast:
-            // a dashed border plus tooltip distinguishes them without hiding.
             'data-unsupported': tab.disabled ? 'true' : undefined,
             title: tab.disabled ? t('accountLoginUnsupported') : undefined,
             onClick: () => {
@@ -14677,7 +14672,9 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
           )
         ),
         loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : authenticated ? signedInEntry : signInEntry,
-        h('div', { className: 'bn-account-steps bn-account-steps--organize', 'data-organize': showOrganize ? 'true' : 'false' },
+        h('details', { className: 'bn-set-more bn-account-tools', 'data-account-tools': 'true', open: toolsOpen },
+          h('summary', { onClick: (event) => { event.preventDefault(); setToolsOpen((open) => !open) } }, t('accountTools')),
+          h('div', { className: 'bn-account-steps bn-account-steps--organize', 'data-organize': showOrganize ? 'true' : 'false' },
           h('section', { className: 'bn-account-step', 'data-step': '01', 'data-done': sync ? 'true' : 'false' },
             stepHead('01', t('accountStepSyncTitle')),
             h('div', { className: 'bn-account-step-actions' },
@@ -14823,7 +14820,8 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
           authenticated,
           reload: load
         }),
-        h('p', { className: 'bn-account-hint' }, t('accountWriteHint'))
+          h('p', { className: 'bn-account-hint' }, t('accountWriteHint'))
+        )
       )
     }
 
@@ -18152,6 +18150,9 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
             h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-expand-all': 'true', onClick: () => setAllSections(true) }, t('pbiSetExpandAll')),
             h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-collapse-all': 'true', onClick: () => setAllSections(false) }, t('pbiSetCollapseAll'))
           ),
+          h(SettingsSection, { id: 'account', featured: true, title: t('pbiSetMoreAccount'), summary: t('accountDesc'), open: openMap.account, onToggle: toggleSection },
+            h(AccountSettings, { t, api })
+          ),
           h(SettingsSection, { id: 'reading', title: t('pbiSetReading'), summary: readSummary, open: openMap.reading, onToggle: toggleSection },
             h(SettingsRow, { name: t('pbiSetReceiptName'), desc: t('pbiSetReceiptDesc') },
               receiptBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('receiptDefaultOpen'),
@@ -18171,6 +18172,59 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
             ),
             h(SettingsRow, { name: t('pbiSetBodyTplName'), desc: t('pbiSetBodyTplDesc') },
               h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'templates', onClick: props.onOpenTemplates }, t('pbiSetManageTemplates'))
+            )
+          ),
+          h(EditorialSettings, {
+            t, api,
+            settings: props.editorialSettings,
+            capabilities: props.editorialCapabilities,
+            onSave: props.onSetEditorial,
+            open: openMap.editorial, onToggle: toggleSection
+          }),
+          h(TranscriptSettings, {
+            t, api, notify: props.notify,
+            settings: props.transcriptSettings,
+            onSave: props.onSetTranscript,
+            open: openMap.transcript, onToggle: toggleSection
+          }),
+          h(SettingsSection, { id: 'evidence', title: t('pbiSetEvidence'), summary: evidenceSummary, open: openMap.evidence, onToggle: toggleSection },
+            h(SettingsRow, { name: t('pbiSetVisualName'), desc: t('pbiSetVisualDesc') },
+              visualBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('visualEnabled'),
+              h('button', {
+                type: 'button', className: 'bn-pg-switch' + (visualEnabled ? ' is-on' : ''), role: 'switch',
+                'aria-checked': visualEnabled ? 'true' : 'false', 'aria-label': t('pbiSetVisualName'),
+                'data-setting': 'visualEnabled', disabled: visualBusy, onClick: () => { void toggleVisual() }
+              }, h('span', { 'aria-hidden': true }))
+            ),
+            h(SettingsRow, { name: t('pbiSetVisualWidthName'), desc: t('pbiSetVisualWidthDesc') },
+              savedChip('visualMaxWidth'),
+              h('select', {
+                className: 'bn-set-select', 'data-setting': 'visualMaxWidth',
+                'aria-label': t('pbiSetVisualWidthName'), value: String(visualWidth), disabled: visualBusy || !visualEnabled,
+                onChange: (event) => { void chooseVisualWidth(event.target.value) }
+              }, [480, 640, 960, 1280].map((width) => h('option', { key: width, value: String(width) }, width + ' px')))
+            ),
+            h(SettingsRow, {
+              name: t('pbiSetVersionsKeepName'), desc: t('pbiSetVersionsKeepDesc'),
+              note: verError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-versions-error': 'true' }, verError) : null
+            },
+              savedChip('versionsKeep'),
+              verSaving ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : null,
+              h('span', { className: 'bn-set-num' },
+                h('input', {
+                  type: 'number', min: 0, max: 50, step: 1,
+                  value: verDraft, 'data-setting': 'versionsKeep',
+                  'aria-label': t('pbiSetVersionsKeepName'),
+                  'aria-invalid': verError ? 'true' : undefined,
+                  disabled: verSaving,
+                  onChange: (event) => { setVerDraft(toText(event.target.value, '')); if (verError) setVerError('') },
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter') { event.preventDefault(); void commitVersionKeep() }
+                  }
+                }),
+                h('span', { className: 'bn-set-unit' }, t('pbiSetVersionsKeepUnit'))
+              ),
+              h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'versionsKeepSave', disabled: verSaving, onClick: () => { void commitVersionKeep() } }, t('pbiSetSave'))
             )
           ),
           h(SettingsSection, { id: 'snapshot', title: t('pbiSetSnapshot'), summary: snapSummary, open: openMap.snapshot, onToggle: toggleSection },
@@ -18228,72 +18282,16 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
               }, t('pbiSetSnapCleanupBtn'))
             )
           ),
-          h(EditorialSettings, {
-            t, api,
-            settings: props.editorialSettings,
-            capabilities: props.editorialCapabilities,
-            onSave: props.onSetEditorial,
-            open: openMap.editorial, onToggle: toggleSection
-          }),
-          h(TranscriptSettings, {
-            t, api, notify: props.notify,
-            settings: props.transcriptSettings,
-            onSave: props.onSetTranscript,
-            open: openMap.transcript, onToggle: toggleSection
-          }),
-          h(SettingsSection, { id: 'evidence', title: t('pbiSetEvidence'), summary: evidenceSummary, open: openMap.evidence, onToggle: toggleSection },
-            h(SettingsRow, { name: t('pbiSetVisualName'), desc: t('pbiSetVisualDesc') },
-              visualBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('visualEnabled'),
-              h('button', {
-                type: 'button', className: 'bn-pg-switch' + (visualEnabled ? ' is-on' : ''), role: 'switch',
-                'aria-checked': visualEnabled ? 'true' : 'false', 'aria-label': t('pbiSetVisualName'),
-                'data-setting': 'visualEnabled', disabled: visualBusy, onClick: () => { void toggleVisual() }
-              }, h('span', { 'aria-hidden': true }))
-            ),
-            h(SettingsRow, { name: t('pbiSetVisualWidthName'), desc: t('pbiSetVisualWidthDesc') },
-              savedChip('visualMaxWidth'),
-              h('select', {
-                className: 'bn-set-select', 'data-setting': 'visualMaxWidth',
-                'aria-label': t('pbiSetVisualWidthName'), value: String(visualWidth), disabled: visualBusy || !visualEnabled,
-                onChange: (event) => { void chooseVisualWidth(event.target.value) }
-              }, [480, 640, 960, 1280].map((width) => h('option', { key: width, value: String(width) }, width + ' px')))
-            ),
-            h(SettingsRow, {
-              name: t('pbiSetVersionsKeepName'), desc: t('pbiSetVersionsKeepDesc'),
-              note: verError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-versions-error': 'true' }, verError) : null
-            },
-              savedChip('versionsKeep'),
-              verSaving ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : null,
-              h('span', { className: 'bn-set-num' },
-                h('input', {
-                  type: 'number', min: 0, max: 50, step: 1,
-                  value: verDraft, 'data-setting': 'versionsKeep',
-                  'aria-label': t('pbiSetVersionsKeepName'),
-                  'aria-invalid': verError ? 'true' : undefined,
-                  disabled: verSaving,
-                  onChange: (event) => { setVerDraft(toText(event.target.value, '')); if (verError) setVerError('') },
-                  onKeyDown: (event) => {
-                    if (event.key === 'Enter') { event.preventDefault(); void commitVersionKeep() }
-                  }
-                }),
-                h('span', { className: 'bn-set-unit' }, t('pbiSetVersionsKeepUnit'))
-              ),
-              h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'versionsKeepSave', disabled: verSaving, onClick: () => { void commitVersionKeep() } }, t('pbiSetSave'))
-            )
-          ),
           h(SettingsSection, { id: 'more', title: t('pbiSetMore'), summary: t('pbiSetSummaryMore'), open: openMap.more, onToggle: toggleSection },
             h('p', { className: 'bn-set-lead' }, t('pbiSetMoreHint')),
             h(SettingsSection, { id: 'more.workspace', nested: true, title: t('settingsWorkspaceTitle'), lead: t('settingsWorkspaceDesc'), open: openMap['more.workspace'], onToggle: toggleSection },
               h(GateSettings, { t, api, embedded: true, part: 'workspace', projectStore: props.projectStore || null, pickFolder: props.pickFolder })
             ),
-            h(SettingsSection, { id: 'more.watch', nested: true, title: t('watchTitle'), lead: t('watchDesc'), open: openMap['more.watch'], onToggle: toggleSection },
-              h(WatchSettings, { t, api, embedded: true })
-            ),
             h(SettingsSection, { id: 'more.gates', nested: true, title: t('pbiSetMoreGates'), lead: t('pbiSetMoreGatesLead'), open: openMap['more.gates'], onToggle: toggleSection },
               h(GateSettings, { t, api, embedded: true, part: 'gates', projectStore: props.projectStore || null, pickFolder: props.pickFolder })
             ),
-            h(SettingsSection, { id: 'more.account', nested: true, title: t('pbiSetMoreAccount'), lead: t('accountDesc'), open: openMap['more.account'], onToggle: toggleSection },
-              h(AccountSettings, { t, api })
+            h(SettingsSection, { id: 'more.watch', nested: true, title: t('watchTitle'), lead: t('watchDesc'), open: openMap['more.watch'], onToggle: toggleSection },
+              h(WatchSettings, { t, api, embedded: true })
             )
           )
         )
