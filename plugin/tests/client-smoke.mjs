@@ -3945,6 +3945,7 @@ function buttonLabelled(tree, label) {
   assert.ok(!/\}bn-root[\[.-]/.test(css), "every class-scoped .bn-root rule keeps its leading selector dot after removing overrides")
   assert.ok(css.includes(".bn-root--paper .bn-rd-proof-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding-bottom:6px;border-bottom:1px solid var(--bn-line);min-width:0}"), "receipt header lets the long status badge move to another line")
   assert.ok(css.includes(".bn-root--paper .bn-rd-proof-stamp{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;font-size:var(--bn-fs-meta);font-weight:700;line-height:1.5;padding:0 5px;border:1.5px solid currentColor;border-radius:999px;color:var(--bn-verified);background:var(--bn-sheet);white-space:normal;overflow-wrap:anywhere;text-align:center}"), "receipt status badge shrinks, stays within its container and wraps unusually long labels")
+  assert.ok(css.includes(".bn-ver-head button{min-width:24px;min-height:24px;border:0;"), "version-history close button keeps at least a 24px hit target with narrower fallback fonts")
   for (const legacy of ["#F1EADC", "#ebe2d2", "#f8f2e6", "#f0e7d7"]) {
     assert.ok(!css.includes(legacy), "the beige paper default must be gone: " + legacy)
   }

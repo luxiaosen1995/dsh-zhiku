@@ -79,7 +79,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.4.tgz
 
 ## 验证与边界
 
-- 0.13.4 最终门禁：Node **551 pass / 0 fail**，interaction **115 pass / 0 fail**，真实 Chrome browser-smoke **82 pass / 0 fail**，体积 **1,300,202 / 1,300,234 B**。9 个 keyboard-only 静态项 SKIP，不计通过。
+- 0.13.4 最终门禁：Node **551 pass / 0 fail**，interaction **115 pass / 0 fail**，真实 Chrome browser-smoke **82 pass / 0 fail**，体积 **1,300,217 / 1,300,234 B**。9 个 keyboard-only 静态项 SKIP，不计通过。
 - 真机验收覆盖 Windows DSH Desktop 浅色界面、内置演示数据的阅读与收藏夹/笔记总览；暗色与冷色宿主属于 Chrome 合成回归，不冒充实机暗色。
 - 小红书来源目前未接入；OCR 帧识别未接入；无法获得足够可靠材料时保留待核或说明材料不足，不生成虚构证据。
 - 线上收藏夹/账号写入仍取决于 B站实时可用性、登录态与宿主注入的凭据；离线演示不证明真实账号写入成功。

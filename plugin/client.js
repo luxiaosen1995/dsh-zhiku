@@ -7721,7 +7721,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-ver-pop{position:absolute;right:0;top:calc(100% + 4px);z-index:46;width:min(340px,86vw);padding:9px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--bn-line-strong);border-radius:8px;background:var(--bn-sheet);box-shadow:0 6px 20px rgba(20,16,10,.14);white-space:normal}
 .bn-ver-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .bn-ver-head b{font-size:var(--bn-fs-meta)}
-.bn-ver-head button{min-height:24px;border:0;background:transparent;color:var(--bn-muted);font-family:var(--bn-sans);font-size:var(--bn-fs-meta);cursor:pointer}
+.bn-ver-head button{min-width:24px;min-height:24px;border:0;background:transparent;color:var(--bn-muted);font-family:var(--bn-sans);font-size:var(--bn-fs-meta);cursor:pointer}
 .bn-ver-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 2px;border-top:1px solid var(--bn-line)}
 .bn-ver-meta{font-size:var(--bn-fs-meta);line-height:1.55;color:var(--bn-ink);min-width:0;overflow-wrap:anywhere}
 .bn-ver-act{flex:none;min-height:28px;padding:0 8px;border:1px solid var(--bn-line-strong);border-radius:5px;background:var(--bn-sheet);color:var(--bn-ink);font-family:var(--bn-sans);font-size:var(--bn-fs-meta);cursor:pointer;white-space:nowrap}

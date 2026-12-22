@@ -10,6 +10,7 @@
 - 增加对应的 CSS 防回归断言与真实 Chrome 探针：覆盖自然单源标签在 1440px narrow 与 390px stacked 的布局，以及超长压力标签逐字留在徽章与纸面内、不与证据编号重叠且不产生横向溢出。旧 0.13.3 客户端在这些探针上复现失败。
 - 修复显式按 Windows 路径语义判断工作区归属时误用宿主默认 `path` 实现的问题，win32 分支改用 `path.win32`。在 Linux 上检查 Windows 大小写折叠语义时不再误判；Windows 上的行为保持不变。
 - P2 刷新快照测试改用明确的离线元数据 fetcher，不再因演示笔记的 `aid` 为 0 而落到真实 B 站接口；测试在无外网响应时也保持确定性。
+- 版本历史浮层的「关闭」按钮补上 `min-width:24px`：Linux 回退字体下旧布局量得 19×24，低于 24×24 最小命中目标；现在两种平台都满足尺寸要求，并加 CSS 断言防回归。
 
 ### 发行与整理
 
@@ -19,7 +20,7 @@
 
 ### 验证
 
-- 最终门禁：插件 6/6；Node 551 pass；interaction 115 pass；真实 Chrome browser-smoke 82 pass / 0 fail / 0 page skip；`client.js` 1,300,202 B / 1,300,234 B，余量 32 B。
+- 最终门禁：插件 6/6；Node 551 pass；interaction 115 pass；真实 Chrome browser-smoke 82 pass / 0 fail / 0 page skip；`client.js` 1,300,217 B / 1,300,234 B，余量 17 B。
 - 9 个 keyboard-only 静态渲染项 SKIP，不计入通过。
 
 ## 早期版本
