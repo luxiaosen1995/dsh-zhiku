@@ -2,23 +2,23 @@
 
 把 B 站收藏夹里的视频变成**可回查原片秒数的本地证据笔记**，也在 DeepSeek Harness（DSH）里整理你的收藏夹。一篇笔记可以整合同一视频的字幕或转写、弹幕、评论，以及联网档由模型自带搜索返回的外部网页引用。
 
-当前版本：**0.13.6** · [MIT License](./LICENSE) · 仅从 GitHub Release 分发，不发布到 npm。
+当前版本：**0.13.7** · [MIT License](./LICENSE) · 仅从 GitHub Release 分发，不发布到 npm。
 
 完整介绍、真机截图、开发与验证说明见[项目主页](https://github.com/luxiaosen1995/dsh-zhiku#readme)。
 
 ## 1. 安装
 
-从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/latest) 下载 `dsh-zhiku-0.13.6.tgz`，在 PowerShell 中执行：
+从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/latest) 下载 `dsh-zhiku-0.13.7.tgz`，在 PowerShell 中执行：
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 ```
 
 升级本机已有旧版时先移除旧安装，再添加新包：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 ```
 
 安装后完全退出并重新打开 DSH Desktop。从源码构建：
@@ -28,7 +28,7 @@ git clone https://github.com/luxiaosen1995/dsh-zhiku.git
 Push-Location .\dsh-zhiku\plugin
 npm pack --ignore-scripts
 Pop-Location
-dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.6.tgz
+dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.7.tgz
 ```
 
 发布包的字节数、文件数与 SHA-256 以 Release 资产及项目主页的实测表为准；下载后可对照同页的 `.sha256` 校验文件。
@@ -89,12 +89,12 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.6.tgz
 
 ## 7. 本版变更与验证
 
-- **账号区收尾。** Cookie 导入字段按内容定高：桌面 1440×900 与 390×800 下输入框高 36px，字段高 62.1px，输入框到按钮行动作行间距 10px；900×800 也通过真实 Chrome 断言。已登录稳态身份条为 60px，展开的写入工具不带身份红轨；工具入口整行可点，窄屏操作换行、280px 极窄主区可堆叠。
-- **写入默认仍有门。** 五个写操作在「更多设置 → 写入许可」开启前保持禁用；新文案不再展示内部键名，「去开启」只展开设置、滚动并聚焦真实开关，不发 `set_gate`，也不绕过确认。日志与刷新仍可使用。
-- **日志更好读。** 收藏夹写入标题旁新增「查看日志 / 撤销」快捷入口；日志的动作、结果、发送状态、可撤销批次摘要与未知回滚确认主显中文，原始值留在 `data-*` 供诊断。
-- **最终门禁（Windows 本地）。** 插件 6/6；Node 规则 **551 pass / 0 fail / 0 skipped**；interaction **119 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **91 pass / 0 fail / 0 page skip**；`npm run typecheck` 通过。9 个 keyboard-only 静态项 SKIP，不计通过。
-- **客户端预算。** `client.js` **1,298,979 / 1,300,234 B**，余量 **1,255 B**；SHA-256 `502585528e466d5bdd0fccb712ebd17380b70c5ac3673bb6250dfec3a67ce2d8`。为守住预算删去 29 段非许可证说明性注释并清理空行，未改运行逻辑、凭据处理或上限。
-- **证据边界。** 本版页面由真实 Chrome 的合成状态回归检查；三张 DSH Desktop 真机图仍来自 0.13.4 安装包，展示的总览、阅读证据与模板页自 0.13.4 未改，未新增 0.13.6 真机截图，不拿 Chrome 合成图冒充真机图。
+- **设置页收为两大块。** 外层只保留「账号登录与操作」（置顶）与「笔记操作」两张主卡，默认展开；内部子组默认收起并带一行摘要，右上角「全部展开 / 全部收起」会记住偏好。账号写操作、笔记生成、允许下载三个开关分别放回「收藏夹与视频写入」「判断与信源」「网页存档」组顶部，不再单设「写入许可」筐。
+- **身份条与未登录引导更清楚。** 已登录身份条改为浅色中性面与墨绿「已连接」胶囊，不再像报错；酒红只留给账号写入门控警示与二次确认。未登录稳态不显示「同步收藏夹」黑按钮或收藏夹数量；已登录时同步收藏夹、检查重复收藏直接可见。
+- **写入门控与侧栏显示名。** 账号写操作关闭时写表单输入与按钮统一禁用，提示不再自指目录；日志、撤销与刷新仍可用。「去开启」只展开并聚焦真实开关，不发 `set_gate`、不代勾选。收藏夹对应的本机工作区显示名自动同步为收藏夹中文名（磁盘目录 `fav_<id>` 不变）。
+- **最终门禁（Windows 本地）。** 插件 6/6；Node 规则 **551 pass / 0 fail / 0 skipped**；interaction **119 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **95 pass / 0 fail / 0 page skip**；`npm run typecheck` 通过。9 个 keyboard-only 静态项 SKIP，不计通过。
+- **客户端预算。** `client.js` **1,286,058 / 1,300,234 B**，余量 **14,176 B**；SHA-256 `b55428561e8ebbf6e754da1e0058f143819992c76aaa679cd7cbc67bc80e5a3b`。
+- **证据边界。** 本版设置页由真实 Chrome 的合成状态回归检查；三张 DSH Desktop 真机图仍来自 0.13.4 安装包，展示的总览、阅读证据与模板页自 0.13.4 未改，未新增 0.13.7 真机截图，不拿 Chrome 合成图冒充真机图。暗色与冷色宿主样式同样由合成回归覆盖。
 
 ## 8. 其他边界
 

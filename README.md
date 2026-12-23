@@ -1,7 +1,7 @@
 <p align="center"><img src="./assets/readme/banner.png" width="100%" alt="知库 dsh-zhiku —— 把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记"></p>
 
 <p align="center">
-  <img alt="Version 0.13.6" src="https://img.shields.io/badge/version-0.13.6-C86432?style=flat-square">
+  <img alt="Version 0.13.7" src="https://img.shields.io/badge/version-0.13.7-C86432?style=flat-square">
   <img alt="DeepSeek Harness ^0.3.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1-4D6BFE?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/data-local--first-47725E?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-2F855A?style=flat-square">
@@ -17,7 +17,7 @@
 
 只有一处来源的说法不会冒充多方证实；互相矛盾的说法分开保留各自出处，不揉成一段确定答案。
 
-> **0.13.6 收尾设置页的账号与写入体验。** Cookie 导入字段恢复按内容定高，输入框与操作按钮紧邻；已登录身份区收为 60px 紧凑条，红轨只属于身份表面，「收藏夹同步、整理与写入」整行可点。账号写操作默认仍关闭：提示指向「更多设置 → 写入许可」，「去开启」只定位真实开关，不会替你启用或绕过确认。日志与回滚摘要改为中文主显，写入标题旁可直接查看日志或撤销。
+> **0.13.7 设置页收为两大块，侧栏名字跟随收藏夹。** 外层只保留「账号登录与操作」（置顶）与「笔记操作」两张主卡，账号写操作、笔记生成、允许下载开关直接放在对应操作组顶部；已登录身份条改为中性浅色面与墨绿胶囊，未登录稳态不再露出同步黑按钮。收藏夹对应的本机工作区显示名自动同步为中文名，磁盘目录 `fav_<id>` 不变。
 
 ## 2. 能做什么
 
@@ -34,7 +34,7 @@
 
 ## 3. 真机截图
 
-下面三张真机图展示总览、阅读证据与模板库，均拍自 **Windows 上的 DSH Desktop 浅色界面，最终安装的 0.13.4 包**；所展示的三个页面自 0.13.4 起未改动。0.13.5 与 0.13.6 改版的是设置页，它由真实 Chrome 的合成回归在桌面、紧凑与极窄主区下验证，不冒充 DSH Desktop 真机截图。画面里的「辣子鸡：复炸、糍粑辣椒与一撮糖」是随包分发的**合成演示数据**（`fixtures/demo-lajizi.json`，`demo: true`，来源标注「演示来源（未绑定 UP 主）」），不是真实 UP 主视频的证据，也不是真实 B 站账号的数据。真机图只裁取知库插件区域，已去掉宿主侧栏、对话区与底部账号区，未做内容重绘。
+下面三张真机图展示总览、阅读证据与模板库，均拍自 **Windows 上的 DSH Desktop 浅色界面，最终安装的 0.13.4 包**；所展示的三个页面自 0.13.4 起未改动。0.13.5 至 0.13.7 改版的是设置页，它由真实 Chrome 的合成回归在桌面、紧凑与极窄主区下验证，不冒充 DSH Desktop 真机截图。画面里的「辣子鸡：复炸、糍粑辣椒与一撮糖」是随包分发的**合成演示数据**（`fixtures/demo-lajizi.json`，`demo: true`，来源标注「演示来源（未绑定 UP 主）」），不是真实 UP 主视频的证据，也不是真实 B 站账号的数据。真机图只裁取知库插件区域，已去掉宿主侧栏、对话区与底部账号区，未做内容重绘。
 
 **总览：来源、待核/冲突与最近笔记在同一页。**
 
@@ -50,25 +50,25 @@
 
 ## 4. 快速开始
 
-插件只通过 GitHub Release 分发，不发布到 npm。到 [v0.13.6 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.6) 下载 `dsh-zhiku-0.13.6.tgz`，在 PowerShell 里把它加到 DSH 的 `desktop` profile：
+插件只通过 GitHub Release 分发，不发布到 npm。到 [v0.13.7 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.7) 下载 `dsh-zhiku-0.13.7.tgz`，在 PowerShell 里把它加到 DSH 的 `desktop` profile：
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 ```
 
 安装完**完全退出并重新打开 DSH Desktop**，侧栏会出现「知库」。第一次启动是空库，不包含任何真实账号的收藏或笔记。升级旧安装时先移除再添加：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 ```
 
 | 安装项 | 说明 |
 |---|---|
 | DSH 版本 | `^0.3.0-rc.1` |
-| 发布包 | `dsh-zhiku-0.13.6.tgz`，667,539 字节，54 个文件，解包约 2.8 MB（2,816,170 字节） |
-| SHA-256 | `189bed3259850e893df7bf355b886f53481992eae35469687d872db73d10d531` |
-| 校验文件 | Release 同时附 `dsh-zhiku-0.13.6.tgz.sha256`；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.13.6.tgz -Algorithm SHA256).Hash` 对照 |
+| 发布包 | `dsh-zhiku-0.13.7.tgz`，666,869 字节，54 个文件，解包约 2.8 MB（2,803,648 字节） |
+| SHA-256 | `8337ca07a55f928f250fd88a28b41dbd9d5d4bb394b7958db3a81e20b490c76a` |
+| 校验文件 | Release 同时附 `dsh-zhiku-0.13.7.tgz.sha256`；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.13.7.tgz -Algorithm SHA256).Hash` 对照 |
 | 包内内容 | 运行所需的服务端模块、`client.js`、图标、模板配置、迁移辅助脚本、合成 demo fixture、README 与 MIT LICENSE；不含测试、开发文档、截图或日志 |
 
 ## 5. 怎么用
@@ -148,21 +148,21 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
 
 ## 9. 本次变更与验证
 
-**Cookie 导入恢复按内容定高。** 纵向登录面板的输入字段不再继承横向写入表单的弹性基准，输入框与保存／清除／取消紧邻。桌面 1440×900 与 390×800 下实测字段高 62.1px、输入框高 36px、输入框到动作行间距 10px；真实 Chrome 还在 900×800 视口断言字段高度与间距。
+**两大块布局与开关跟随操作。** 设置页外层收为「账号登录与操作」（置顶）与「笔记操作」两张默认展开的主卡，内层子组默认收起、带单行摘要，右上角「全部展开 / 全部收起」记忆偏好。撤掉独立的「写入许可」筐：「账号写操作」放在「收藏夹与视频写入」顶部，「笔记生成」放在「判断与信源」顶部，「允许下载」放在「网页存档」顶部。已登录时同步收藏夹、检查重复收藏直接可见；未登录稳态只显示登录引导。
 
-**默认写入门控保留，提示可以到达。** 「更多设置 → 写入许可」继续默认关闭账号写操作，开启前五个写操作保持禁用。提示改为「账号写操作尚未开启」并指向开关，不再暴露内部键名；「去开启」只展开设置、滚动并聚焦真实开关，不发送 `set_gate`，也不绕过原有确认。查看日志、撤销与刷新仍可用。
+**身份条去红与写入禁用态统一。** 已登录身份条改为浅色中性面与墨绿「已连接」胶囊，酒红只保留给账号写入门控警示与二次确认。账号写操作关闭时，写表单的输入框、下拉与写按钮统一浅灰禁用样式；「查看日志 / 撤销」与刷新照常可用。「去开启」只展开并聚焦真实开关，不发送 `set_gate`，也不绕过确认。
 
-**身份条、工具入口与日志。** 已登录稳态身份条收为 60px，外层账号卡收起约 129px；红轨只出现在身份表面，展开的写入工具区不再延伸红轨。收藏夹工具入口整行可点，带悬停、展开与键盘焦点反馈；390px 时操作自动换行，280px 极窄主区可堆叠。写入标题旁新增「查看日志 / 撤销」，日志的动作、结果、发送状态、可撤销批次摘要与未知回滚确认主显中文，原值保留在 `data-*` 供诊断。为守住 1.24 MiB 预算，另删去 29 段非许可证说明性注释并清理空行，未改运行逻辑、凭据处理或上限。
+**收藏夹工作区显示中文名。** 插件在启动和读取数据后把本机收藏夹工作区的显示名同步为收藏夹标题（如「默认收藏夹」「餐饮」），并随数据刷新补齐；磁盘目录仍是 `fav_<id>`，不影响会话目录绑定。重名冲突等宿主拒绝情况静默跳过。
 
 | 验证项 | 结果 |
 |---|---|
-| 客户端字节预算 | `client.js` 1,298,979 / 1,300,234 B，余量 1,255 B；SHA-256 `502585528e466d5bdd0fccb712ebd17380b70c5ac3673bb6250dfec3a67ce2d8` |
+| 客户端字节预算 | `client.js` 1,286,058 / 1,300,234 B，余量 14,176 B；SHA-256 `b55428561e8ebbf6e754da1e0058f143819992c76aaa679cd7cbc67bc80e5a3b` |
 | 插件包与契约测试 | 6 / 6 通过 |
 | Node 规则测试 | 551 pass，0 fail，0 skipped |
-| 客户端文案冒烟 | PASS，i18n 1,302 项 |
-| 交互回归 | 119 pass，0 fail；覆盖 Cookie 字段几何、身份条与红轨归属、窄屏换行、默认门控提示与只导航按钮、快捷日志入口、日志动作／结果／批次映射 |
-| 真实 Chrome browser-smoke | Chrome 157.0.8103.38：91 pass，0 fail，0 page skip；另有 9 个 keyboard-only 静态项 SKIP，不计为通过 |
-| 设置页定向复核 | 当前 bundle 的 8 个合成状态在真实 Chrome 检查：1440×900 桌面、900×800 紧凑、390×800、700px 侧栏堆叠与 280px 极窄主区；无 console error、无横向溢出。Cookie 字段几何、默认门控、写入工具展开、身份条与中文化日志共同通过 |
+| 客户端文案冒烟 | PASS，i18n 1,294 项 |
+| 交互回归 | 119 pass，0 fail；覆盖两大块默认展开与内层摘要、开关在对应子组可见、写表单禁用态、日志可用与门控文案 |
+| 真实 Chrome browser-smoke | Chrome 157.0.8103.38：95 pass，0 fail，0 page skip；新增「笔记生成」「允许下载」开关位置场景，另有 9 个 keyboard-only 静态项 SKIP，不计为通过 |
+| 工作区标题同步 | 真实 DSH Desktop 客户端经热替换加载后自动调用 `workspaces.rename`，宿主 `workspace.json` 中 4 个 `fav_*` 标题实测改为「餐饮 / 笔记软件 / NAS相关 / 默认收藏夹」，磁盘目录与会话绑定未变 |
 | 类型检查 | `npm run typecheck` 通过 |
 
 完整变更见 [CHANGELOG.md](./CHANGELOG.md)。插件包内也有独立的 [包说明](./plugin/README.md)。
@@ -183,13 +183,13 @@ npm run verify
 ```powershell
 cd .\plugin
 npm pack --ignore-scripts
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 ```
 
 | 边界 | 说明 |
 |---|---|
-| 真机覆盖 | 上面的三张截图来自 Windows DSH Desktop 浅色主题的 0.13.4 安装包，所展示的总览、证据与模板页自 0.13.4 未改；0.13.5 与 0.13.6 的设置页改版由真实 Chrome 的合成回归覆盖，没有新增 0.13.6 真机截图，不冒充 DSH Desktop 真机验收。暗色与冷色宿主样式同样由 Chrome 合成回归覆盖，不冒充实机暗色验收。 |
-| 自动化范围 | 9 个 keyboard-only 静态项目前 SKIP，未算通过；真实 Chrome 的 91 项是浏览器冒烟与定向检查，不等同于所有分辨率、系统或真实宿主里的键盘穷举。 |
+| 真机覆盖 | 上面的三张截图来自 Windows DSH Desktop 浅色主题的 0.13.4 安装包，所展示的总览、证据与模板页自 0.13.4 未改；0.13.5 至 0.13.7 的设置页改版由真实 Chrome 的合成回归覆盖，没有新增 0.13.7 真机截图，不冒充 DSH Desktop 真机验收。暗色与冷色宿主样式同样由 Chrome 合成回归覆盖，不冒充实机暗色验收。 |
+| 自动化范围 | 9 个 keyboard-only 静态项目前 SKIP，未算通过；真实 Chrome 的 95 项是浏览器冒烟与定向检查，不等同于所有分辨率、系统或真实宿主里的键盘穷举。 |
 | 多信源范围 | 一篇笔记围绕一个视频任务整合允许的材料；不会自动合并多个独立视频。联网档依赖默认模型自带搜索，外部网页引用是未逐页核验的模型报告、不计作独立佐证；分级标注不替代人工事实核查。 |
 | 真实账号写入 | 线上收藏夹与账号操作取决于 B 站接口、登录态和宿主注入的凭据。离线演示、合成数据和干跑成功不能证明某个真实账号此刻可以写入。 |
 | 未接入的能力 | 小红书来源仍是注册表占位；OCR 帧识别暂未接入；没有可靠字幕且未启用转写时，不保证能生成带时间码的完整笔记。 |
