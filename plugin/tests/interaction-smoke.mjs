@@ -1050,6 +1050,94 @@ await test('写入日志: 双确认回滚调用正确 payload，成功提示并�
   assert(callsOf(x, 'get_account_journal').length > before, 'journal reloaded')
 })
 
++await test('写入日志: 账号工具就近入口可打开日志，默认写入门控关闭时仍可查看', async () => {
+  const x = await fresh({
+    ui: { page: 'settings' },
+    journal: {
+      ok: true, total: 1,
+      entries: [{ seq: 1, at: '2026-12-18T01:00:00.000Z', action: 'favorite-add', object: { bvid: 'BV1entry', folderId: 'fav_1' }, outcome: 'OK', requestSent: true }],
+      rollbackableBatches: [{ batchId: 'batch_1', kind: 'single', itemCount: 1, status: 'done' }]
+    }
+  })
+  await openSettings(x)
+  let html = await x.runtime.settle(x.root)
+  excludes(html, 'bn-j-modal', 'journal starts closed')
+  includes(html, 'data-action="open-write-journal"', 'journal entry is rendered beside the write tools')
+  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'expand account tools')
+  const entry = find(x, by('data-action', 'open-write-journal'), 'nearby journal entry')
+  eq(textOf(entry.children).replace(/\s+/g, ' ').trim(), x.t('accountWriteJournal'), 'entry uses a plain-language label')
+  assert(!entry.props.disabled, 'journal entry stays available while writes are gated off')
+  includes(html, x.D.accountGateOff, 'write gate is still off by default')
+  const before = callsOf(x, 'get_account_journal').length
+  html = await click(x, by('data-action', 'open-write-journal'), 'open journal from account tools')
+  includes(html, 'bn-j-modal', 'clicking the nearby entry opens the journal')
+  assert(callsOf(x, 'get_account_journal').length > before, 'opening the journal requests its entries')
+  includes(html, 'BV1entry', 'journal entry is listed')
+})
+
+await test('写入日志: 动作、结果、发送状态与批次摘要中文化，原始枚举只保留在数据属性', async () => {
+  const x = await fresh({
+    ui: { page: 'settings' },
+    journal: {
+      ok: true, total: 7,
+      entries: [
+        { seq: 7, at: '2026-12-21T09:18:00.000Z', action: 'favorite-add', object: { bvid: 'BV1zh' }, outcome: 'OK', requestSent: true, phase: 'done' },
+        { seq: 6, at: '2026-12-21T09:17:00.000Z', action: 'favorite-move', object: { bvid: 'BV1zh' }, outcome: 'FAILED', requestSent: false, phase: 'done' },
+        { seq: 5, at: '2026-12-21T09:16:00.000Z', action: 'folder-create', object: { folderId: 'folder_2' }, outcome: 'UNKNOWN', requestSent: 'unknown', phase: 'done' },
+        { seq: 4, at: '2026-12-21T09:15:00.000Z', action: 'fav-remove', object: { bvid: 'BV1zh' }, outcome: 'PENDING', requestSent: false, phase: 'done' },
+        { seq: 3, at: '2026-12-21T09:14:00.000Z', action: 'folder-rename', object: { folderId: 'folder_2' }, outcome: 'REFUSED', requestSent: true, phase: 'done' },
+        { seq: 2, at: '2026-12-21T09:13:00.000Z', action: 'folder-delete', object: { folderId: 'folder_2' }, outcome: 'OK', requestSent: true, phase: 'done' },
+        { seq: 1, at: '2026-12-21T09:12:00.000Z', action: 'batch-unknown', object: { folderId: 'folder_2' }, outcome: 'OK', requestSent: false, phase: 'intent' }
+      ],
+      rollbackableBatches: [
+        { batchId: 'batch_a', kind: 'single', itemCount: 1, status: 'done' },
+        { batchId: 'batch_b', kind: 'move', itemCount: 3, status: 'partial' },
+        { batchId: 'batch_c', kind: 'organize', itemCount: 4, status: 'pending' },
+        { batchId: 'batch_d', kind: 'rollback', itemCount: 2, status: 'failed' },
+        { batchId: 'batch_x', kind: 'mystery', itemCount: 0, status: 'mystery' }
+      ]
+    }
+  })
+  await openSettings(x)
+  let html = await click(x, by('data-setting', 'journal'), 'open journal')
+  const elements = x.runtime.elements()
+  const modal = elements.find((el) => el.tag === 'div' && typeof el.props.className === 'string' && el.props.className.includes('bn-j-modal'))
+  assert(modal, 'journal modal rendered')
+  const visible = textOf(modal.children)
+  const actions = [
+    ['favorite-add', 'accountWriteFavorite'], ['favorite-move', 'pbiJournalActionMove'], ['fav-remove', 'pbiJournalActionRemove'],
+    ['folder-create', 'accountWriteCreate'], ['folder-rename', 'accountWriteRenameTitle'], ['folder-delete', 'accountWriteDelete'], ['batch-unknown', 'pbiJournalActionOther']
+  ]
+  for (const [raw, key] of actions) {
+    const marks = elements.filter((el) => el.props && el.props['data-j-action'] === raw)
+    assert(marks.length > 0, 'action marker kept for diagnostics: ' + raw)
+    for (const mark of marks) eq(textOf(mark.children).trim(), x.t(key), 'localized action ' + raw)
+  }
+  const outcomes = [['OK', 'accountWriteStatusOk'], ['FAILED', 'accountWriteStatusFailed'], ['UNKNOWN', 'pbiJournalUnknown'], ['PENDING', 'pbiJournalPending'], ['REFUSED', 'pbiJournalOutcomeOther']]
+  for (const [raw, key] of outcomes) {
+    const marks = elements.filter((el) => el.props && el.props['data-j-outcome'] === raw)
+    assert(marks.length > 0, 'outcome marker kept for diagnostics: ' + raw)
+    for (const mark of marks) eq(textOf(mark.children).trim(), x.t(key), 'localized outcome ' + raw)
+  }
+  const batchNodes = elements.filter((el) => el.props && el.props['data-j-kind'] !== undefined)
+  eq(batchNodes.length, 5, 'all rollbackable batches rendered')
+  const batchLabels = ['single', 'move', 'organize', 'rollback', 'mystery'].map((raw) => {
+    const mark = batchNodes.find((el) => el.props['data-j-kind'] === raw)
+    assert(mark, 'batch kind marker ' + raw)
+    return textOf(mark.children).replace(/\s+/g, ' ').trim()
+  })
+  eq(batchLabels[0], x.t('pbiJournalKindSingle') + ' · 1 · ' + x.t('accountWriteStatusOk'), 'single done batch')
+  eq(batchLabels[1], x.t('pbiJournalActionMove') + ' · 3 · ' + x.t('pbiJournalPartial'), 'partial move batch')
+  eq(batchLabels[2], x.t('pbiJournalKindOrganize') + ' · 4 · ' + x.t('pbiJournalPending'), 'pending organize batch')
+  eq(batchLabels[3], x.t('pbiJournalKindUndo') + ' · 2 · ' + x.t('accountWriteStatusFailed'), 'failed undo batch')
+  eq(batchLabels[4], x.t('pbiJournalActionOther') + ' · 0 · ' + x.t('pbiJournalOutcomeOther'), 'unknown batch falls back honestly')
+  for (const raw of ['favorite-add', 'favorite-move', 'fav-remove', 'folder-create', 'folder-rename', 'folder-delete', 'batch-unknown', 'OK', 'FAILED', 'UNKNOWN', 'PENDING', 'REFUSED', 'intent', 'done', 'single', 'organize', 'rollback', 'partial', 'pending']) excludes(visible, raw, 'raw protocol value not shown in copy')
+  includes(visible, x.t('pbiJournalLead'), 'journal lead shown in plain language')
+  includes(html, 'data-j-action="favorite-add"', 'raw action retained as data')
+  eq(x.runtime.errors.length, 0, 'no runtime errors while localizing journal rows')
+})
+
+
 await test('写入日志: 结果未知时需要再次明确确认，取消与确认各有正确反馈', async () => {
   let mode = 'cancel'
   const x = await fresh({
@@ -1079,6 +1167,12 @@ await test('写入日志: 结果未知时需要再次明确确认，取消与确
   let html = await click(x, by('data-action', 'rollback-batch'), 'rollback unknown')
   includes(html, 'data-j-unknown-confirm="batch_1"', 'unknown confirm panel shown')
   includes(html, 'BV1x', 'unknown entry listed')
+  const guard = x.runtime.elements().find((el) => el.props && el.props['data-j-unknown-confirm'] === 'batch_1')
+  assert(guard, 'unknown confirmation carries its batch reference')
+  const guardText = textOf(guard.children)
+  includes(guardText, x.t('pbiJournalActionRemove'), 'high-risk action is named in Chinese in the confirmation')
+  includes(guardText, 'BV1x', 'identifier remains available for the operator to check')
+  excludes(guardText, 'fav-remove', 'raw action is not shown in the confirmation copy')
   html = await click(x, by('data-action', 'rollback-unknown-cancel'), 'cancel unknown')
   excludes(html, 'data-j-unknown-confirm', 'panel dismissed')
   // 再走一遍并确认。
@@ -1463,6 +1557,32 @@ await test('写入许可: 开启账号写后，同一页账号区的「开关关
   includes(html, x.D.accountGateOff, 'warning returns after disabling')
 })
 
+await test('写入许可: 账号区的「去开启」直达真实开关并展开写入许可，不代替勾选确认或启用', async () => {
+  const x = await fresh({ ui: { page: 'settings' } })
+  await x.runtime.settle(x.root)
+  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'expand account tools')
+  const section = (id) => x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === id)
+  const go = find(x, by('data-action', 'open-write-gate'), 'go to write permission')
+  eq(textOf(go.children).replace(/\s+/g, ' ').trim(), x.D.accountGateGo, 'shortcut uses the plain-language action label')
+  eq(section('more').props['data-open'], 'false', 'More starts folded')
+  eq(section('more.gates').props['data-open'], 'false', 'Write permissions start folded')
+  eq(callsOf(x, 'set_gate').length, 0, 'no gate request before following the shortcut')
+  let html = await click(x, by('data-action', 'open-write-gate'), 'follow shortcut to write permission')
+  eq(section('more').props['data-open'], 'true', 'shortcut opens More')
+  eq(section('more.gates').props['data-open'], 'true', 'shortcut opens the Write permissions group')
+  eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites).props['aria-checked'], 'false', 'destination switch is real and still off')
+  eq(callsOf(x, 'set_gate').length, 0, 'navigation alone never flips the gate')
+  excludes(html, x.D.settingsConfirmTitle, 'shortcut does not skip the confirmation step')
+  includes(html, x.D.accountGateOff, 'account tools still explain that writes are off')
+  html = await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'open confirmation at the destination')
+  includes(html, x.D.settingsConfirmTitle, 'operator still has to open and read the real confirmation')
+  eq(callsOf(x, 'set_gate').length, 0, 'confirmation alone still sends nothing')
+  await click(x, textButton(x.D.cancel), 'cancel confirmation at destination')
+  eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites).props['aria-checked'], 'false', 'cancel leaves writes off')
+  eq(callsOf(x, 'set_gate').length, 0, 'cancel sends no gate change')
+  eq(x.runtime.errors.length, 0, 'no runtime errors while following the shortcut')
+})
+
 // ---------------------------------------------------------------------------
 // F · 收藏夹定时轮询
 // ---------------------------------------------------------------------------
@@ -1716,7 +1836,7 @@ const accountSwitch = (x, label) => (el) => el.tag === 'button' && el.props.role
 const loginTab = (x, label) => (el) => el.tag === 'button' && el.props.role === 'tab' && textOf(el.children).replace(/\s+/g, ' ').trim() === label
 
 async function enableAccountWrites(x) {
-  await click(x, accountSwitch(x, x.D.settingsAccountWrites), 'open account writes confirm')
+  await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'open account writes confirm')
   x.runtime.callHandler((el) => el.tag === 'input' && el.props.type === 'checkbox' && !el.props['aria-label'], 'onChange', { target: { checked: true } })
   await x.runtime.settle(x.root)
   await click(x, textButton(x.D.settingsConfirmEnable), 'enable account writes')

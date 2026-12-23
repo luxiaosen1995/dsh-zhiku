@@ -86,10 +86,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
     const UI_PAGES = ['read', 'kb', 'library', 'templates', 'settings']
 
-    /** Cross-surface page request: the dock and the panellist live outside the
-     *  workbench component, so they announce the page they intend to land on
-     *  instead of patching its state. Opening the entry used to keep whatever
-     *  page was open last time (often 笔记库 with a stale favourite filter). */
+
     const PAGE_EVENT = 'bili-notes:page'
     function requestPage(page) {
       try {
@@ -188,11 +185,7 @@ window.__ModuleLoader__.load({
       return next
     }
 
-    /** One ui.v1 payload: the paper shell (left rail, single main page, four
-     *  read views, margin column, right drawer width and the default-expand
-     *  switch). Old split-tree payloads normalize into this shape without
-     *  losing note/claim/anchor selection; old `order/widths/hidden` fields are
-     *  simply ignored here and stay readable through readStoredLayout(). */
+
     function defaultUiState() {
       return {
         v: 3,
@@ -291,10 +284,7 @@ window.__ModuleLoader__.load({
     const HOST_VIEW_MARKED_KEY = 'bili-notes.hostView.v2'
     const FAVORITES_PATH_SEGMENT = '\u6536\u85cf\u5939'
 
-    /** The location whose native conversation belongs to the visible page:
-     *  the knowledge base, the source library, or one favourite. Reader pages
-     *  inherit the list they came from so the chat does not jump while
-     *  reading. Tool pages return kb and are ignored by the scope sync. */
+
     function chatScopeOfUi(ui) {
       const input = isObject(ui) ? ui : {}
       const origin = input.page === 'read' ? normalizeReadOrigin(input.readOrigin) : null
@@ -365,10 +355,7 @@ window.__ModuleLoader__.load({
       return normalizeUiState(ui)
     }
 
-    /** G7 · pure migration of one bili-notes.ui.v1 payload: a v3 payload is
-     *  used as-is; older split-tree payloads (v1/v2 or no v) normalize into
-     *  the paper shell and ask for the raw string to be backed up; corrupt
-     *  JSON or normalization errors fall back to defaults with a warning. */
+
     function migrateUiPayload(raw) {
       if (typeof raw !== 'string' || !raw.trim()) {
         return { ui: defaultUiState(), migrated: false, backup: false, warning: null }
@@ -475,10 +462,7 @@ window.__ModuleLoader__.load({
       return next
     }
 
-    /** Entry state belongs to one applied plugin instance, never to disk alone:
-     *  the first main-surface mount is cold; remounting after a close or a host
-     *  panel switch is warm and restores the last live location even if storage
-     *  failed. Settings and the reading overlay never consume the cold entry. */
+
     function createUiEntryController() {
       let entered = false
       let last = null
@@ -506,12 +490,7 @@ window.__ModuleLoader__.load({
       return { open, remember, snapshot }
     }
 
-    /** Selection rules, kept pure so the smoke test can pin them:
-     *  - opening a note with the default switch ON selects the first pending
-     *    claim (the one that needs the reader), or the first claim otherwise;
-     *  - with the switch OFF nothing is selected and no receipt opens;
-     *  - selecting a claim highlights it and opens its receipt; closing the
-     *    receipt keeps the selection; toggling the margin keeps both. */
+
     function initialClaimId(note, receiptDefaultOpen) {
       if (!note || receiptDefaultOpen === false) return null
       const claims = asArray(note.claims)
@@ -556,10 +535,7 @@ window.__ModuleLoader__.load({
       })
     }
 
-    /** Library page rows: optional favourite scope (only once its payload is
-     *  ready — never "every note" while loading) plus the three honest chips
-     *  all / pending / conflict. `ok` is not offered because summaries do not
-     *  carry a verified-claim count. */
+
     function libraryNotesOf(notes, options) {
       const opts = options || {}
       const filter = LIBRARY_FILTERS.indexOf(opts.filter) >= 0 ? opts.filter : 'all'
@@ -625,12 +601,7 @@ window.__ModuleLoader__.load({
       timeline: 'pbiStepMoments'
     }
 
-    /** One projection of a note into the paper template:
-     *  templateData when the backend supplied it (P1 §2.2), otherwise the
-     *  note's real claims/divergence/pending. Every pending claim stays
-     *  visible as a caution, and every resolved claim is projected either as a
-     *  template step or (when no template steps exist) as a numbered point.
-     *  Nothing here invents content. */
+
     function buildTemplateModel(note) {
       if (!note) return null
       const legacyId = templateIdOf(note)
@@ -876,9 +847,7 @@ window.__ModuleLoader__.load({
       return t('pbiPendingTag')
     }
 
-    /** Reference format (§2.6): blockquote first line(s) + an attribution line
-     *  carrying the note, claim number, time range, state and file anchor.
-     *  `summary` mirrors the host `insertQuote(text, summary)` shape. */
+
     function formatQuote(payload) {
       const p = isObject(payload) ? payload : {}
       const excerpt = toText(p.excerpt, '').replace(/\r/g, '').trim()
@@ -1198,7 +1167,8 @@ window.__ModuleLoader__.load({
       accountApplyConfirmHint: '确认后立即写入 B站账号：先把条目加入目标收藏夹，成功后再从其他收藏夹移除。',
       accountApplying: '执行中…',
       accountApplyHint: '先加入目标收藏夹，成功后再移除其他收藏夹。',
-      accountGateOff: '账号写开关关闭：先开启 accountWrites。',
+      accountGateOff: '账号写操作尚未开启。请到「更多设置 → 写入许可」开启。',
+      accountGateGo: '去开启',
       accountOrganizeDone: '整理完成。',
       accountOrganizeFailed: '整理未完成；已保留失败前的状态。',
       accountFolders: '收藏夹',
@@ -1222,6 +1192,7 @@ window.__ModuleLoader__.load({
       accountCookieClearAction: '确认清除',
       accountWriteTitle: '收藏夹与视频写入',
       accountWriteDesc: '直接写入 B站账号：新建、重命名或删除收藏夹，把视频收藏到收藏夹，或从源收藏夹移到目标收藏夹。',
+      accountWriteJournal: '查看日志 / 撤销',
       accountWriteRefresh: '刷新结果',
       accountWriteRefreshing: '刷新中…',
       accountWriteRefreshDone: '已从 B站刷新最新收藏夹。',
@@ -2029,7 +2000,7 @@ window.__ModuleLoader__.load({
       pbiTplEditorPrompt: '填写提示（prompt）',
       pbiTplEditorPath: '文件位置：templates/{id}.json',
       pbiTplEditorClose: '关闭',
-      pbiSetLead: '账号登录置顶。下方按阅读、成文取材、画面与版本、存档与高级选项排列；开关即时生效，数值项点「保存」后生效，折起分组保留未保存的输入。',
+      pbiSetLead: '开关即时生效，数值项点「保存」后生效，折起分组保留未保存的输入。',
       pbiSetReading: '阅读',
       pbiSetReceiptName: '打开笔记时默认展开证据卡',
       pbiSetReceiptDesc: '默认选中第一条待核结论（没有待核时选首条结论）并展开本句证据卡；关闭后打开笔记只看到正文，点句末时间码或证据栏标记才展开。',
@@ -2099,7 +2070,7 @@ window.__ModuleLoader__.load({
       pbiSetJournalBtn: '查看日志',
       pbiSetJournalSummary: '{entries} 条记录 · {batches} 项可撤销操作',
       pbiJournalTitle: '写入日志与撤销',
-      pbiJournalLead: '只记录真正发往 B 站的写操作（intent / done）；撤销前重新读取账号状态，不一致会拒绝而不是盲撤。',
+      pbiJournalLead: '只记录真正发往 B 站的写操作；撤销前重新读取账号状态，不一致会拒绝而不是盲撤。',
       pbiJournalColTime: '时间',
       pbiJournalColAction: '动作',
       pbiJournalColObject: '对象',
@@ -2122,6 +2093,15 @@ window.__ModuleLoader__.load({
       pbiJournalUnknownLead: '这次操作有结果未知的写入，已读回当前状态，撤销前请再次确认。',
       pbiJournalUnknownConfirm: '仍然撤销',
       pbiJournalCancel: '取消',
+      pbiJournalActionRemove: '取消收藏',
+      pbiJournalActionMove: '移动收藏',
+      pbiJournalActionOther: '其他账号写入',
+      pbiJournalKindSingle: '单条',
+      pbiJournalKindOrganize: '整理收藏',
+      pbiJournalKindUndo: '撤销操作',
+      pbiJournalPending: '处理中',
+      pbiJournalPartial: '部分完成',
+      pbiJournalOutcomeOther: '未成功',
       pbiVideoSnapChip: '字幕 · 弹幕：网页存档',
       pbiVideoSnapEmpty: '快照里这段时间没有字幕或弹幕。',
       pbiWebLoadEmpty: '这一栏还没有快照数据；先抓取网页存档或等加载完成。',
@@ -2497,7 +2477,8 @@ window.__ModuleLoader__.load({
       accountApplyConfirmHint: 'Confirming writes to the Bilibili account right away: add to the target folder first, remove from the others only after the add succeeds.',
       accountApplying: 'Applying…',
       accountApplyHint: 'Add to the target first; remove from other folders only after the add succeeds.',
-      accountGateOff: 'Account writes are off: enable accountWrites first.',
+      accountGateOff: 'Account writes are off. Turn on Account writes under More settings → Write permissions.',
+      accountGateGo: 'Turn on',
       accountOrganizeDone: 'Organize completed.',
       accountOrganizeFailed: 'Organize did not complete; the pre-failure state was kept.',
       accountFolders: 'Folders',
@@ -2521,6 +2502,7 @@ window.__ModuleLoader__.load({
       accountCookieClearAction: 'Confirm clear',
       accountWriteTitle: 'Folder and video writes',
       accountWriteDesc: 'Write directly to your Bilibili account: create, rename, or delete folders, save a video to a folder, or move a video from one folder to another.',
+      accountWriteJournal: 'Journal / undo',
       accountWriteRefresh: 'Refresh results',
       accountWriteRefreshing: 'Refreshing…',
       accountWriteRefreshDone: 'Latest folders refreshed from Bilibili.',
@@ -3328,7 +3310,7 @@ window.__ModuleLoader__.load({
       pbiTplEditorPrompt: 'Prompt',
       pbiTplEditorPath: 'File: templates/{id}.json',
       pbiTplEditorClose: 'Close',
-      pbiSetLead: 'Sign in first, then tune reading, sourcing, visuals/versions, archive and advanced options. Switches apply immediately; numeric fields apply on Save. Folding keeps unsaved input.',
+      pbiSetLead: 'Switches apply immediately; numeric fields apply on Save. Folding keeps unsaved input.',
       pbiSetReading: 'Reading',
       pbiSetReceiptName: 'Open evidence card by default when opening a note',
       pbiSetReceiptDesc: 'Selects the first pending claim (or the first claim when none is pending) and opens its evidence card; when off, a note opens without a selection until a timecode or an evidence-sidebar mark is clicked.',
@@ -3398,7 +3380,7 @@ window.__ModuleLoader__.load({
       pbiSetJournalBtn: 'Open journal',
       pbiSetJournalSummary: '{entries} entries · {batches} undoable operations',
       pbiJournalTitle: 'Write journal & undo',
-      pbiJournalLead: 'Only writes sent to Bilibili are recorded (intent / done); undo reads the live account first and refuses on mismatch instead of reverting blindly.',
+      pbiJournalLead: 'Only account writes sent to Bilibili are recorded; undo reads the live account first and refuses on mismatch instead of reverting blindly.',
       pbiJournalColTime: 'Time',
       pbiJournalColAction: 'Action',
       pbiJournalColObject: 'Object',
@@ -3421,6 +3403,15 @@ window.__ModuleLoader__.load({
       pbiJournalUnknownLead: 'This operation contains writes whose result is unknown; the current state was re-read. Confirm once more before undoing.',
       pbiJournalUnknownConfirm: 'Roll back anyway',
       pbiJournalCancel: 'Cancel',
+      pbiJournalActionRemove: 'Remove favourite',
+      pbiJournalActionMove: 'Move favourite',
+      pbiJournalActionOther: 'Other account write',
+      pbiJournalKindSingle: 'Single action',
+      pbiJournalKindOrganize: 'Organize favourites',
+      pbiJournalKindUndo: 'Undo action',
+      pbiJournalPending: 'In progress',
+      pbiJournalPartial: 'Partly completed',
+      pbiJournalOutcomeOther: 'Not completed',
       pbiVideoSnapChip: 'Subtitles / danmaku: web archive',
       pbiVideoSnapEmpty: 'No subtitles or danmaku in the snapshot for this time range.',
       pbiWebLoadEmpty: 'This tab has no snapshot rows yet; capture the web archive first or wait for loading.',
@@ -3807,12 +3798,7 @@ window.__ModuleLoader__.load({
       '::1': true,
     }
 
-    /**
-     * Desktop publishes the Host's loopback origin as __DSH_TRANSPORT__.
-     * Media loaded from that absolute http(s) origin uses the standard HTTP
-     * stack and Range seeking; the legacy relative dsh-app route remains for
-     * browsers (and as the fallback cache's fetch target).
-     */
+
     function desktopLoopbackOrigin(transport) {
       let source = transport
       if (source === undefined) {
@@ -3923,14 +3909,7 @@ window.__ModuleLoader__.load({
       return response
     }
 
-    /**
-     * DSH Desktop serves the renderer from dsh-app://; Chromium's media loader
-     * on that custom protocol never becomes seekable (even for a full-range
-     * 206), and direct loopback HTTP is refused by the host origin fence.
-     * Prepare a disk-backed Object URL instead: stream the same-origin bytes
-     * into OPFS (bounded JS memory, no fixed 64 MiB cap), then hand the File
-     * to <video>. A binary Blob fallback covers environments without OPFS.
-     */
+
     async function prepareDesktopVideoSource(src, cacheName, options) {
       const settings = options || {}
       const signal = settings.signal
@@ -4591,11 +4570,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Move a pane onto another pane.
-     *  - siblings in the same split: reorder inside that row/col (the size
-     *    follows the pane, so its share stays readable);
-     *  - different splits: swap the two leaf positions, which cannot corrupt
-     *    the tree no matter how deep either pane sits. */
+
     function movePaneInTree(tree, dragged, target, side) {
       if (!isObject(tree) || !dragged || !target || dragged === target) return tree
       const fromPath = leafPath(tree, dragged)
@@ -4737,9 +4712,7 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    /** Put a view into a pane. If it was hosted elsewhere it moves — the same
-     *  semantics as dragging a tab. `emptiedPane` tells the caller to hide the
-     *  source pane, otherwise a zero-tab pane would sit there empty. */
+
     function assignViewToPane(views, active, paneId, viewId) {
       const next = sanitizeViews(views)
       const nextActive = Object.assign({}, active || {})
@@ -5289,9 +5262,7 @@ window.__ModuleLoader__.load({
       return '收藏夹 ' + (index + 1)
     }
 
-    /** Collection warnings are the bootstrap's way of saying "this list is
-     *  partial". A warning is never fatal to the page; it only forbids pruning
-     *  local projects/layouts that the partial list does not mention. */
+
     function collectionWarningsOf(data) {
       if (!isObject(data)) return []
       const out = []
@@ -5338,9 +5309,7 @@ window.__ModuleLoader__.load({
       return list.filter((note) => noteIds.has(note.id) || Boolean(note.source && note.source.bvid && bvids.has(note.source.bvid)))
     }
 
-    /** Choose the note a boot/refresh should activate. A collection scope never
-     *  falls back to the global first note: it keeps the open note, or waits
-     *  for its own first note instead of borrowing another project's note. */
+
     function pickBootNote(notes, layout, detail, status) {
       const list = asArray(notes)
       const current = layout && layout.activeNoteId ? layout.activeNoteId : null
@@ -5377,9 +5346,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** A successful sign-in / sign-out changes both the settings panel and the
-     *  sidebar account button. Notify the shell after the credential state is
-     *  confirmed so the two never disagree about who is signed in. */
+
     function publishAccountChanged() {
       try {
         if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return
@@ -5507,9 +5474,7 @@ window.__ModuleLoader__.load({
       return result
     }
 
-    /** Old notes stored pending claims without their first-source anchors.
-     *  Locate the subtitle row from the snapshot in memory (nothing is written
-     *  back) so pending claims can still point at the original recording. */
+
     function claimLocatorNeedle(text) {
       let value = toText(text, '').replace(/\[\d+\]/g, '').trim()
       const match = /^([^：:]{1,16})[：:]\s*/.exec(value)
@@ -5702,9 +5667,7 @@ window.__ModuleLoader__.load({
       return ids[0] === currentClaimId ? null : ids[0]
     }
 
-    /** One claim's verification state, used by both the claim row and its
-     *  receipt. "verified" needs a resolvable anchor and no pending record; a
-     *  claim with no evidence at all is pending, never quietly verified. */
+
     function claimStatusOf(note, claim) {
       if (!claim) return 'pending'
       if (claimIsPending(note, claim)) return 'pending'
@@ -5733,10 +5696,7 @@ window.__ModuleLoader__.load({
       return { total: claims.length, verified, single, pending }
     }
 
-    /** The single evidence projection behind the context pane and the inline
-     *  receipt: same anchors, same same-second subtitle/danmaku/comment rows,
-     *  same pending reason, same source tiers. Neither surface may invent a
-     *  row the other one cannot show. */
+
     function evidenceOf(note, claim, anchor) {
       const empty = {
         anchors: [],
@@ -7918,7 +7878,6 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
    block: folded groups sit closer to the page, the open one is a clean sheet. */
 .bn-root.bn-root--paper .bn-set-sec{position:relative;container-type:inline-size;container-name:bn-settings;margin:0 0 10px;padding:0;background:color-mix(in srgb,var(--bn-sheet) 48%,var(--bn-paper));border:0;border-radius:14px;overflow:visible;transition:background-color .14s ease}
 .bn-root.bn-root--paper .bn-set-sec.is-open{background:var(--bn-sheet)}
-.bn-root.bn-root--paper .bn-set-sec.is-featured{box-shadow:inset 3px 0 0 var(--bn-red)}
 .bn-root.bn-root--paper .bn-set-sec.is-nested{background:color-mix(in srgb,var(--bn-sheet) 40%,transparent);border-radius:11px;margin-bottom:8px}
 .bn-root.bn-root--paper .bn-set-sec.is-nested.is-open{background:color-mix(in srgb,var(--bn-sheet) 58%,transparent)}
 .bn-root.bn-root--paper .bn-set-sec:not(.is-open):hover{background:color-mix(in srgb,var(--bn-sheet) 66%,var(--bn-paper))}
@@ -7967,6 +7926,15 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-set-more > summary::before{content:"+";display:inline-grid;place-items:center;width:14px;font-family:var(--bn-mono);font-size:14px;font-weight:500;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-set-more[open] > summary::before{content:"−"}
 .bn-root.bn-root--paper .bn-set-more > summary:hover{color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools{margin:2px 0 0}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0 12px;border:1px solid var(--bn-line);border-radius:9px;background:color-mix(in srgb,var(--bn-paper) 55%,var(--bn-sheet));font-size:13.5px;font-weight:600;color:var(--bn-ink);transition:background-color .14s ease,border-color .14s ease,color .14s ease}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary::before{content:none}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary:hover,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools[open] > summary{border-color:var(--bn-line-strong);background:var(--bn-paper);color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary:focus-visible{outline:2px solid var(--bn-red);outline-offset:2px}
+.bn-account-tools-chev{display:inline-grid;place-items:center;flex:none;color:var(--bn-muted);transform:rotate(-90deg);transition:transform .16s ease}
+.bn-account-tools[open] .bn-account-tools-chev{transform:rotate(0)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > .bn-account-steps{margin-top:12px}
 .bn-root.bn-root--paper .bn-set-more-body{margin:2px 0 6px;padding:8px 12px 10px;border-left:2px solid var(--bn-line);background:transparent;font-size:13px;line-height:1.7;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-set-more-body p{margin:0 0 6px}
 .bn-root.bn-root--paper .bn-set-more-body p:last-child{margin-bottom:0}
@@ -7999,8 +7967,8 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-workspace-head,
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-watch-head{display:none}
 .bn-root.bn-root--paper .bn-pg-settings .bn-eyebrow{display:none}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account > .bn-account-head{justify-content:flex-end;align-items:center;margin:-6px 0 -4px;padding:0;border:0;min-height:0}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account > .bn-account-head > div:first-child{display:none}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident > .bn-account-head{justify-content:flex-end;align-items:center;margin:0;padding:0;border:0;min-height:0}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident > .bn-account-head > div:first-child{display:none}
 /* workspace */
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-workspace{padding:0;border:0;gap:10px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-workspace-current{font-size:13px;color:var(--bn-muted);gap:3px}
@@ -8064,13 +8032,20 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-settings-confirm .bn-btn--danger:not(:disabled):hover{background:color-mix(in srgb,var(--bn-red) 86%,#000000);border-color:color-mix(in srgb,var(--bn-red) 86%,#000000)}
 /* account & login */
 .bn-root.bn-root--paper .bn-pg-settings .bn-account{display:flex;flex-direction:column;gap:12px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident{display:flex;flex-direction:column;gap:10px;padding:12px 16px 12px 18px;border:1px solid color-mix(in srgb,var(--bn-red) 22%,var(--bn-line));border-radius:12px;background:color-mix(in srgb,var(--bn-red) 4%,var(--bn-sheet-deep));box-shadow:inset 3px 0 0 var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:11px 16px 11px 18px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-head{display:block;flex:0 0 auto}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-connect{display:contents}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact .bn-account-meta{flex:1 1 120px;min-width:5.5em;font-weight:600;color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact .bn-account-actions{flex:0 0 auto;flex-wrap:wrap;margin-left:auto;max-width:100%}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact .bn-account-notice{flex:1 1 100%;margin:0}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-state{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--bn-line);border-radius:999px;font-size:12.5px;font-weight:600;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-state[data-on="true"]{color:var(--bn-green);border-color:color-mix(in srgb,var(--bn-green) 45%,var(--bn-line));background:color-mix(in srgb,var(--bn-green) 7%,var(--bn-sheet))}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools .bn-account-connect,
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-login .bn-account-connect,
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools .bn-account-login{border:0;border-radius:0;background:transparent;padding:0;gap:10px}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account > .bn-account-connect,
-.bn-root.bn-root--paper .bn-pg-settings .bn-account > .bn-account-login{padding:14px 16px;border:1px solid var(--bn-line);border-radius:12px;background:var(--bn-sheet-deep);gap:10px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident .bn-account-connect,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident .bn-account-login{padding:0;border:0;border-radius:0;background:transparent;gap:10px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-gate{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:9px 11px;border:1px solid var(--bn-line);border-radius:9px;background:var(--bn-paper);font-size:13px;line-height:1.65;color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-gate > span{flex:1 1 140px;min-width:0}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-gate .bn-btn{flex:0 0 auto}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-actions{gap:10px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-hint,
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-meta,
@@ -8087,12 +8062,13 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-step-no{font-family:var(--bn-mono);font-size:12.5px;font-weight:500;color:var(--bn-muted);letter-spacing:.02em}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-step-actions{gap:10px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write{gap:12px;margin-top:2px;padding-top:14px;border-top:1px solid var(--bn-line)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head{align-items:flex-start;justify-content:space-between;gap:14px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head{align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px 14px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head h3{margin:0 0 4px;font-family:var(--bn-sans);font-size:15px;font-weight:650;color:var(--bn-ink)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head p{margin:0;max-width:88ch;font-size:13px;line-height:1.65;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head .bn-account-actions{flex:0 0 auto}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write-grid{gap:10px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-field{min-width:0;flex:1 1 190px;gap:6px;font-size:13px;font-weight:600;color:var(--bn-muted)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-login .bn-account-field{flex:0 0 auto}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-field input,
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-target select,
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write-grid select{height:36px;padding:0 11px;border:1px solid var(--bn-line-strong);border-radius:8px;background:var(--bn-sheet);color:var(--bn-ink);font-family:var(--bn-mono);font-size:13px;line-height:1}
@@ -9261,10 +9237,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       return { header, viewArea }
     }
 
-    /** The host column that owns the conversation. The immediate parent can
-     *  shrink to the conversation root after the root is narrowed; walk up to
-     *  the nearest ancestor that still has the original center-column width.
-     *  That ancestor is also the stable target for resize observation. */
+
     function conversationAreaRoot(root) {
       if (!root) return null
       let baseWidth = 0
@@ -9316,10 +9289,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         }
       }
 
-      /** The host column that contains the conversation. DSH 0.3 puts the
-       *  conversation root inside a flex column whose width is the full center
-       *  area; the root itself must be narrowed to the chat width, otherwise an
-       *  inline margin only shifts an over-wide root and the chat is clipped. */
+
       function measureArea() {
         const root = state.root
         if (!root || !root.isConnected) return null
@@ -9577,9 +9547,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       return { snapshot, subscribe, open, close, toggle, setChatW, destroy }
     }
 
-    /** Native chat companion: maps each plugin location (知库 / B站笔记 / 收藏夹)
-     *  to a host workspace conversation, prepares the folder workspaces in the
-     *  host sidebar, and opens/collapses the squeezed native chat column. */
+
     function createChatCompanion(ctx, deps) {
       const split = deps && deps.split ? deps.split : null
       const selectHostPanel = deps && typeof deps.selectHostPanel === 'function' ? deps.selectHostPanel : null
@@ -9977,10 +9945,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       }
     }
 
-    /** Conversations live at three levels only: the knowledge base, the plugin
-     *  umbrella (B站笔记) and each favourite. "All notes" and custom workbenches
-     *  are views over the same notes, so they share the umbrella conversation
-     *  instead of minting one session per view. */
+
     function projectScopeOf(project) {
       if (!project) return 'workbench'
       if (project.kind === 'control') return 'project:control'
@@ -10481,9 +10446,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 
     const knowledgeRegistry = createKnowledgeRegistry()
 
-    /** Publish the registry for other plugins. Callers wait for `dsh-kb:ready`
-     *  when this plugin happens to load after them; the event carries the API
-     *  version so a provider can refuse a contract it does not know. */
+
     function installKnowledgeBaseApi(registry) {
       if (typeof window === 'undefined') return () => {}
       const api = {
@@ -10710,9 +10673,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       return prefix + '-' + String(key || '').replace(/[^a-zA-Z0-9_-]/g, '-')
     }
 
-    /** One collapsible settings group. The body always stays mounted; only the
-     *  hidden attribute changes, so drafts, polling and in-flight requests are
-     *  never lost by folding a group. Header is a real button inside an h2. */
+
     function SettingsSection(props) {
       const key = props.id
       const open = props.open !== false
@@ -11410,9 +11371,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       )
     }
 
-    /** 随文回执: the selected claim's evidence as one white ticket under the
-     *  sentence. It reuses evidenceOf (the context pane's projection), keeps
-     *  every count visible, and never draws a row the data does not have. */
+
     function ClaimReceipt(props) {
       const t = props.t
       const note = props.note
@@ -13330,9 +13289,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       )
     }
 
-    /** Client-only preference: a favourite's conversation runs in its own host
-     *  workspace (folder mode) or in the data-root workspace (shared mode).
-     *  Rebuild gives every favourite a fresh conversation in the chosen mode. */
+
     function ConfirmDialog(props) {
       const t = props.t
       const boxRef = useRef(null)
@@ -13630,6 +13587,15 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
       return { kind: 'error', text: t('accountWriteWriteFailed') + ' ' + accountWriteErrorText(result, t), detail }
     }
 
+    function accountGateNotice(t, onOpen, action) {
+      return h('div', { className: 'bn-account-gate', role: 'note' },
+        h('span', null, t('accountGateOff')),
+        typeof onOpen === 'function'
+          ? h('button', { type: 'button', className: 'bn-btn', 'data-action': action, onClick: onOpen }, t('accountGateGo'))
+          : null
+      )
+    }
+
     function AccountWriteSettings(props) {
       const t = props.t
       const api = props.api
@@ -13895,11 +13861,9 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
 
       const globalHint = !authenticated
         ? t('accountWriteAuthRequired')
-        : !gateOn
-          ? t('accountGateOff')
-          : supported.length === 0
-            ? t('accountWriteUnsupported')
-            : ''
+        : supported.length === 0 && gateOn
+          ? t('accountWriteUnsupported')
+          : ''
       const loading = listState.phase === 'loading'
 
       function stepTitle(text) {
@@ -13942,11 +13906,14 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
             h('p', null, t('accountWriteDesc'))
           ),
           h('div', { className: 'bn-account-actions' },
+            typeof props.onOpenJournal === 'function'
+              ? h('button', { type: 'button', className: 'bn-btn', 'data-action': 'open-write-journal', onClick: props.onOpenJournal }, t('accountWriteJournal'))
+              : null,
             h('button', { type: 'button', className: 'bn-btn', disabled: Boolean(busy), onClick: () => { void refreshResults() } },
               busy === 'refresh' ? t('accountWriteRefreshing') : t('accountWriteRefresh'))
           )
         ),
-        globalHint ? h('p', { className: 'bn-account-hint' }, globalHint) : null,
+        globalHint ? h('p', { className: 'bn-account-hint' }, globalHint) : authenticated && !gateOn ? accountGateNotice(t, props.onOpenGate, 'open-write-gate') : null,
         listState.incomplete ? h('p', { className: 'bn-account-warn' }, t('accountWritePartialList')) : null,
         loading ? h('p', { className: 'bn-account-hint' }, t('refreshing')) : null,
         notice && notice.area === 'refresh' ? noticeBox : null,
@@ -14650,7 +14617,9 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
         noticeFor('cookie')
       )
 
+      const compactIdentity = authenticated && !accountExpired && !accountUnknown && !accountLoadFailed && !loginOpen
       return h('section', { className: 'bn-account' },
+        h('div', { className: 'bn-account-ident' + (compactIdentity ? ' is-compact' : ''), 'data-account-ident': 'true' },
         h('div', { className: 'bn-account-head' },
           h('div', null,
             h('span', { className: 'bn-eyebrow' }, 'ACCOUNT / BILI'),
@@ -14671,9 +14640,13 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
                   : t('accountUnauthenticated')
           )
         ),
-        loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : authenticated ? signedInEntry : signInEntry,
+        loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : authenticated ? signedInEntry : signInEntry
+        ),
         h('details', { className: 'bn-set-more bn-account-tools', 'data-account-tools': 'true', open: toolsOpen },
-          h('summary', { onClick: (event) => { event.preventDefault(); setToolsOpen((open) => !open) } }, t('accountTools')),
+          h('summary', { onClick: (event) => { event.preventDefault(); setToolsOpen((open) => !open) } },
+            h('span', null, t('accountTools')),
+            h('span', { className: 'bn-account-tools-chev', 'aria-hidden': true }, h(Icon, { name: 'chevronDown', size: 16 }))
+          ),
           h('div', { className: 'bn-account-steps bn-account-steps--organize', 'data-organize': showOrganize ? 'true' : 'false' },
           h('section', { className: 'bn-account-step', 'data-step': '01', 'data-done': sync ? 'true' : 'false' },
             stepHead('01', t('accountStepSyncTitle')),
@@ -14789,7 +14762,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
                 ? (planMissing ? h('p', { className: 'bn-account-step-hint' }, t('accountPlanMissing')) : null)
                 : h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedPreview')))
               : h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedAudit')),
-            gateOn ? null : h('p', { className: 'bn-account-step-hint' }, t('accountGateOff')),
+            gateOn ? null : accountGateNotice(t, props.onOpenGate, 'open-write-gate-organize'),
             applyArmed
               ? h('div', { className: 'bn-account-confirm', 'data-for': 'apply' },
                 h('p', { className: 'bn-account-step-hint' }, t('accountApplyConfirmHint')),
@@ -14818,7 +14791,9 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
           api,
           account: account.data,
           authenticated,
-          reload: load
+          reload: load,
+          onOpenJournal: props.onOpenJournal,
+          onOpenGate: props.onOpenGate
         }),
           h('p', { className: 'bn-account-hint' }, t('accountWriteHint'))
         )
@@ -15673,12 +15648,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
       ))
     }
 
-    /**
-     * Real offline playback through the same-origin streaming route. The native
-     * <video> element requests byte ranges directly: no base64, no JSON payload,
-     * no Blob and no whole-file buffering. The snapshot version pins the URL to
-     * one capture; when it changes the element reloads from the new byte start.
-     */
+
     function SnapshotVideoPlayer(props) {
       const t = props.t
       const noteId = props.noteId
@@ -17127,6 +17097,38 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         if (value === false) return t('pbiJournalSentNo')
         return t('pbiJournalSentUnknown')
       }
+      function actionText(value) {
+        const raw = toText(value, '')
+        const key = ({
+          'fav-add': 'accountWriteFavorite', 'favorite-add': 'accountWriteFavorite',
+          'fav-remove': 'pbiJournalActionRemove', 'favorite-remove': 'pbiJournalActionRemove',
+          'fav-move': 'pbiJournalActionMove', 'favorite-move': 'pbiJournalActionMove',
+          'folder-create': 'accountWriteCreate', 'folder-rename': 'accountWriteRenameTitle',
+          'folder-delete': 'accountWriteDelete', 'folder-del': 'accountWriteDelete'
+        })[raw]
+        return raw ? (key ? t(key) : t('pbiJournalActionOther')) : '—'
+      }
+      function outcomeText(raw) {
+        if (raw === 'OK') return t('accountWriteStatusOk')
+        if (raw === 'FAILED') return t('accountWriteStatusFailed')
+        if (raw === 'UNKNOWN') return t('pbiJournalUnknown')
+        if (raw === 'PENDING') return t('pbiJournalPending')
+        return raw ? t('pbiJournalOutcomeOther') : '—'
+      }
+      function kindText(raw) {
+        if (raw === 'single') return t('pbiJournalKindSingle')
+        if (raw === 'move') return t('pbiJournalActionMove')
+        if (raw === 'organize') return t('pbiJournalKindOrganize')
+        if (raw === 'rollback') return t('pbiJournalKindUndo')
+        return t('pbiJournalActionOther')
+      }
+      function statusText(raw) {
+        if (raw === 'done') return t('accountWriteStatusOk')
+        if (raw === 'failed') return t('accountWriteStatusFailed')
+        if (raw === 'partial') return t('pbiJournalPartial')
+        if (raw === 'pending') return t('pbiJournalPending')
+        return t('pbiJournalOutcomeOther')
+      }
       async function rollback(batchId, confirmUnknown) {
         if (busy) return
         if (!confirmUnknown && armed !== batchId) {
@@ -17193,7 +17195,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
                 h('b', null, t('pbiJournalUnknownTitle')),
                 h('p', null, t('pbiJournalUnknownLead')),
                 unknownConfirm.unknown.length
-                  ? h('small', null, unknownConfirm.unknown.map((item) => isObject(item) ? [toText(item.action, ''), toText(item.bvid, '') || toText(item.aid, '')].filter(Boolean).join(' ') : toText(item, '')).filter(Boolean).join(' · '))
+                  ? h('small', null, unknownConfirm.unknown.map((item) => isObject(item) ? [actionText(item.action), toText(item.bvid, '') || toText(item.aid, '')].filter(Boolean).join(' ') : toText(item, '')).filter(Boolean).join(' · '))
                   : null,
                 h('div', { className: 'bn-j-unknown-acts' },
                   h('button', {
@@ -17225,19 +17227,21 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
                       h('tbody', null, entries.map((entry, index) => {
                         const row = entry || {}
                         const reversed = row.reversalOf !== null && row.reversalOf !== undefined
-                        const okOutcome = row.outcome === 'OK'
+                        const rawAction = toText(row.action, '')
+                        const rawOutcome = toText(row.outcome, '')
+                        const okOutcome = rawOutcome === 'OK'
                         const unknownResult = row.requestSent === 'unknown' || row.outcome === 'UNKNOWN'
                         return h('tr', { key: 'je-' + (row.seq !== undefined ? row.seq : index) },
                           h('td', { className: 'mono' }, toText(row.at, '').replace('T', ' ').slice(5, 16)),
                           h('td', null,
-                            toText(row.action, '—'),
+                            h('span', { 'data-j-action': rawAction || undefined }, actionText(rawAction)),
                             reversed ? h('span', { className: 'bn-j-tag', 'data-tone': 'wait' }, ' ↶ ' + String(row.reversalOf)) : null,
-                            row.phase === 'intent' ? h('span', { className: 'bn-j-tag', 'data-tone': 'wait' }, ' intent') : null
+                            row.phase === 'intent' ? h('span', { className: 'bn-j-tag', 'data-tone': 'wait' }, ' ' + t('pbiJournalPending')) : null
                           ),
                           h('td', null, objectText(row.object)),
                           h('td', null,
-                            h('span', { className: 'bn-j-tag', 'data-tone': okOutcome ? 'ok' : 'bad' }, toText(row.outcome, '—')),
-                            unknownResult ? h('span', { className: 'bn-j-tag', 'data-tone': 'wait', 'data-j-unknown': 'true' }, ' ' + t('pbiJournalUnknown')) : null
+                            h('span', { className: 'bn-j-tag', 'data-tone': okOutcome ? 'ok' : unknownResult || rawOutcome === 'PENDING' ? 'wait' : 'bad', 'data-j-outcome': rawOutcome || undefined, 'data-j-unknown': unknownResult ? 'true' : undefined }, outcomeText(rawOutcome)),
+                            unknownResult && rawOutcome !== 'UNKNOWN' ? h('span', { className: 'bn-j-tag', 'data-tone': 'wait', 'data-j-unknown': 'true' }, ' ' + t('pbiJournalUnknown')) : null
                           ),
                           h('td', null, sentText(row.requestSent))
                         )
@@ -17249,7 +17253,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
               ? h('p', { className: 'bn-j-empty' }, t('pbiJournalNoRollback'))
               : batches.map((batch) => h('div', { key: 'jb-' + batch.batchId, className: 'bn-j-batch', 'data-batch': batch.batchId },
                   h('b', null, batch.batchId),
-                  h('small', null, toText(batch.kind, 'single') + ' · ' + String(batch.itemCount || 0) + ' · ' + toText(batch.status, 'done')),
+                  h('small', { 'data-j-kind': toText(batch.kind, 'single'), 'data-j-status': toText(batch.status, 'done') }, kindText(toText(batch.kind, 'single')) + ' · ' + String(batch.itemCount || 0) + ' · ' + statusText(toText(batch.status, 'done'))),
                   h('button', {
                     type: 'button', className: 'bn-pg-btn bn-pg-btn--primary', 'data-action': 'rollback-batch',
                     disabled: Boolean(busy),
@@ -17963,6 +17967,17 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         if (typeof props.onPatchUi !== 'function') return
         props.onPatchUi({ settingsOpen: Object.assign({}, openMap, { [key]: !openMap[key] }) })
       }
+      function openWriteGate() {
+        if (typeof props.onPatchUi === 'function') props.onPatchUi({ settingsOpen: Object.assign({}, openMap, { more: true, 'more.gates': true }) })
+        if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return
+        // Reveal first, then focus the real switch that owns the existing confirmation flow.
+        setTimeout(() => {
+          const el = document.querySelector('.bn-pg-settings [data-setting="gate-accountWrites"]')
+          if (!el) return
+          if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' })
+          if (typeof el.focus === 'function') el.focus({ preventScroll: true })
+        }, 0)
+      }
       function setAllSections(open) {
         if (typeof props.onPatchUi !== 'function') return
         const next = {}
@@ -18151,7 +18166,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
             h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-collapse-all': 'true', onClick: () => setAllSections(false) }, t('pbiSetCollapseAll'))
           ),
           h(SettingsSection, { id: 'account', featured: true, title: t('pbiSetMoreAccount'), summary: t('accountDesc'), open: openMap.account, onToggle: toggleSection },
-            h(AccountSettings, { t, api })
+            h(AccountSettings, { t, api, onOpenJournal: props.onOpenJournal, onOpenGate: openWriteGate })
           ),
           h(SettingsSection, { id: 'reading', title: t('pbiSetReading'), summary: readSummary, open: openMap.reading, onToggle: toggleSection },
             h(SettingsRow, { name: t('pbiSetReceiptName'), desc: t('pbiSetReceiptDesc') },
@@ -20864,10 +20879,7 @@ function pbiState(props) {
         }
       }
 
-      /** Quote to the native conversation, never sending it. Order (§2.6):
-       *  1. official SessionInput.insertQuote(text, summary) (returns true);
-       *  2. insertText/captureInsertion (the existing insertHostText path);
-       *  3. none: explicit failure so the UI can say the quote was not written. */
+
       const quoteWriter = createQuoteWriter({
         getInput: () => nativeQuoteTarget().input,
         getScope: () => nativeQuoteTarget().scope,

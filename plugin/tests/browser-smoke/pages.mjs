@@ -420,6 +420,11 @@ const PROBE_JOURNAL = P('var out=[];' +
   'var modal=$$(".bn-j-modal");out.push(ok(!!modal&&inView(modal),"journal modal inside viewport"));' +
   'out.push(ok($$all(".bn-j-table tbody tr").length===4,"journal shows all four fixture entries"));' +
   'out.push(ok(!!$$("[data-j-unknown=true]"),"unknown-result entry is tagged"));' +
+  'var jt=modal?modal.textContent:"";out.push(ok(jt.indexOf("收藏到收藏夹")>=0&&jt.indexOf("创建收藏夹")>=0&&jt.indexOf("移动收藏")>=0,"journal actions are shown in Chinese"));' +
+  'out.push(ok(jt.indexOf("成功")>=0&&jt.indexOf("失败")>=0&&jt.indexOf("结果未知")>=0&&jt.indexOf("单条")>=0&&jt.indexOf("已发送")>=0&&jt.indexOf("未发送")>=0,"outcomes, send state and batch kind are shown in Chinese"));' +
+  'var raw=["favorite-add","folder-create","favorite-move","OK","FAILED","UNKNOWN","single","done","intent"];out.push(ok(raw.every(function(x){return jt.indexOf(x)<0}),"raw journal enums are not visible as copy"));' +
+  'out.push(ok(!!$$(\'[data-j-action="favorite-add"]\')&&!!$$(\'[data-j-action="favorite-move"]\')&&!!$$(\'[data-j-outcome="UNKNOWN"]\')&&!!$$(\'[data-j-kind="single"][data-j-status="done"]\'),"raw values remain attached as data for diagnostics"));' +
+  'var lead=modal?modal.querySelector(".bn-pg-modal-note"):null;out.push(ok(!!lead&&String(lead.textContent).indexOf("intent")<0&&String(lead.textContent).indexOf("done")<0,"journal lead explains outcomes without raw protocol terms"));' +
   'var rb=$$("[data-action=rollback-batch]");out.push(ok(!!rb&&rb.disabled===false,"rollback button is reachable and enabled"));' +
   'return out;')
 
@@ -440,7 +445,10 @@ const PROBE_SETTINGS = P('var out=[];' + PROBE_SHELL +
   'var acc=$$(\'[data-settings-section="account"]\'),rd=$$(\'[data-settings-toggle="reading"]\'),sn=$$(\'[data-settings-toggle="snapshot"]\');out.push(ok(!!acc&&acc.classList.contains("is-featured")&&!acc.classList.contains("is-nested")&&acc.getAttribute("data-open")==="true","account sign-in is a featured standalone open section"));' +
   'out.push(ok(!!rd&&rd.getAttribute("aria-expanded")==="true"&&!!sn&&sn.getAttribute("aria-expanded")==="false","reading starts open and snapshot starts folded"));' +
   'var tools=$$(".bn-account-tools");out.push(ok(!!tools&&!tools.open&&tools.querySelector("summary").textContent.trim()==="收藏夹同步、整理与写入","advanced account tools are separated behind a closed disclosure"));' +
-  'var hero=acc?acc.querySelector(".bn-account > .bn-account-connect, .bn-account > .bn-account-login"):null;out.push(ok(!!hero&&inView(hero)&&h(hero)>=44,"the sign-in status card is directly visible at the top of the page"));' +
+  'var ident=acc?acc.querySelector(".bn-account > .bn-account-ident"):null;var who=ident?ident.querySelector(".bn-account-state"):null;out.push(ok(!!ident&&inView(ident)&&h(ident)>=44&&!!who&&inView(who),"the sign-in status card is directly visible at the top of the page"));' +
+  'out.push(ok(!!ident&&ident.classList.contains("is-compact")&&getComputedStyle(ident).boxShadow.indexOf("inset")>=0&&getComputedStyle(acc).boxShadow==="none","steady sign-in identity is compact and only its own surface owns the red rail"));' +
+  'var meta=ident?ident.querySelector(".bn-account-meta"):null;var acts=ident?ident.querySelector(".bn-account-actions"):null;' +
+  'if(meta&&acts&&ident){var ir=ident.getBoundingClientRect(),ar=acts.getBoundingClientRect();out.push(ok(meta.getBoundingClientRect().width>=70&&ar.right<=ir.right+1&&ar.bottom<=ir.bottom+1,"identity meta and actions stay readable inside their surface: meta="+Math.round(meta.getBoundingClientRect().width)+" actionsRight="+Math.round(ar.right)+" identRight="+Math.round(ir.right)));}' +
   'var sb=$$("#bn-set-body-snapshot");out.push(ok(!!sb&&sb.hasAttribute("hidden")&&!!sb.querySelector(\'[data-setting="videoBackup"]\'),"a folded body is hidden yet keeps its controls mounted"));' +
   'out.push(ok(!!$$(".bn-settings-watch")&&!!$$(".bn-setting-row"),"existing watch and write-permission components stay mounted"));' +
   'var sw=$$(\'[data-setting="receiptDefaultOpen"]\');out.push(ok(!!sw&&sw.getAttribute("aria-checked")==="true","default-expand switch starts on"));' +
@@ -460,13 +468,14 @@ const PROBE_SETTINGS_OFF = P('var out=[];' +
   'return out;')
 
 const PROBE_ACCOUNT_SIGNED_OUT = P('var out=[];' + PROBE_SHELL +
-  'var acc=$$(\'[data-settings-section="account"]\');var card=acc?acc.querySelector(".bn-account > .bn-account-connect"):null;' +
+  'var acc=$$(\'[data-settings-section="account"]\');var ident=acc?acc.querySelector(".bn-account > .bn-account-ident"):null;var card=ident?ident.querySelector(".bn-account-connect"):null;' +
   'var sign=card?card.querySelector(".bn-btn--primary"):null;var tools=$$(".bn-account-tools");' +
   'out.push(ok(!!acc&&acc.classList.contains("is-featured")&&acc.getAttribute("data-open")==="true","signed-out account sign-in stays the featured open top section"));' +
   'out.push(ok(!!card&&inView(card)&&card.textContent.indexOf("登录后可同步收藏夹")>=0,"sign-in explanation renders directly in the top card"));' +
   'out.push(ok(!!sign&&inView(sign)&&sign.textContent.trim()==="登录 B站账号","primary sign-in button is directly visible"));' +
   'out.push(ok(!!$$(".bn-account-state")&&$$(".bn-account-state").textContent.indexOf("未连接")>=0,"status chip honestly says not connected"));' +
   'out.push(ok(!!tools&&!tools.open&&tools.querySelector("summary").textContent.trim()==="收藏夹同步、整理与写入","account tools stay folded while signed out"));' +
+  'out.push(ok(!!ident&&!ident.classList.contains("is-compact")&&getComputedStyle(ident).boxShadow.indexOf("inset")>=0&&getComputedStyle(acc).boxShadow==="none","signed-out identity owns the warm surface and red rail, not the outer section"));' +
   'out.push(ok(!!acc&&acc.scrollWidth<=acc.clientWidth+1,"account hero does not overflow"));' +
   'return out;')
 
@@ -477,6 +486,8 @@ const PROBE_ACCOUNT_COOKIE = P('var out=[];' + PROBE_SHELL +
   'out.push(ok(labels.indexOf("保存 Cookie")>=0&&labels.indexOf("清除 Cookie")>=0&&labels.indexOf("取消")>=0,"cookie pane exposes save, clear and cancel: "+labels.join(" / ")));' +
   'var save=acts.filter(function(b){return b.textContent.trim()==="保存 Cookie"})[0];out.push(ok(!!save&&save.disabled===true,"save disabled while password field is empty"));' +
   'var cancel=acts.filter(function(b){return b.textContent.trim()==="取消"})[0];out.push(ok(!!cancel&&inView(cancel)&&w(cancel)>=44&&h(cancel)>=24,"cancel control visible and hittable"));' +
+  'var field=$$(".bn-account-login .bn-account-field"),inputBox=input?input.getBoundingClientRect():null,actionsBox=$$(".bn-account-login .bn-account-actions");var gap=inputBox&&actionsBox?Math.round(actionsBox.getBoundingClientRect().top-inputBox.bottom):-1;' +
+  'out.push(ok(!!field&&h(field)<=72&&gap>=0&&gap<=16,"cookie field hugs its input and the action row follows closely: fieldHeight="+h(field)+", inputToActions="+gap+"px"));' +
   'out.push(ok(!!login&&login.scrollWidth<=login.clientWidth+1,"login panel does not overflow"));' +
   'return out;')
 
@@ -484,14 +495,32 @@ const PROBE_ACCOUNT_WRITES = P('var out=[];' + PROBE_SHELL +
   'var sec=$$(".bn-account-write");out.push(ok(!!sec,"account write section rendered"));' +
   'out.push(ok($$all("[data-write-action]").length===5,"five write action cards"));' +
   'var btns=$$all(".bn-account-write button").map(function(b){return b.textContent.trim()});' +
-  'out.push(ok(btns.indexOf("刷新结果")>=0&&btns.indexOf("创建收藏夹")>=0&&btns.indexOf("收藏到收藏夹")>=0&&btns.indexOf("移动到目标收藏夹")>=0&&btns.indexOf("重命名")>=0&&btns.indexOf("删除收藏夹")>=0,"all six write buttons present: "+btns.join(" / ")));' +
+  'out.push(ok(btns.indexOf("查看日志 / 撤销")>=0&&btns.indexOf("刷新结果")>=0&&btns.indexOf("创建收藏夹")>=0&&btns.indexOf("收藏到收藏夹")>=0&&btns.indexOf("移动到目标收藏夹")>=0&&btns.indexOf("重命名")>=0&&btns.indexOf("删除收藏夹")>=0,"journal entry plus refresh and all five write buttons present: "+btns.join(" / ")));' +
   'var create=$$(\'[data-write-action="folder-create"] button\');out.push(ok(!!create&&create.disabled===true,"create waits for a folder name"));' +
   'out.push(ok(!!sec&&sec.textContent.indexOf("当前账号通道不支持此操作")<0,"supported transport shows real actions, not unsupported hint"));' +
   'out.push(ok(!!sec&&sec.textContent.indexOf("账号写开关关闭")<0,"enabled write gate shows active controls, not gate-off hint"));' +
   'out.push(ok(!!sec&&sec.scrollWidth<=sec.clientWidth+1,"write section does not overflow"));' +
   'var selects=$$all(".bn-account-write select");out.push(ok(selects.length===7&&selects.every(inView),"seven selects inside viewport, got "+selects.length));' +
   'var searches=$$all(".bn-account-write input[type=search]");out.push(ok(searches.length===2,"both video pickers carry a search input, got "+searches.length));' +
-  'var buttons=$$all(".bn-account-write button");out.push(ok(buttons.length===6&&buttons.every(inView),"six buttons inside viewport, got "+buttons.length));' +
+  'var buttons=$$all(".bn-account-write button");out.push(ok(buttons.length===7&&buttons.every(inView),"journal entry, refresh and five write buttons fit horizontally, got "+buttons.length));' +
+  'var ident=$$(".bn-account-ident");out.push(ok(!!ident&&ident.classList.contains("is-compact")&&h(ident)<=64&&getComputedStyle(ident).boxShadow.indexOf("inset")>=0,"expanded tools leave the compact identity as the only red-rail surface: height="+h(ident)+"px"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_WRITE_GATE = P('var out=[];' + PROBE_SHELL +
+  'var sec=$$(".bn-account-write");var notice=sec?sec.querySelector(".bn-account-gate"):null;var text=notice?notice.textContent:"";' +
+  'out.push(ok(!!notice&&inView(notice)&&text.indexOf("账号写操作尚未开启")>=0&&text.indexOf("更多设置")>=0&&text.indexOf("写入许可")>=0,"default-off write gate explains itself in user terms with a path to enable it"));' +
+  'out.push(ok(!!sec&&sec.textContent.indexOf("accountWrites")<0,"raw internal gate key is not shown in the account tools"));' +
+  'var go=notice?notice.querySelector(\'[data-action="open-write-gate"]\'):null;out.push(ok(!!go&&go.tagName==="BUTTON"&&go.textContent.trim()==="去开启"&&inView(go)&&h(go)>=32,"gate notice offers a visible real button directly beside the explanation"));' +
+  'var writes=$$all(".bn-account-write [data-write-action] button");out.push(ok(writes.length===5&&writes.every(function(b){return b.disabled===true}),"default gate keeps all five account write actions disabled; got "+writes.filter(function(b){return b.disabled}).length+"/"+writes.length));' +
+  'var journal=$$(\'[data-action="open-write-journal"]\'),refresh=sec?sec.querySelector(".bn-account-write > .bn-account-head .bn-account-actions .bn-btn:last-child"):null;out.push(ok(!!journal&&journal.disabled===false&&inView(journal)&&!!refresh&&refresh.disabled===false,"journal and refresh remain available while writes are off"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_WRITE_GATE_TARGET = P('var out=[];' +
+  'var more=$$(\'[data-settings-section="more"]\'),gates=$$(\'[data-settings-section="more.gates"]\'),target=$$(\'[data-setting="gate-accountWrites"]\');' +
+  'out.push(ok(!!more&&more.getAttribute("data-open")==="true"&&!!gates&&gates.getAttribute("data-open")==="true","shortcut opens More and its Write permissions group"));' +
+  'out.push(ok(!!target&&target.getAttribute("role")==="switch"&&target.getAttribute("aria-checked")==="false"&&!target.disabled,"destination is the real Account writes switch, still off until the operator enables it"));' +
+  'out.push(ok(!!target&&target.getBoundingClientRect().height>0&&String(getComputedStyle(target).visibility)!=="hidden","destination switch is rendered, not a dead anchor"));' +
+  'var writes=$$all(".bn-account-write [data-write-action] button");out.push(ok(writes.length===5&&writes.every(function(b){return b.disabled===true}),"merely following the shortcut does not enable any write action"));' +
   'return out;')
 
 const PROBE_ACCOUNT_WRITE_CONFIRM = P('var out=[];' +
@@ -1111,7 +1140,7 @@ export const PAGES = [
     name: 'settings',
     label: '设置页：默认展开开关 + 快照开关 + 写入日志 + 现有设置',
     theme: 'light',
-    viewports: ['1440x900', '900x800'],
+    viewports: ['1440x900', '900x800', '390x800'],
     steps: ['openSettings'],
     expect: ['bn-pg-settings', 'bn-set-sec', 'bn-setting-row'],
     expectText: ['打开笔记时默认展开证据卡', '网页存档', '保存原片备份', '原片备份清晰度', '写入日志与撤销', '查看日志', '全部收起'],
@@ -1130,7 +1159,7 @@ export const PAGES = [
     name: 'settings-account-signed-out',
     label: '设置页（未登录）：账号登录卡置顶，登录说明与主按钮直接可见，账号工具保持收起',
     theme: 'light',
-    viewports: ['1440x900', '900x800'],
+    viewports: ['1440x900', '900x800', '390x800'],
     scenario: { accountSignedOut: true },
     steps: ['openSettings'],
     expect: ['bn-pg-settings', 'bn-account', 'data-account-tools="true"'],
@@ -1141,7 +1170,7 @@ export const PAGES = [
     name: 'settings-account-cookie',
     label: '设置页：账号登录置顶 → 切换账号 → Cookie 导入，保存/清除/取消三个动作完整可见',
     theme: 'light',
-    viewports: ['1440x900', '900x800'],
+    viewports: ['1440x900', '900x800', '390x800'],
     steps: ['openSettings', 'openAccountLogin', 'chooseCookieLogin'],
     expect: ['bn-account-login', 'type="password"'],
     expectText: ['B站 Cookie', '保存 Cookie', '清除 Cookie', '取消'],
@@ -1157,6 +1186,25 @@ export const PAGES = [
     expect: ['bn-account-write', 'data-write-action="folder-create"', 'data-write-action="fav-add"', 'data-write-action="fav-move"', 'data-write-action="folder-rename"', 'data-write-action="folder-delete"'],
     expectText: ['收藏夹与视频写入', '新建收藏夹', '收藏视频到收藏夹', '移动视频到其他收藏夹', '重命名收藏夹', '删除收藏夹', '刷新结果'],
     probe: PROBE_ACCOUNT_WRITES
+  },
+  {
+    name: 'settings-account-write-gate-off',
+    label: '设置页写入默认门控：账号工具展开后直接用用户语言说明关闭原因，提供去开启按钮，五个写动作保持禁用',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    steps: ['openSettings', 'expandAccountTools'],
+    expect: ['bn-account-gate', 'data-action="open-write-gate"', 'data-action="open-write-journal"'],
+    expectText: ['账号写操作尚未开启', '去开启', '查看日志 / 撤销', '刷新结果'],
+    probe: PROBE_ACCOUNT_WRITE_GATE
+  },
+  {
+    name: 'settings-account-write-gate-target',
+    label: '设置页写入默认门控：点去开启只导航并聚焦真实写入许可开关，不代替用户确认，写入仍禁用',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    steps: ['openSettings', 'expandAccountTools', 'openWriteGate'],
+    expect: ['bn-account-gate', 'data-setting="gate-accountWrites"'],
+    probe: PROBE_ACCOUNT_WRITE_GATE_TARGET
   },
   {
     name: 'settings-account-write-confirm',
@@ -1212,7 +1260,7 @@ export const PAGES = [
     steps: ['openSettings', 'expandAccountTools', 'openJournal'],
     modal: '.bn-j-modal',
     expect: ['bn-j-modal', 'role="dialog"', 'data-action="rollback-batch"', 'data-j-unknown="true"'],
-    expectText: ['写入日志与撤销', 'favorite-add', '已发送', '撤销这次操作'],
+    expectText: ['写入日志与撤销', '收藏到收藏夹', '创建收藏夹', '移动收藏', '成功', '失败', '结果未知', '单条', '已发送', '未发送', '撤销这次操作'],
     probe: PROBE_JOURNAL
   },
   {
@@ -2019,7 +2067,8 @@ const STEPS = {
   expandSettingsEvidence: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'evidence')) },
   expandSettingsMore: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'more')) },
   openPrune: function (runtime) { return runtime.click(byProp('data-setting', 'cleanup')) },
-  openJournal: function (runtime) { return runtime.click(byProp('data-setting', 'journal')) },
+  openJournal: function (runtime) { return runtime.click(byProp('data-action', 'open-write-journal')) },
+  openWriteGate: function (runtime) { return runtime.click(byProp('data-action', 'open-write-gate')) },
   confirmPrune: function (runtime) { return runtime.click(byProp('data-action', 'prune-confirm')) },
   applyTemplate: function (runtime) { return runtime.click(byProp('data-tpl-apply', 'recipe')) },
   retryVideo: function (runtime) { return runtime.click(byProp('data-video-retry', 'true')) },
