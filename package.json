@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhiku-workspace",
-  "version": "0.13.5",
+  "version": "0.13.6",
   "private": true,
   "license": "MIT",
   "description": "知库：把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记。",

@@ -2,23 +2,23 @@
 
 把 B 站收藏夹里的视频变成**可回查原片秒数的本地证据笔记**，也在 DeepSeek Harness（DSH）里整理你的收藏夹。一篇笔记可以整合同一视频的字幕或转写、弹幕、评论，以及联网档由模型自带搜索返回的外部网页引用。
 
-当前版本：**0.13.5** · [MIT License](./LICENSE) · 仅从 GitHub Release 分发，不发布到 npm。
+当前版本：**0.13.6** · [MIT License](./LICENSE) · 仅从 GitHub Release 分发，不发布到 npm。
 
 完整介绍、真机截图、开发与验证说明见[项目主页](https://github.com/luxiaosen1995/dsh-zhiku#readme)。
 
-## 安装
+## 1. 安装
 
-从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/latest) 下载 `dsh-zhiku-0.13.5.tgz`，在 PowerShell 中执行：
+从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/latest) 下载 `dsh-zhiku-0.13.6.tgz`，在 PowerShell 中执行：
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.5.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
 ```
 
 升级本机已有旧版时先移除旧安装，再添加新包：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.5.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.6.tgz
 ```
 
 安装后完全退出并重新打开 DSH Desktop。从源码构建：
@@ -28,17 +28,19 @@ git clone https://github.com/luxiaosen1995/dsh-zhiku.git
 Push-Location .\dsh-zhiku\plugin
 npm pack --ignore-scripts
 Pop-Location
-dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.5.tgz
+dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.6.tgz
 ```
 
-## 使用
+发布包的字节数、文件数与 SHA-256 以 Release 资产及项目主页的实测表为准；下载后可对照同页的 `.sha256` 校验文件。
 
-1. 在 DSH 侧栏打开「知库」。首次启动是空库，可直接阅读、配置或同步。设置页按账号登录、阅读、成文取材、画面与版本、存档、更多排列；数值项点「保存」后生效。
-2. 打开「设置」页顶部的「账号登录」，点登录或「切换账号」，选择扫码或导入 Cookie。登录后展开「收藏夹同步、整理与写入」即可同步、核对重复收藏或写入。收藏夹与视频写入先在界面预览，再由你确认；不会由模型静默改线上收藏。
+## 2. 使用
+
+1. 在 DSH 侧栏打开「知库」。首次启动是空库，可直接阅读、配置或同步。设置页按账号登录、阅读、判断与信源、无字幕转写、证据与备份、画面与版本、更多排列；数值项点「保存」后生效。
+2. 打开「设置」页顶部的「账号登录」，点登录或「切换账号」，选择扫码或导入 Cookie。登录后展开「收藏夹同步、整理与写入」即可同步、检查重复收藏或准备写入。**账号写操作默认关闭**；需要时按提示进入「更多设置 → 写入许可」开启，或点提示上的「去开启」定位到开关。收藏夹与视频写入仍需先在界面预览并由你确认，不会由模型静默改线上收藏。
 3. 在知库数据根（或其子文件夹）对应的 DSH 对话里，让模型为视频整理笔记。读取、生成和管理都通过插件的工具完成。
 4. 在知库页面按「正文｜视频｜证据｜原网页」回查。已核结论可跳到原片秒数；仅一处来源、待核、冲突分开呈现。
 
-## 功能
+## 3. 功能
 
 | 能力 | 说明 |
 |---|---|
@@ -47,10 +49,10 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.5.tgz
 | 多种取材 | 字幕、弹幕、评论、视频信息；可选网页快照、低清原片备份与语音转写 |
 | 模板成文 | 内置做法型、拆解型、评测型、康奈尔式与时间轴型，可编辑并保留历史版本 |
 | 阅读与导出 | 暖纸正文、证据栏、视频/快照视图；支持导出 Markdown/HTML 与带出处引用到对话 |
-| 收藏夹管理 | 扫码登录或导入 Cookie，同步收藏夹，整理重复收藏；线上写入有确认、批次日志与可逆回滚 |
+| 收藏夹管理 | 扫码登录或导入 Cookie，同步收藏夹，检查重复收藏；线上写入默认关闭，开启后仍有预览确认、批次日志与可逆回滚 |
 | 本地优先 | 笔记、快照、模板在 `~/.dsh/plugin-data/dsh-zhiku/知库`；B站凭据由 DSH 宿主的凭据服务保存，插件不落盘 Cookie |
 
-## DSH 工具
+## 4. DSH 工具
 
 插件注册 12 个工具。`bili_notes.status` 全局可用；其余只在知库数据根或其子目录工作区可见，数据根之外 fail-closed。
 
@@ -67,7 +69,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.5.tgz
 
 原子账号写入不直接暴露给模型。
 
-## 配置与数据
+## 5. 配置与数据
 
 | 项目 | 默认位置或取值 |
 |---|---|
@@ -78,21 +80,29 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.13.5.tgz
 
 内置 `fixtures/demo-lajizi.json` 是标记为 `demo: true` 的合成演示数据，不是真实原片证据。
 
-## 多信源的边界
+## 6. 多信源的边界
 
 - 「判断与信源」两个开关默认开启：成文前先按默认 60 分阈值判断是否值得收录（可调 0–100）；多信源整合默认基础档，可上调为社区（再加弹幕、评论）或联网（再加模型自带搜索的公开网页引用）。
 - 每条正文结论至少绑定本次允许的 `transcript`、`danmaku`、`comment` 或 `external` 证据；正文不混写时间码与 URL。弹幕保留时间可回跳，评论是无时间码引用；它们和模型报告的网页引用都不自动计为独立第二来源。
 - 联网档只靠提示词要求默认模型实际使用自带网络搜索，插件不调用宿主网页检索或抓取。模型返回的 URL、标题和引文经格式校验后标为模型报告、未逐页核验；没有合法外部引用时以 `EDITORIAL_WEB_SOURCES_MISSING` 可重试失败，不降档、不伪造。
 - 当前是一篇笔记围绕一个视频任务取材，不是自动把多个独立视频合并成综述，也不替代人工事实核查。网页快照与低清原片是存档材料，不作为额外独立证据。
 
-## 验证与边界
+## 7. 本版变更与验证
 
-- 0.13.5 最终门禁：插件 6/6；Node **551 pass / 0 fail / 0 skipped**，interaction **116 pass / 0 fail**，真实 Chrome browser-smoke **84 pass / 0 fail / 0 page skip**，`client.js` **1,300,051 / 1,300,234 B**，余量 183 B；类型检查通过。9 个 keyboard-only 静态项 SKIP，不计通过。
-- 本版设置页（账号登录置顶、默认展开与账号工具折叠）由真实 Chrome 的合成回归验证已登录、未登录、Cookie 导入、写入工具展开及窄主区；三张真机图来自 Windows DSH Desktop 浅色界面的 0.13.4 安装包，所展示的总览、证据、模板页在 0.13.5 未改，不把 Chrome 合成图称作真机图。
+- **账号区收尾。** Cookie 导入字段按内容定高：桌面 1440×900 与 390×800 下输入框高 36px，字段高 62.1px，输入框到按钮行动作行间距 10px；900×800 也通过真实 Chrome 断言。已登录稳态身份条为 60px，展开的写入工具不带身份红轨；工具入口整行可点，窄屏操作换行、280px 极窄主区可堆叠。
+- **写入默认仍有门。** 五个写操作在「更多设置 → 写入许可」开启前保持禁用；新文案不再展示内部键名，「去开启」只展开设置、滚动并聚焦真实开关，不发 `set_gate`，也不绕过确认。日志与刷新仍可使用。
+- **日志更好读。** 收藏夹写入标题旁新增「查看日志 / 撤销」快捷入口；日志的动作、结果、发送状态、可撤销批次摘要与未知回滚确认主显中文，原始值留在 `data-*` 供诊断。
+- **最终门禁（Windows 本地）。** 插件 6/6；Node 规则 **551 pass / 0 fail / 0 skipped**；interaction **119 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **91 pass / 0 fail / 0 page skip**；`npm run typecheck` 通过。9 个 keyboard-only 静态项 SKIP，不计通过。
+- **客户端预算。** `client.js` **1,298,979 / 1,300,234 B**，余量 **1,255 B**；SHA-256 `502585528e466d5bdd0fccb712ebd17380b70c5ac3673bb6250dfec3a67ce2d8`。为守住预算删去 29 段非许可证说明性注释并清理空行，未改运行逻辑、凭据处理或上限。
+- **证据边界。** 本版页面由真实 Chrome 的合成状态回归检查；三张 DSH Desktop 真机图仍来自 0.13.4 安装包，展示的总览、阅读证据与模板页自 0.13.4 未改，未新增 0.13.6 真机截图，不拿 Chrome 合成图冒充真机图。
+
+## 8. 其他边界
+
+- 本版设置页的合成回归覆盖桌面、紧凑、390px、700px 侧栏堆叠与 280px 极窄主区。它是定向浏览器检查，不等同于所有分辨率、系统或真实宿主里的键盘穷举。
 - 小红书来源目前未接入；OCR 帧识别未接入；无法获得足够可靠材料时保留待核或说明材料不足，不生成虚构证据。
 - 线上收藏夹/账号写入仍取决于 B站实时可用性、登录态与宿主注入的凭据；离线演示不证明真实账号写入成功。
 
-## License
+## 9. License
 
 [MIT](./LICENSE) © 2026 luxiaosen1995
 
