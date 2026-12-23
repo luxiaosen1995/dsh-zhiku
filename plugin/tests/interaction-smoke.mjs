@@ -1032,7 +1032,7 @@ await test('写入日志: 双确认回滚调用正确 payload，成功提示并�
     }
   })
   await openSettings(x)
-  let html = await click(x, by('data-setting', 'journal'), 'open journal')
+  let html = await click(x, by('data-action', 'open-write-journal'), 'open journal')
   includes(html, 'BV1x', 'entry listed')
   const before = callsOf(x, 'get_account_journal').length
   html = await click(x, by('data-action', 'rollback-batch'), 'arm rollback')
@@ -1063,7 +1063,7 @@ await test('写入日志: 双确认回滚调用正确 payload，成功提示并�
   let html = await x.runtime.settle(x.root)
   excludes(html, 'bn-j-modal', 'journal starts closed')
   includes(html, 'data-action="open-write-journal"', 'journal entry is rendered beside the write tools')
-  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'expand account tools')
+  html = await click(x, by('data-settings-toggle', 'account.write'), 'expand account write group')
   const entry = find(x, by('data-action', 'open-write-journal'), 'nearby journal entry')
   eq(textOf(entry.children).replace(/\s+/g, ' ').trim(), x.t('accountWriteJournal'), 'entry uses a plain-language label')
   assert(!entry.props.disabled, 'journal entry stays available while writes are gated off')
@@ -1099,7 +1099,7 @@ await test('写入日志: 动作、结果、发送状态与批次摘要中文化
     }
   })
   await openSettings(x)
-  let html = await click(x, by('data-setting', 'journal'), 'open journal')
+  let html = await click(x, by('data-action', 'open-write-journal'), 'open journal')
   const elements = x.runtime.elements()
   const modal = elements.find((el) => el.tag === 'div' && typeof el.props.className === 'string' && el.props.className.includes('bn-j-modal'))
   assert(modal, 'journal modal rendered')
@@ -1162,7 +1162,7 @@ await test('写入日志: 结果未知时需要再次明确确认，取消与确
     }
   })
   await openSettings(x)
-  await click(x, by('data-setting', 'journal'), 'open journal')
+  await click(x, by('data-action', 'open-write-journal'), 'open journal')
   await click(x, by('data-action', 'rollback-batch'), 'arm')
   let html = await click(x, by('data-action', 'rollback-batch'), 'rollback unknown')
   includes(html, 'data-j-unknown-confirm="batch_1"', 'unknown confirm panel shown')
@@ -1208,7 +1208,7 @@ await test('写入日志: 回滚被拒时在弹层内显示含错误码的失败
     }
   })
   await openSettings(x)
-  let html = await click(x, by('data-setting', 'journal'), 'open journal')
+  let html = await click(x, by('data-action', 'open-write-journal'), 'open journal')
   await click(x, by('data-action', 'rollback-batch'), 'arm')
   html = await click(x, by('data-action', 'rollback-batch'), 'stale rollback')
   await new Promise((resolve) => setTimeout(resolve, 10))
@@ -1418,9 +1418,11 @@ await test('设置: 管理模板进入模板页；查看日志/清理按钮打�
   includes(html, 'data-page="templates"', 'templates page')
   x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
-  let html2 = await click(x, by('data-setting', 'journal'), 'journal button')
+  let html2 = await click(x, by('data-settings-toggle', 'account.write'), 'expand account write')
+  html2 = await click(x, by('data-action', 'open-write-journal'), 'journal button')
   includes(html2, 'bn-j-modal', 'journal modal')
   await click(x, classHas('bn-pg-close'), 'close journal')
+  await click(x, by('data-settings-toggle', 'snapshot'), 'expand snapshot')
   html2 = await click(x, by('data-setting', 'cleanup'), 'cleanup button')
   includes(html2, 'bn-prune-modal', 'cleanup modal')
 })
@@ -1477,6 +1479,7 @@ await test('数据位置: 保存被后端拒绝时显示原因，不显示已保
 await test('写入许可: 切换普通开关调用 set_gate、更新 aria-checked 与状态提示；失败不改开关', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
+  await click(x, by('data-settings-toggle', 'snapshot'), 'expand snapshot for downloads gate')
   const label = x.D.settingsDownloads
   eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === label).props['aria-checked'], 'true', 'downloads initially on')
   let html = await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === label, 'toggle downloads')
@@ -1496,6 +1499,7 @@ await test('写入许可: 切换普通开关调用 set_gate、更新 aria-checke
     }
   })
   await y.runtime.settle(y.root)
+  await click(y, by('data-settings-toggle', 'snapshot'), 'expand snapshot in failing instance')
   html = await click(y, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === label, 'toggle downloads failing')
   eq(find(y, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === label).props['aria-checked'], 'true', 'unchanged after failure')
   includes(html, '写入许可保存失败', 'failure reason')
@@ -1546,6 +1550,7 @@ await test('写入许可: 切换其他 gate 不清空数据位置表单与当前
 await test('写入许可: 开启账号写后，同一页账号区的「开关关闭」提示立即消失', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   let html = await x.runtime.settle(x.root)
+  await click(x, by('data-settings-toggle', 'account.write'), 'expand account write group')
   includes(html, x.D.accountGateOff, 'initially warns gate off')
   await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'open confirm')
   x.runtime.callHandler((el) => el.tag === 'input' && el.props.type === 'checkbox' && !el.props['aria-label'], 'onChange', { target: { checked: true } })
@@ -1557,19 +1562,18 @@ await test('写入许可: 开启账号写后，同一页账号区的「开关关
   includes(html, x.D.accountGateOff, 'warning returns after disabling')
 })
 
-await test('写入许可: 账号区的「去开启」直达真实开关并展开写入许可，不代替勾选确认或启用', async () => {
+await test('写入许可: 账号区的「去开启」直达真实开关并展开账号写入组，不代替勾选确认或启用', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
-  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'expand account tools')
   const section = (id) => x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === id)
   const go = find(x, by('data-action', 'open-write-gate'), 'go to write permission')
   eq(textOf(go.children).replace(/\s+/g, ' ').trim(), x.D.accountGateGo, 'shortcut uses the plain-language action label')
-  eq(section('more').props['data-open'], 'false', 'More starts folded')
-  eq(section('more.gates').props['data-open'], 'false', 'Write permissions start folded')
+  eq(section('account').props['data-open'], 'true', 'Account block starts open')
+  eq(section('account.write').props['data-open'], 'false', 'Account write group starts folded')
   eq(callsOf(x, 'set_gate').length, 0, 'no gate request before following the shortcut')
   let html = await click(x, by('data-action', 'open-write-gate'), 'follow shortcut to write permission')
-  eq(section('more').props['data-open'], 'true', 'shortcut opens More')
-  eq(section('more.gates').props['data-open'], 'true', 'shortcut opens the Write permissions group')
+  eq(section('account').props['data-open'], 'true', 'shortcut keeps Account block open')
+  eq(section('account.write').props['data-open'], 'true', 'shortcut opens the Account write group')
   eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites).props['aria-checked'], 'false', 'destination switch is real and still off')
   eq(callsOf(x, 'set_gate').length, 0, 'navigation alone never flips the gate')
   excludes(html, x.D.settingsConfirmTitle, 'shortcut does not skip the confirmation step')
@@ -3383,7 +3387,7 @@ function topSettingsOpen(x) {
   for (const el of x.runtime.elements()) {
     if (el.tag !== 'section') continue
     const key = el.props['data-settings-section']
-    if (typeof key === 'string' && key && key.indexOf('.') < 0) out[key] = el.props['data-open']
+    if (typeof key === 'string' && key && String(el.props.className || '').indexOf('is-nested') < 0) out[key] = el.props['data-open']
   }
   return out
 }
@@ -3391,87 +3395,87 @@ function savedUi(x) {
   return JSON.parse(x.runtime.storage.get(x.T.storageKey))
 }
 
-await test('设置 · 分组折叠: 默认展开账号登录与阅读；单组/全部展开收起写回本地，重新载入后保持', async () => {
+await test('设置 · 分组折叠: 两大块默认展开、内层默认收起；单组/全部展开收起写回本地，重新载入后保持', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
-  const topKeys = ['account', 'reading', 'editorial', 'transcript', 'evidence', 'snapshot', 'more']
+  const topKeys = ['account', 'notes']
+  const allKeys = ['account', 'account.write', 'account.watch', 'notes', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace']
   let open = topSettingsOpen(x)
-  eq(Object.keys(open).length, 7, 'seven top-level groups rendered')
-  for (const key of topKeys) eq(open[key], key === 'account' || key === 'reading' ? 'true' : 'false', key + ' default state')
-  const readingBtn = find(x, by('data-settings-toggle', 'reading'), 'reading toggle')
-  eq(readingBtn.props['aria-expanded'], 'true', 'open group reports expanded')
-  eq(readingBtn.props['aria-controls'], 'bn-set-body-reading', 'toggle controls its body')
-  eq(readingBtn.props.id, 'bn-set-title-reading-btn', 'toggle owns the title id used by the region')
-  eq(find(x, by('data-settings-toggle', 'snapshot')).props['aria-expanded'], 'false', 'closed group reports collapsed')
+  eq(Object.keys(open).length, 2, 'two top-level blocks rendered')
+  for (const key of topKeys) eq(open[key], 'true', key + ' outer block default open')
+  const accountBtn = find(x, by('data-settings-toggle', 'account'), 'account block toggle')
+  eq(accountBtn.props['aria-expanded'], 'true', 'open group reports expanded')
+  eq(accountBtn.props['aria-controls'], 'bn-set-body-account', 'toggle controls its body')
+  eq(accountBtn.props.id, 'bn-set-title-account-btn', 'toggle owns the title id used by the region')
+  eq(find(x, by('data-settings-toggle', 'reading')).props['aria-expanded'], 'false', 'reading nested group starts collapsed')
+  eq(find(x, by('data-settings-toggle', 'snapshot')).props['aria-expanded'], 'false', 'snapshot nested group starts collapsed')
   eq(settingsBody(x, 'snapshot').props.hidden, true, 'closed body carries hidden')
-  assert(settingsBody(x, 'reading').props.hidden !== true, 'open body is not hidden')
+  assert(settingsBody(x, 'account').props.hidden !== true, 'open outer body is not hidden')
   eq(settingsBody(x, 'snapshot').props.role, 'region', 'settings body is a labelled region')
   eq(settingsBody(x, 'snapshot').props['aria-labelledby'], 'bn-set-title-snapshot', 'region points back at its title')
 
   await click(x, by('data-settings-toggle', 'snapshot'), 'expand snapshot')
   open = topSettingsOpen(x)
-  eq(open.snapshot, 'true', 'snapshot opens')
-  eq(open.reading, 'true', 'opening one group leaves the others untouched')
   eq(find(x, by('data-settings-toggle', 'snapshot')).props['aria-expanded'], 'true', 'snapshot aria-expanded true')
   assert(settingsBody(x, 'snapshot').props.hidden !== true, 'snapshot body visible')
+  eq(open.notes, 'true', 'opening a nested group leaves outer notes block open')
   let ui = savedUi(x)
   eq(ui.settingsOpen.snapshot, true, 'single toggle persisted')
-  eq(ui.settingsOpen.reading, true, 'other persisted groups intact')
+  eq(ui.settingsOpen.reading, false, 'other nested groups keep their closed state')
 
   await click(x, by('data-settings-expand-all', 'true'), 'expand all')
-  open = topSettingsOpen(x)
-  for (const key of topKeys) {
-    eq(open[key], 'true', 'expand-all opens ' + key)
+  for (const key of allKeys) {
+    eq(find(x, by('data-settings-toggle', key)).props['aria-expanded'], 'true', 'expand-all opens ' + key)
     assert(settingsBody(x, key).props.hidden !== true, 'expand-all reveals ' + key + ' body')
-    eq(find(x, by('data-settings-toggle', key)).props['aria-expanded'], 'true', 'expand-all aria for ' + key)
   }
   ui = savedUi(x)
-  eq(ui.settingsOpen.evidence, true, 'expand-all persisted')
   assert(Object.keys(ui.settingsOpen).every((key) => ui.settingsOpen[key] === true), 'every remembered group is true after expand-all')
 
   await click(x, by('data-settings-collapse-all', 'true'), 'collapse all')
-  open = topSettingsOpen(x)
-  for (const key of topKeys) {
-    eq(open[key], 'false', 'collapse-all closes ' + key)
+  for (const key of allKeys) {
+    eq(find(x, by('data-settings-toggle', key)).props['aria-expanded'], 'false', 'collapse-all closes ' + key)
     eq(settingsBody(x, key).props.hidden, true, 'collapse-all hides ' + key + ' body')
-    eq(find(x, by('data-settings-toggle', key)).props['aria-expanded'], 'false', 'collapse-all aria for ' + key)
   }
   ui = savedUi(x)
   assert(Object.keys(ui.settingsOpen).every((key) => ui.settingsOpen[key] === false), 'every remembered group is false after collapse-all')
   eq(x.runtime.errors.length, 0, 'no runtime errors while folding groups')
 
-  // Re-mount with the persisted map, as a reload would: every group stays shut.
   const reloaded = await fresh({ ui: { page: 'settings', settingsOpen: ui.settingsOpen } })
   await reloaded.runtime.settle(reloaded.root)
-  open = topSettingsOpen(reloaded)
-  for (const key of topKeys) eq(open[key], 'false', 'persisted closed state survives remount: ' + key)
+  eq(Object.keys(topSettingsOpen(reloaded)).length, 2, 'both outer blocks rendered after reload')
+  for (const key of allKeys) eq(find(reloaded, by('data-settings-toggle', key)).props['aria-expanded'], 'false', 'persisted closed state survives remount: ' + key)
+  await click(reloaded, by('data-settings-toggle', 'account'), 'reopen account after reload')
   await click(reloaded, by('data-settings-toggle', 'reading'), 'reopen reading after reload')
-  eq(topSettingsOpen(reloaded).reading, 'true', 'reopened group works after reload')
+  eq(find(reloaded, by('data-settings-toggle', 'reading')).props['aria-expanded'], 'true', 'reopened nested group works after reload')
   eq(savedUi(reloaded).settingsOpen.reading, true, 'reopened state persisted again')
 })
 
-await test('设置 · 账号登录置顶: 独立强调、先于阅读；收藏夹工具收起且可单独展开', async () => {
+await test('设置 · 两大块置顶与归属: 账号登录与操作第一、笔记操作第二；同步直接可见，写入与轮询为内层子组', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
   const sections = x.runtime.elements().filter((el) => el.tag === 'section' && typeof el.props['data-settings-section'] === 'string')
-  const top = sections.filter((el) => el.props['data-settings-section'].indexOf('.') < 0).map((el) => el.props['data-settings-section'])
-  eq(top.join(','), 'account,reading,editorial,transcript,evidence,snapshot,more', 'account first, then reading, sourcing, visuals, archive and advanced')
+  const top = sections.filter((el) => String(el.props.className || '').indexOf('is-nested') < 0).map((el) => el.props['data-settings-section'])
+  eq(top.join(','), 'account,notes', 'two top-level blocks: account first, notes second')
   const account = sections.find((el) => el.props['data-settings-section'] === 'account')
-  assert(account && account.props.className.split(' ').includes('is-featured') && !account.props.className.split(' ').includes('is-nested'), 'account sign-in is a standalone featured section')
-  eq(account.props['data-open'], 'true', 'account sign-in is open on entry')
-  const tools = () => x.runtime.elements().find((el) => el.tag === 'details' && el.props['data-account-tools'] === 'true')
-  assert(tools(), 'favorites tools disclosure rendered inside account')
-  eq(tools().props.open, false, 'advanced favorites and write tools start folded')
-  const accountLabel = x.t('pbiSetMoreAccount')
-  eq(accountLabel, '账号登录', 'top section is labelled account sign-in')
-  assert(find(x, textButton(x.t('accountSwitch')), 'top sign-in action'), 'the sign-in action is directly available in the top card')
-  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'open favorites tools disclosure')
-  eq(tools().props.open, true, 'the disclosure opens independently without folding the account section')
-  eq(x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === 'account').props['data-open'], 'true', 'account section stays open while tools expand')
-  assert(x.runtime.elements().some((el) => el.tag === 'section' && el.props['data-step'] === '01'), 'favorites sync step is mounted inside the disclosure')
-  await click(x, (el) => el.tag === 'summary' && typeof el.props.onClick === 'function', 'close favorites tools disclosure')
-  eq(tools().props.open, false, 'the disclosure folds back to keep login primary')
-  eq(x.runtime.errors.length, 0, 'no runtime errors while toggling account tools')
+  assert(account && account.props.className.split(' ').includes('is-featured') && !account.props.className.split(' ').includes('is-nested'), 'account block is a featured top-level section')
+  eq(account.props['data-open'], 'true', 'account block is open on entry')
+  eq(x.t('pbiSetAccountOps'), '账号登录与操作', 'top block is labelled 账号登录与操作')
+  eq(x.t('pbiSetNoteOps'), '笔记操作', 'second block is labelled 笔记操作')
+  assert(find(x, textButton(x.t('accountSync')), 'sync button'), 'sync favorites button is directly available without expanding a disclosure')
+  assert(find(x, textButton(x.t('accountAudit')), 'audit button'), 'duplicate-check button is directly available')
+  const tools = x.runtime.elements().find((el) => el.props['data-account-tools'] === 'true')
+  assert(tools && tools.tag !== 'details', 'tools strip is a direct container, not a folded details element')
+  const writeSec = () => x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === 'account.write')
+  eq(writeSec().props['data-open'], 'false', 'account write sub-group starts folded')
+  assert(writeSec().props.className.indexOf('is-nested') >= 0, 'account write group is nested')
+  await click(x, by('data-settings-toggle', 'account.write'), 'expand account write sub-group')
+  eq(writeSec().props['data-open'], 'true', 'account write sub-group expands')
+  assert(x.runtime.elements().some((el) => el.props['data-write-action'] === 'folder-create'), 'five account write forms mount inside account.write')
+  assert(x.runtime.elements().some((el) => el.props['data-setting'] === 'gate-accountWrites'), 'accountWrites switch is inside account.write')
+  eq(x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === 'account').props['data-open'], 'true', 'outer account block stays open while write sub-group expands')
+  await click(x, by('data-settings-toggle', 'account.write'), 'fold account write sub-group')
+  eq(writeSec().props['data-open'], 'false', 'account write sub-group folds back')
+  eq(x.runtime.errors.length, 0, 'no runtime errors while toggling account sub-groups')
 })
 
 await test('设置 · 草稿: 折叠不丢、失焦不提交；非法值原位拦截，Enter 保存成功并显示已保存', async () => {

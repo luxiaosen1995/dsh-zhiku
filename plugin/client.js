@@ -157,31 +157,21 @@ window.__ModuleLoader__.load({
       return Math.min(wanted, ceiling)
     }
 
-    /** Account sign-in leads; frequent reading controls follow, then note
-     *  generation, archive settings and advanced groups. */
-    const SETTINGS_SECTIONS = ['account', 'reading', 'editorial', 'transcript', 'evidence', 'snapshot', 'more']
-    const SETTINGS_SUBSECTIONS = ['more.workspace', 'more.gates', 'more.watch']
+    const SETTINGS_SECTIONS = ['account', 'notes']
+    const SETTINGS_SUBSECTIONS = ['account.write', 'account.watch', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace']
+    const LEGACY_SETTINGS_OPEN = { 'account.watch': 'more.watch', 'notes.workspace': 'more.workspace', 'account.write': 'more.gates' }
     function defaultSettingsOpen() {
-      return {
-        account: true,
-        reading: true,
-        editorial: false,
-        transcript: false,
-        evidence: false,
-        snapshot: false,
-        more: false,
-        'more.workspace': false,
-        'more.gates': false,
-        'more.watch': false
-      }
+      return { account: true, notes: true, 'account.write': false, 'account.watch': false, editorial: false, reading: false, transcript: false, evidence: false, snapshot: false, 'notes.workspace': false }
     }
 
     function normalizeSettingsOpen(raw) {
       const base = defaultSettingsOpen()
       if (!isObject(raw)) return base
       const next = {}
-      const keys = SETTINGS_SECTIONS.concat(SETTINGS_SUBSECTIONS)
-      for (const key of keys) next[key] = raw[key] === true || raw[key] === false ? raw[key] : base[key]
+      for (const key of SETTINGS_SECTIONS.concat(SETTINGS_SUBSECTIONS)) {
+        const legacy = raw[LEGACY_SETTINGS_OPEN[key]]
+        next[key] = typeof raw[key] === 'boolean' ? raw[key] : typeof legacy === 'boolean' ? legacy : base[key]
+      }
       return next
     }
 
@@ -1111,7 +1101,6 @@ window.__ModuleLoader__.load({
       overlayResizeChat: '调整原生对话宽度',
       accountTitle: 'B站账号收藏夹',
       accountDesc: '扫码或导入 Cookie 登录 B站账号，再同步收藏夹；本地只建索引，不复制视频或笔记。',
-      accountTools: '收藏夹同步、整理与写入',
       accountAuthenticated: '已连接',
       accountUnauthenticated: '未连接',
       accountStateUnknown: '本次无法确认登录状态',
@@ -1167,7 +1156,7 @@ window.__ModuleLoader__.load({
       accountApplyConfirmHint: '确认后立即写入 B站账号：先把条目加入目标收藏夹，成功后再从其他收藏夹移除。',
       accountApplying: '执行中…',
       accountApplyHint: '先加入目标收藏夹，成功后再移除其他收藏夹。',
-      accountGateOff: '账号写操作尚未开启。请到「更多设置 → 写入许可」开启。',
+      accountGateOff: '账号写操作尚未开启；开启上方「账号写操作」开关后即可写入。',
       accountGateGo: '去开启',
       accountOrganizeDone: '整理完成。',
       accountOrganizeFailed: '整理未完成；已保留失败前的状态。',
@@ -2028,9 +2017,9 @@ window.__ModuleLoader__.load({
       pbiSetSnapCleanupName: '清理旧快照',
       pbiSetSnapCleanupDesc: '清理 30 天前、已核完或不再被引用的快照页面与文本证据；原片备份会保留，不会删除。',
       pbiSetSnapCleanupBtn: '清理…',
-      pbiSetMore: '更多设置',
-      pbiSetMoreHint: '数据位置、写入许可与收藏夹轮询，按需展开。',
-      pbiSetSummaryMore: '数据位置 · 写入许可 · 收藏夹轮询',
+      pbiSetAccountOps: '账号登录与操作',
+      pbiSetNoteOps: '笔记操作',
+
       pbiSetFoldAll: '设置分组展开与收起',
       pbiSetExpandAll: '全部展开',
       pbiSetCollapseAll: '全部收起',
@@ -2049,9 +2038,6 @@ window.__ModuleLoader__.load({
       pbiSetSummaryEditorial: '判断 {assess} · 成文 {synth} · 阈值 {threshold} · {tier}',
       pbiSetSummaryTranscript: '取材顺序：{order}',
       pbiSetSummaryEvidence: '画面理解 {visual} · {width} px · 旧稿保留 {keep} 份',
-      pbiSetMoreGates: '写入许可',
-      pbiSetMoreGatesLead: '决定知库能否生成本地笔记、下载原片和快照，以及能否改动你的 B 站账号。改动保存在插件设置中。',
-      pbiSetMoreAccount: '账号登录',
       pbiTplEditorEditable: '编辑后保存会写入 templates/<id>.json 与 <id>.prompt.md，旧版本自动存入 .history；DeepSeek 也能读写这份文件。',
       pbiTplEditorPromptLabel: '填写提示（prompt.md，给 DeepSeek 看）',
       pbiTplEditorSave: '保存模板',
@@ -2066,9 +2052,6 @@ window.__ModuleLoader__.load({
       pbiSetSaved: '设置已保存',
       pbiSetSnapLiveHint: '以下设置会写入插件设置并立即生效；保存失败时会如实提示，不会假装成功。',
       pbiSetJournalName: '写入日志与撤销',
-      pbiSetJournalDesc: '每次账号写入记录动作、对象、前后归属与结果；可逆操作可以撤销，删除收藏夹等不可逆操作不能撤销。',
-      pbiSetJournalBtn: '查看日志',
-      pbiSetJournalSummary: '{entries} 条记录 · {batches} 项可撤销操作',
       pbiJournalTitle: '写入日志与撤销',
       pbiJournalLead: '只记录真正发往 B 站的写操作；撤销前重新读取账号状态，不一致会拒绝而不是盲撤。',
       pbiJournalColTime: '时间',
@@ -2421,7 +2404,6 @@ window.__ModuleLoader__.load({
       overlayResizeChat: 'Resize native conversation',
       accountTitle: 'Bilibili favourites',
       accountDesc: 'Scan to sign in or import a cookie, then sync favourites. Only indexes are stored locally; videos and notes are never copied.',
-      accountTools: 'Favourites sync, cleanup & writes',
       accountAuthenticated: 'Connected',
       accountUnauthenticated: 'Not connected',
       accountStateUnknown: 'Sign-in could not be confirmed this time',
@@ -2477,7 +2459,7 @@ window.__ModuleLoader__.load({
       accountApplyConfirmHint: 'Confirming writes to the Bilibili account right away: add to the target folder first, remove from the others only after the add succeeds.',
       accountApplying: 'Applying…',
       accountApplyHint: 'Add to the target first; remove from other folders only after the add succeeds.',
-      accountGateOff: 'Account writes are off. Turn on Account writes under More settings → Write permissions.',
+      accountGateOff: 'Account writes are off. Turn on the switch above to write.',
       accountGateGo: 'Turn on',
       accountOrganizeDone: 'Organize completed.',
       accountOrganizeFailed: 'Organize did not complete; the pre-failure state was kept.',
@@ -3338,9 +3320,9 @@ window.__ModuleLoader__.load({
       pbiSetSnapCleanupName: 'Clean old snapshots',
       pbiSetSnapCleanupDesc: 'Removes snapshot pages and text evidence older than 30 days that are verified or no longer referenced; video backups are kept and never deleted.',
       pbiSetSnapCleanupBtn: 'Clean…',
-      pbiSetMore: 'More settings',
-      pbiSetMoreHint: 'Data location, write permissions and favourite polling — expand only what you need.',
-      pbiSetSummaryMore: 'Data location · write permissions · favourite polling',
+      pbiSetAccountOps: 'Account sign-in & actions',
+      pbiSetNoteOps: 'Note settings & actions',
+
       pbiSetFoldAll: 'Expand or collapse settings groups',
       pbiSetExpandAll: 'Expand all',
       pbiSetCollapseAll: 'Collapse all',
@@ -3359,9 +3341,6 @@ window.__ModuleLoader__.load({
       pbiSetSummaryEditorial: 'Assessment {assess} · writing {synth} · threshold {threshold} · {tier}',
       pbiSetSummaryTranscript: 'Source order: {order}',
       pbiSetSummaryEvidence: 'Visual reading {visual} · {width} px · {keep} drafts kept',
-      pbiSetMoreGates: 'Write permissions',
-      pbiSetMoreGatesLead: 'Controls local note creation, downloads and snapshots, and whether Zhiku can change your Bilibili account. Saved in the plugin settings.',
-      pbiSetMoreAccount: 'Account sign-in',
       pbiTplEditorEditable: 'Saving writes templates/<id>.json and templates/<id>.prompt.md; previous versions are kept in .history. DeepSeek can read and write these files too.',
       pbiTplEditorPromptLabel: 'Prompt for DeepSeek (prompt.md)',
       pbiTplEditorSave: 'Save template',
@@ -3376,9 +3355,6 @@ window.__ModuleLoader__.load({
       pbiSetSaved: 'Settings saved',
       pbiSetSnapLiveHint: 'These settings are saved to plugin settings and apply immediately; a failed save is reported honestly.',
       pbiSetJournalName: 'Write journal & undo',
-      pbiSetJournalDesc: 'Every account write records the action, object, before/after membership and result; reversible operations can be undone, while irreversible ones such as folder deletion cannot.',
-      pbiSetJournalBtn: 'Open journal',
-      pbiSetJournalSummary: '{entries} entries · {batches} undoable operations',
       pbiJournalTitle: 'Write journal & undo',
       pbiJournalLead: 'Only account writes sent to Bilibili are recorded; undo reads the live account first and refuses on mismatch instead of reverting blindly.',
       pbiJournalColTime: 'Time',
@@ -6750,7 +6726,7 @@ button.bn-cite:focus-visible{outline:1px solid var(--bn-red);outline-offset:1px}
 .bn-account-target{display:flex;align-items:center;gap:4px;font-size:12.5px;color:var(--bn-muted)}
 .bn-account-target select{max-width:180px;padding:3px 5px;border:1px solid var(--bn-line);border-radius:4px;background:var(--bn-sheet);color:var(--bn-ink);font-size:12.5px}
 .bn-account-write{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding-top:10px;border-top:1px solid var(--bn-line-strong)}
-.bn-account-write-grid{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px}
+.bn-account-write-grid{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}.bn-account-write-grid>.bn-btn{align-self:flex-end}
 .bn-account-write-grid .bn-account-field{flex:1 1 190px;min-width:0}
 .bn-account-write-grid select{width:100%;height:32px;padding:0 8px;border:1.5px solid var(--bn-line-strong);border-radius:7px;background:var(--bn-sheet);color:var(--bn-ink);font-family:var(--bn-mono);font-size:13px;line-height:1}
 .bn-account-write-grid select:disabled{opacity:.55}
@@ -7520,7 +7496,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root--paper .bn-rd-origin a,.bn-root--paper .bn-ev-url{display:inline-flex;align-items:center;min-height:24px;color:var(--bn-red);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}
 .bn-root--paper .bn-rd-origin a:hover,.bn-root--paper .bn-ev-url:hover{text-decoration-thickness:2px}.bn-root--paper .bn-rd-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px}.bn-root--paper .bn-rd-chip{display:inline-flex;align-items:center;font-size:var(--bn-fs-meta);font-weight:600;color:var(--bn-red);border:1px solid var(--bn-red);border-radius:3px;padding:1px 6px;white-space:nowrap}.bn-root--paper .bn-rd-tool-note{font-size:var(--bn-fs-meta);color:var(--bn-faint);flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bn-root--paper .bn-rd-outcome{display:grid;grid-template-columns:82px minmax(0,1fr);gap:10px;align-items:baseline;padding:7px 0 6px;border-top:1.5px solid var(--bn-ink);border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-rd-k{font-size:var(--bn-fs-meta);font-weight:700;letter-spacing:.08em;color:var(--bn-red);line-height:1.7}.bn-root--paper .bn-rd-outcome-text{margin:0;font-family:var(--bn-doc);font-size:16px;line-height:1.65;color:var(--bn-ink);font-weight:700}.bn-root--paper .bn-rd-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));border-bottom:1px solid var(--bn-line);margin-bottom:2px}.bn-root--paper .bn-rd-param{padding:5px 10px;border-left:1px solid var(--bn-line);min-width:0}.bn-root--paper .bn-rd-param:first-child{border-left:0;padding-left:0}.bn-root--paper .bn-rd-param small{display:block;font-size:var(--bn-fs-meta);color:var(--bn-faint);line-height:1.5}.bn-root--paper .bn-rd-param b{display:block;font-size:12.5px;font-weight:600;color:var(--bn-ink);line-height:1.55;white-space:normal;overflow-wrap:anywhere}.bn-root--paper .bn-rd-ingredients{margin:12px 0 8px;border-top:1px solid var(--bn-line-strong);border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-rd-ing-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px 18px;flex-wrap:wrap;padding:10px 0 7px}.bn-root--paper .bn-rd-ing-title{display:flex;align-items:baseline;gap:8px;white-space:nowrap}.bn-root--paper .bn-rd-ing-title strong{font-family:var(--bn-sans);font-size:12.5px;font-weight:700;letter-spacing:.12em;color:var(--bn-red)}.bn-root--paper .bn-rd-ing-total{font-family:var(--bn-mono);font-size:12.5px;color:var(--bn-faint);font-variant-numeric:tabular-nums}.bn-root--paper .bn-rd-ing-legend{font-size:12.5px;color:var(--bn-faint);line-height:1.5}.bn-root--paper .bn-rd-ing-cols{display:grid;grid-template-columns:104px minmax(90px,1.15fr) minmax(72px,.62fr) minmax(140px,1.55fr);padding:0 0 6px;border-bottom:1px solid var(--bn-line-strong);font-family:var(--bn-sans);font-size:12.5px;font-weight:600;letter-spacing:.08em;color:var(--bn-faint)}.bn-root--paper .bn-rd-ing-cols span{padding:0 10px}.bn-root--paper .bn-rd-ing-cols span:first-child{grid-column:2}.bn-root--paper .bn-rd-ing-group{display:grid;grid-template-columns:104px minmax(0,1fr);border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-rd-ing-group:last-child{border-bottom:0}.bn-root--paper .bn-rd-ing-group:first-child{background:color-mix(in srgb,var(--bn-red) 3.5%,transparent)}.bn-root--paper .bn-rd-ing-rail{display:flex;flex-direction:column;gap:1px;padding:9px 10px 9px 0}.bn-root--paper .bn-rd-ing-cat{font-family:var(--bn-doc);font-size:15px;font-weight:700;line-height:1.35;color:var(--bn-ink);letter-spacing:.02em}.bn-root--paper .bn-rd-ing-group:first-child .bn-rd-ing-cat{color:var(--bn-red)}.bn-root--paper .bn-rd-ing-count{font-family:var(--bn-mono);font-size:12.5px;color:var(--bn-faint);line-height:1.5}.bn-root--paper .bn-rd-ing-rows{min-width:0;border-left:1px solid var(--bn-line)}.bn-root--paper .bn-rd-ing-row{display:grid;grid-template-columns:minmax(90px,1.15fr) minmax(72px,.62fr) minmax(140px,1.55fr);font-size:12.5px;line-height:1.65}.bn-root--paper .bn-rd-ing-row>span{padding:7px 10px;min-width:0;overflow-wrap:anywhere}.bn-root--paper .bn-rd-ing-row+.bn-rd-ing-row{border-top:1px solid color-mix(in srgb,var(--bn-line) 55%,transparent)}.bn-root--paper .bn-rd-ing-name{font-family:var(--bn-doc);font-size:13.5px;font-weight:650;color:var(--bn-ink);line-height:1.5}.bn-root--paper .bn-rd-ing-group:first-child .bn-rd-ing-name{font-size:14.5px}.bn-root--paper .bn-rd-ing-amt{color:var(--bn-ink);font-weight:600;font-variant-numeric:tabular-nums}.bn-root--paper .bn-rd-ing-prep{color:var(--bn-muted)}@container (max-width: 700px){.bn-root--paper .bn-rd-ing-cols{grid-template-columns:84px minmax(80px,1.1fr) minmax(60px,.62fr) minmax(110px,1.45fr)}.bn-root--paper .bn-rd-ing-group{grid-template-columns:84px minmax(0,1fr)}.bn-root--paper .bn-rd-ing-row{grid-template-columns:minmax(80px,1.1fr) minmax(60px,.62fr) minmax(110px,1.45fr)}.bn-root--paper .bn-rd-ing-rail{padding-right:7px}.bn-root--paper .bn-rd-ing-cat{font-size:13.5px}.bn-root--paper .bn-rd-ing-cols span,.bn-root--paper .bn-rd-ing-row>span{padding-left:7px;padding-right:7px}}.bn-root--paper .bn-rd-sec{margin-top:10px}.bn-root--paper .bn-rd-sec-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:6px 0 2px;font-size:var(--bn-fs-meta);font-weight:700;letter-spacing:.1em;color:var(--bn-red)}.bn-root--paper .bn-rd-sec-h span{font-weight:400;letter-spacing:0;font-size:var(--bn-fs-meta);color:var(--bn-faint)}.bn-root--paper .bn-rd-row{display:grid;grid-template-columns:minmax(0,1fr) 214px;column-gap:22px;align-items:start;position:relative}.bn-root--paper .bn-rd-paper.has-receipt .bn-rd-cell:not(.bn-rd-cell--receipt){visibility:hidden}.bn-root--paper .bn-rd-cell--receipt{position:absolute;top:5px;right:0;width:214px}.bn-root--paper .bn-rd-paper.is-margin-off .bn-rd-row{grid-template-columns:minmax(0,1fr)}.bn-root--paper .bn-rd-paper.is-margin-off .bn-rd-cell{display:none}.bn-root--paper .bn-rd-step{display:grid;grid-template-columns:36px minmax(0,1fr);gap:2px;padding:5px 0;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-rd-step-no{font-family:var(--bn-doc);font-size:21px;font-weight:700;color:var(--bn-faint);line-height:1.15;padding-top:2px;letter-spacing:-.02em}.bn-root--paper .bn-rd-row.is-on .bn-rd-step-no{color:var(--bn-red)}.bn-root--paper .bn-rd-step-body{min-width:0}.bn-root--paper .bn-rd-step-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;row-gap:2px}.bn-root--paper .bn-rd-step-t{font-family:var(--bn-doc);font-size:15.5px;font-weight:700;color:var(--bn-ink);line-height:1.5}.bn-root--paper .bn-rd-row.is-on .bn-rd-step-t{background-image:linear-gradient(transparent 16%,var(--bn-mark) 16%,var(--bn-mark) 92%,transparent 92%);padding:0 2px;margin:0 -2px}.bn-root--paper .bn-rd-tm{display:inline-flex;align-items:center;height:24px;padding:0 3px;font-family:var(--bn-mono);font-size:var(--bn-fs-meta);line-height:1.2;color:var(--bn-muted);border-bottom:1px solid var(--bn-line-strong);background:transparent;white-space:nowrap;flex:none}.bn-root--paper .bn-rd-tm::before{content:"▸";font-family:var(--bn-sans);font-size:11px;margin-right:2px;color:var(--bn-red)}.bn-root--paper .bn-rd-tm:hover{color:var(--bn-red);border-bottom-color:var(--bn-red)}.bn-root--paper .bn-rd-tm.is-on{color:var(--bn-red);font-weight:700;border-bottom-color:var(--bn-red)}.bn-root--paper .bn-rd-tm:disabled{color:var(--bn-faint);border-bottom-color:var(--bn-line);cursor:not-allowed}.bn-root--paper .bn-rd-st{font-size:var(--bn-fs-meta);font-weight:600;white-space:nowrap}.bn-root--paper .bn-rd-st[data-tone="ok"]{color:var(--bn-verified)}.bn-root--paper .bn-rd-st[data-tone="wait"]{color:var(--bn-pending)}.bn-root--paper .bn-rd-cnt{font-size:var(--bn-fs-meta);color:var(--bn-faint);white-space:nowrap;font-family:var(--bn-mono)}.bn-root--paper .bn-rd-step-x{margin:2px 0 0;font-family:var(--bn-doc);font-size:14.5px;line-height:1.7;color:var(--bn-ink)}.bn-root--paper .bn-rd-cau{border-left:2px solid var(--bn-line-strong);padding:5px 0 5px 12px;margin:4px 0}.bn-root--paper .bn-rd-cau[data-kind="conf"]{border-left-color:var(--bn-conflict)}.bn-root--paper .bn-rd-cau[data-kind="wait"]{border-left-color:var(--bn-pending)}.bn-root--paper .bn-rd-cau-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;row-gap:2px}.bn-root--paper .bn-rd-cau-sym{font-family:var(--bn-doc);font-size:15px;font-weight:700;line-height:1}.bn-root--paper .bn-rd-cau[data-kind="conf"] .bn-rd-cau-sym{color:var(--bn-conflict)}.bn-root--paper .bn-rd-cau[data-kind="wait"] .bn-rd-cau-sym{color:var(--bn-pending)}.bn-root--paper .bn-rd-cau-t{font-family:var(--bn-doc);font-size:14.5px;font-weight:700;color:var(--bn-ink);line-height:1.5}.bn-root--paper .bn-rd-cau[data-kind="conf"] .bn-rd-cau-t{color:var(--bn-conflict)}.bn-root--paper .bn-rd-cau[data-kind="wait"] .bn-rd-cau-t{color:var(--bn-pending)}.bn-root--paper .bn-rd-cau-tag{font-size:var(--bn-fs-meta);color:var(--bn-muted);border:1px solid var(--bn-line);border-radius:3px;padding:0 5px;line-height:1.55;white-space:nowrap}.bn-root--paper .bn-rd-cau-p{margin:2px 0 0;font-family:var(--bn-doc);font-size:13.5px;line-height:1.7;color:var(--bn-ink)}.bn-root--paper .bn-rd-cau-sk{font-family:var(--bn-sans);font-size:var(--bn-fs-meta);color:var(--bn-ink);border:1px solid var(--bn-line);border-radius:2px;padding:0 3px;margin:0 4px 0 0;white-space:nowrap}.bn-root--paper .bn-rd-cell{min-width:0}.bn-root--paper .bn-rd-paper.is-margin-off .bn-rd-step{padding-right:4px}.bn-root--paper .bn-rd-out{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1.5px solid var(--bn-ink);margin-top:10px;padding-top:7px;font-size:var(--bn-fs-meta);color:var(--bn-muted)}.bn-root--paper .bn-rd-out-ok{color:var(--bn-verified);font-weight:700}.bn-root--paper .bn-rd-out-wait{color:var(--bn-pending);font-weight:600}.bn-root--paper .bn-rd-out-todo{color:var(--bn-ink)}.bn-root--paper .bn-rd-out-review{margin-left:auto;font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-faint);white-space:nowrap}.bn-root--paper .bn-rd-empty{margin:8px 0;font-family:var(--bn-doc);font-size:13.5px;line-height:1.7;color:var(--bn-muted)}.bn-root--paper .bn-rd-para{margin:8px 0;font-family:var(--bn-doc);font-size:14px;line-height:1.8;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-rd-mark{display:flex;align-items:flex-start;gap:6px;width:100%;padding:10px 0 6px 12px;border-left:1px solid var(--bn-line);text-align:left;background:transparent;min-height:36px}.bn-root--paper .bn-rd-mark:hover{border-left-color:var(--bn-line-strong);background:var(--bn-sheet-soft)}.bn-root--paper .bn-rd-mark.is-on{background:var(--bn-sheet-soft)}.bn-root--paper .bn-rd-mark-sym{font-family:var(--bn-doc);font-size:15px;font-weight:700;line-height:1.2;color:var(--bn-verified);flex:none}.bn-root--paper .bn-rd-mark.is-wait .bn-rd-mark-sym{color:var(--bn-pending)}.bn-root--paper .bn-rd-mark-body{display:flex;flex-direction:column;gap:2px;min-width:0}.bn-root--paper .bn-rd-mark-tm{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-rd-mark-cnt{font-size:var(--bn-fs-meta);color:var(--bn-faint);line-height:1.5}.bn-root--paper .bn-rd-proof{position:relative;margin:6px 0 6px 4px;background:var(--bn-sheet);border:1px solid var(--bn-line);border-radius:6px;box-shadow:var(--bn-shadow);padding:9px 11px 7px;z-index:2;min-width:0}.bn-root--paper .bn-rd-proof::before{content:"";position:absolute;left:-1px;top:16px;width:3px;height:30px;background:var(--bn-red);border-radius:1px}.bn-root--paper .bn-rd-proof-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding-bottom:6px;border-bottom:1px solid var(--bn-line);min-width:0}.bn-root--paper .bn-rd-proof-k{font-size:var(--bn-fs-meta);letter-spacing:.04em;color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-rd-proof-no{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-red);font-weight:600;white-space:nowrap}.bn-root--paper .bn-rd-proof-stamp{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;font-size:var(--bn-fs-meta);font-weight:700;line-height:1.5;padding:0 5px;border:1.5px solid currentColor;border-radius:999px;color:var(--bn-verified);background:var(--bn-sheet);white-space:normal;overflow-wrap:anywhere;text-align:center}.bn-root--paper .bn-rd-proof-stamp[data-state="pending"], .bn-root--paper .bn-rd-proof-stamp[data-state="single"]{color:var(--bn-pending)}.bn-root--paper .bn-rd-proof-range{margin-top:5px;font-size:var(--bn-fs-meta);color:var(--bn-muted);font-family:var(--bn-mono);line-height:1.5;overflow-wrap:anywhere}.bn-root--paper .bn-rd-proof-note{margin-top:5px;font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-muted)}.bn-root--paper .bn-rd-proof-note b{color:var(--bn-pending);font-weight:700}.bn-root--paper .bn-rd-proof-quote{margin:5px 0 0;padding:0;font-family:var(--bn-doc);font-size:12.5px;line-height:1.65;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-rd-proof-rows{display:grid;grid-template-columns:auto 1fr auto 1fr auto 1fr;gap:2px 6px;margin-top:6px;padding-top:5px;border-top:1px dotted var(--bn-line);font-size:var(--bn-fs-meta);color:var(--bn-muted)}.bn-root--paper .bn-rd-proof-rows b{color:var(--bn-ink);font-family:var(--bn-mono);font-weight:600;text-align:right}.bn-root--paper .bn-rd-proof-foot{display:flex;align-items:center;gap:2px;flex-wrap:wrap;margin-top:6px;padding-top:5px;border-top:1px solid var(--bn-line)}.bn-root--paper .bn-rd-proof-btn{display:inline-flex;align-items:center;min-height:24px;padding:0 4px;border-radius:4px;font-size:var(--bn-fs-meta);color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-rd-proof-btn:hover{color:var(--bn-ink);background:var(--bn-sheet-soft)}.bn-root--paper .bn-rd-proof-btn--quote{color:var(--bn-ink);font-weight:700}.bn-root--paper .bn-rd-proof-btn--back{color:var(--bn-red);font-weight:700;margin-left:auto}.bn-root--paper .bn-rd-proof-btn:disabled{color:var(--bn-faint);cursor:not-allowed}.bn-root--paper .bn-rd-linkbtn{display:inline-flex;align-items:center;min-height:24px;padding:0 6px;font-size:var(--bn-fs-meta);color:var(--bn-ink);border-bottom:1px solid var(--bn-line-strong);white-space:nowrap}.bn-root--paper .bn-rd-linkbtn:disabled{color:var(--bn-faint);cursor:not-allowed}.bn-root--paper .bn-vd-paper{padding-bottom:8px}.bn-root--paper .bn-vd-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px;margin-bottom:8px;flex-wrap:wrap}.bn-root--paper .bn-vd-head-l{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 240px;font-size:var(--bn-fs-meta);color:var(--bn-muted)}.bn-root--paper .bn-vd-tm{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);font-weight:600;color:var(--bn-ink);white-space:nowrap}.bn-root--paper .bn-vd-claim{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--bn-muted)}.bn-root--paper .bn-vd-nav{display:flex;align-items:center;gap:6px;flex:none}.bn-root--paper .bn-vd-idx{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-muted);min-width:46px;text-align:center;white-space:nowrap}.bn-root--paper .bn-vd-screen{position:relative;height:380px;border-radius:6px;overflow:hidden;color:#F1EBDF;background-color:#12161A;background-image:radial-gradient(120% 110% at 18% 0%,#2D2820 0%,#171C21 54%,#0B1014 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}.bn-root--paper .bn-vd-top{position:absolute;left:16px;right:16px;top:11px;display:flex;justify-content:space-between;gap:10px;font-size:var(--bn-fs-meta);letter-spacing:.03em;color:#E9E2D4;z-index:2}.bn-root--paper .bn-vd-top span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.bn-root--paper .bn-vd-center{display:flex;flex-direction:column;align-items:center;gap:8px;position:relative;z-index:2;padding:0 24px;text-align:center}.bn-root--paper .bn-vd-chapter{font-size:var(--bn-fs-meta);letter-spacing:.18em;color:#E4B76C;font-weight:600}.bn-root--paper .bn-vd-bigtime{font-family:var(--bn-mono);font-size:64px;font-weight:600;letter-spacing:-.03em;color:#FBF6EA;line-height:1}.bn-root--paper .bn-vd-hold{font-size:var(--bn-fs-meta);color:#E4DCCB;letter-spacing:.02em;line-height:1.6;max-width:520px}.bn-root--paper .bn-vd-sub{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);max-width:640px;background-color:rgba(6,8,10,.82);border-radius:3px;padding:6px 12px;font-size:15px;line-height:1.5;color:#F6F1E6;font-family:var(--bn-doc);z-index:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bn-root--paper .bn-vd-bot{position:absolute;left:16px;right:16px;bottom:10px;display:flex;justify-content:space-between;font-size:var(--bn-fs-meta);color:#E4DCCB;z-index:2}.bn-root--paper .bn-vd-bar{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}.bn-root--paper .bn-vd-evi{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:10px}.bn-root--paper .bn-vd-col{min-width:0}.bn-root--paper .bn-vd-lab{display:flex;align-items:baseline;gap:6px;font-size:var(--bn-fs-meta);font-weight:700;letter-spacing:.05em;color:var(--bn-muted);padding-bottom:4px;border-bottom:1px solid var(--bn-line);margin:6px 0 2px}.bn-root--paper .bn-vd-lab em{font-style:normal;font-family:var(--bn-mono);font-weight:400;color:var(--bn-faint)}.bn-root--paper .bn-vd-row{display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;align-items:baseline;padding:4px 0;border-bottom:1px dotted var(--bn-line)}.bn-root--paper .bn-vd-row-t{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-vd-row-x{font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-vd-none{font-size:var(--bn-fs-meta);color:var(--bn-faint);padding:6px 0;margin:0}.bn-root--paper .bn-ev-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px;margin-bottom:6px}.bn-root--paper .bn-ev-no{font-size:var(--bn-fs-meta);font-weight:600;color:var(--bn-ink);white-space:nowrap}.bn-root--paper .bn-ev-tm{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-ev-back{margin-left:auto}.bn-root--paper .bn-ev-title{margin:8px 0 4px;font-family:var(--bn-doc);font-size:22px;line-height:1.35;font-weight:700;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-ev-desc{margin:0 0 8px;font-family:var(--bn-doc);font-size:13.5px;line-height:1.7;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-ev-lead{margin:4px 0 8px;font-size:12.5px;color:var(--bn-muted);line-height:1.6}.bn-root--paper .bn-ev-group{margin-top:10px}.bn-root--paper .bn-ev-gh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;border-bottom:1.5px solid var(--bn-ink);padding-bottom:4px;margin-bottom:2px}.bn-root--paper .bn-ev-gh b{font-size:var(--bn-fs-meta);font-weight:700;letter-spacing:.05em;color:var(--bn-ink)}.bn-root--paper .bn-ev-gh em{font-style:normal;font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-faint)}.bn-root--paper .bn-ev-gr{display:grid;grid-template-columns:56px minmax(0,1fr) 110px;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-ev-gt{display:inline-flex;align-items:center;justify-content:flex-start;min-height:24px;padding:0 2px;font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-red);white-space:nowrap;text-align:left}.bn-root--paper .bn-ev-gt--plain{color:var(--bn-faint);cursor:default}.bn-root--paper .bn-ev-gx{font-size:12.5px;line-height:1.65;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-ev-gu{font-weight:600;margin-right:4px}
 .bn-root--paper .bn-ev-url{display:flex;align-items:center;min-height:24px;margin-top:2px;font-size:12.5px;font-weight:400;line-height:1.55}.bn-root--paper .bn-ev-gs{font-size:var(--bn-fs-meta);color:var(--bn-faint);text-align:right;white-space:nowrap}.bn-root--paper .bn-ev-emptyrow{padding:6px 0;font-size:var(--bn-fs-meta);color:var(--bn-faint);font-style:italic;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-ev-verdict{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:var(--bn-fs-meta);color:var(--bn-muted)}.bn-root--paper .bn-ev-verdict b[data-tone="ok"]{color:var(--bn-verified)}.bn-root--paper .bn-ev-verdict b[data-tone="wait"]{color:var(--bn-pending)}.bn-root--paper .bn-ev-hint{margin-left:auto;font-size:var(--bn-fs-meta);color:var(--bn-faint)}.bn-root--paper .bn-ev-picklist{display:flex;flex-direction:column;gap:2px}.bn-root--paper .bn-ev-pickrow{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:36px;padding:4px 6px;border-bottom:1px solid var(--bn-line);text-align:left}.bn-root--paper .bn-ev-pickrow:hover{background:var(--bn-sheet-soft)}.bn-root--paper .bn-ev-pickno{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-red)}.bn-root--paper .bn-ev-pickt{font-family:var(--bn-doc);font-size:13.5px;line-height:1.55;color:var(--bn-ink)}.bn-root--paper .bn-web-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px;margin-bottom:6px}.bn-root--paper .bn-web-meta{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-web-chip{font-size:var(--bn-fs-meta);font-weight:600;padding:0 6px;border-radius:3px;line-height:1.6;white-space:nowrap;border:1px solid currentColor}.bn-root--paper .bn-web-chip[data-tone="ok"]{color:var(--bn-verified)}.bn-root--paper .bn-web-chip[data-tone="wait"]{color:var(--bn-pending)}.bn-root--paper .bn-web-empty{margin-top:8px;border:1px dashed var(--bn-line-strong);border-radius:6px;background:var(--bn-sheet-soft);padding:22px 20px}.bn-root--paper .bn-web-err{margin-top:8px;font-size:var(--bn-fs-meta);color:var(--bn-muted);font-family:var(--bn-mono);line-height:1.6;overflow-wrap:anywhere}.bn-root--paper .bn-web-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(228px,var(--bn-web-side,252px));gap:18px;align-items:start}.bn-root[data-focus-mode="narrow"] .bn-web-body, .bn-root[data-focus-mode="stacked"] .bn-web-body{grid-template-columns:minmax(0,1fr)}.bn-root--paper .bn-web-main{min-width:0}.bn-root--paper .bn-web-crumb{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-faint);line-height:1.6}.bn-root--paper .bn-web-title{margin:4px 0;font-family:var(--bn-doc);font-size:22px;line-height:1.3;font-weight:700;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-web-sub{font-size:var(--bn-fs-meta);color:var(--bn-muted);line-height:1.6}.bn-root--paper .bn-web-desc{margin:8px 0 0;font-size:12.5px;line-height:1.7;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-web-side{min-width:0;position:relative;border-left:1px solid var(--bn-line);padding-left:14px}.bn-root[data-focus-mode="narrow"] .bn-web-side, .bn-root[data-focus-mode="stacked"] .bn-web-side{border-left:0;padding-left:0;border-top:1px solid var(--bn-line);padding-top:8px}.bn-root[data-focus-mode="narrow"] .bn-rz-web, .bn-root[data-focus-mode="stacked"] .bn-rz-web{display:none}.bn-root--paper .bn-web-tabs{display:flex;gap:2px;border-bottom:1.5px solid var(--bn-ink);margin-bottom:6px}.bn-root--paper .bn-web-modebtn{min-width:52px;min-height:26px;display:inline-flex;align-items:center;justify-content:center;padding:0 8px;font-size:var(--bn-fs-meta);border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-sheet);color:var(--bn-ink)}.bn-root--paper .bn-web-tab{display:inline-flex;align-items:center;justify-content:center;flex:1;min-height:30px;padding:0 4px;font-size:var(--bn-fs-meta);color:var(--bn-muted);border-bottom:2px solid transparent;margin-bottom:-2px;white-space:nowrap}.bn-root--paper .bn-web-tab.is-on{color:var(--bn-ink);font-weight:700;border-bottom-color:var(--bn-red)}.bn-root--paper .bn-web-bh{display:flex;justify-content:space-between;gap:8px;font-size:var(--bn-fs-meta);color:var(--bn-muted);margin-bottom:4px;min-width:0}.bn-root--paper .bn-web-bh b{font-weight:600;white-space:nowrap}.bn-root--paper .bn-web-bh em{font-style:normal;font-size:var(--bn-fs-meta);color:var(--bn-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.bn-root--paper .bn-web-item{padding:6px 0;border-bottom:1px dotted var(--bn-line)}.bn-root--paper .bn-web-item-h{display:flex;align-items:center;justify-content:space-between;gap:6px}.bn-root--paper .bn-web-item-u{font-size:var(--bn-fs-meta);font-weight:600;color:var(--bn-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.bn-root--paper .bn-web-quote{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;border-radius:4px;color:var(--bn-ink);font-size:var(--bn-fs-meta);flex:none}.bn-root--paper .bn-web-quote:hover{background:var(--bn-sheet-soft)}.bn-root--paper .bn-web-item-x{margin:2px 0 0;font-size:var(--bn-fs-meta);line-height:1.65;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-web-none, .bn-root--paper .bn-web-more{margin:6px 0;font-size:var(--bn-fs-meta);color:var(--bn-muted);line-height:1.6}.bn-root--paper .bn-web-load{margin-top:8px;padding-top:8px;border-top:1px solid var(--bn-line)}.bn-root--paper .bn-web-loadbtn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 10px;border-radius:5px;background:var(--bn-ink);color:var(--bn-sheet);font-size:var(--bn-fs-meta);font-weight:600;white-space:nowrap}.bn-root--paper .bn-web-load small{display:block;margin-top:4px;font-size:var(--bn-fs-meta);color:var(--bn-faint);line-height:1.5}.bn-root--paper .bn-pg-backdrop{position:absolute;inset:0;z-index:60;background:rgba(24,20,14,.38);display:flex;align-items:flex-start;justify-content:center;padding:48px 20px 20px;overflow-y:auto}.bn-root--paper .bn-pg-modal{width:min(680px,100%);background:var(--bn-sheet);border:1px solid var(--bn-line-strong);border-radius:9px;box-shadow:var(--bn-shadow);padding:18px 20px 16px;position:relative;color:var(--bn-ink)}.bn-root--paper .bn-pg-modal-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}.bn-root--paper .bn-pg-kicker{font-size:var(--bn-fs-meta);font-weight:700;letter-spacing:.08em;color:var(--bn-red)}.bn-root--paper .bn-pg-modal h2{margin:4px 0 0;font-family:var(--bn-doc);font-size:21px;line-height:1.3;font-weight:700}.bn-root--paper .bn-pg-close{width:28px;height:28px;border:1px solid var(--bn-line);border-radius:6px;display:grid;place-items:center;color:var(--bn-muted);flex:none}.bn-root--paper .bn-pg-close:hover{background:var(--bn-sheet-soft);color:var(--bn-ink)}.bn-root--paper .bn-pg-modal-note{margin:0 0 8px;font-size:var(--bn-fs-meta);line-height:1.65;color:var(--bn-muted)}.bn-root--paper .bn-pg-modal-src{font-size:var(--bn-fs-meta);color:var(--bn-muted);line-height:1.6;margin-bottom:5px;overflow-wrap:anywhere}.bn-root--paper .bn-tpl-editor{display:block;width:100%;height:240px;border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-paper);font-family:var(--bn-mono);font-size:var(--bn-fs-meta);line-height:1.6;padding:9px 11px;color:var(--bn-ink);resize:vertical}.bn-root--paper .bn-tpl-prompt-block{margin-top:8px}.bn-root--paper .bn-tpl-prompt{margin:0;padding:8px 10px;border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-paper);font-family:var(--bn-mono);font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-ink);white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow-y:auto}.bn-root--paper .bn-pg-modal-foot{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}.bn-root--paper .bn-pg-path{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-faint);margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.bn-root--paper .bn-pg-backdrop .bn-pg-btn{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 11px;border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-sheet-soft);font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap}.bn-root--paper .bn-page{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-bottom:18px}.bn-root--paper .bn-pg-head{padding:18px 32px 10px 36px}.bn-root--paper .bn-pg-head h1{margin:0;font-family:var(--bn-doc);font-size:26px;line-height:1.25;font-weight:700;color:var(--bn-ink)}.bn-root--paper .bn-pg-head h1 small{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);font-weight:400;color:var(--bn-muted);margin-left:8px}.bn-root--paper .bn-pg-head p{margin:6px 0 0;font-size:12.5px;line-height:1.7;color:var(--bn-muted);max-width:680px}.bn-root[data-focus-mode="narrow"] .bn-pg-head, .bn-root[data-focus-mode="stacked"] .bn-pg-head{padding:14px 18px 8px 20px}.bn-root[data-focus-mode="narrow"] .bn-rd-scroll{padding:8px 16px 18px 20px}.bn-root[data-focus-mode="narrow"] .bn-rd-row{grid-template-columns:minmax(0,1fr) 196px;column-gap:14px}.bn-root[data-focus-mode="narrow"] .bn-rd-cell--receipt{width:196px}.bn-root[data-focus-mode="narrow"] .bn-rd-paper.is-margin-off .bn-rd-row{grid-template-columns:minmax(0,1fr)}.bn-root[data-focus-mode="stacked"] .bn-rd-row{grid-template-columns:minmax(0,1fr)}.bn-root[data-focus-mode="stacked"] .bn-rd-cell:not(.bn-rd-cell--receipt){display:none}.bn-root[data-focus-mode="stacked"] .bn-rd-cell--receipt{position:static;display:block;width:auto;grid-column:1/-1;margin:4px 0 6px 38px}.bn-root[data-focus-mode="stacked"] .bn-rd-scroll{padding:8px 16px 18px 20px}.bn-root[data-focus-mode="stacked"] [data-tool="margin"]{display:none}.bn-root--paper .bn-kb-sum{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;margin:0 32px 0 36px;padding:9px 0 10px;border-top:1.5px solid var(--bn-ink);border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-kb-sum div{display:flex;align-items:baseline;gap:5px}.bn-root--paper .bn-kb-sum b{font-family:var(--bn-mono);font-size:22px;font-weight:600;color:var(--bn-ink);line-height:1}.bn-root--paper .bn-kb-sum b.is-wait{color:var(--bn-pending)}.bn-root--paper .bn-kb-sum b.is-conf{color:var(--bn-conflict)}.bn-root--paper .bn-kb-sum small{font-size:var(--bn-fs-meta);color:var(--bn-muted)}.bn-root--paper .bn-kb-table{margin:12px 32px 0 36px}.bn-root--paper .bn-kb-tr{display:grid;grid-template-columns:32px minmax(0,1.2fr) minmax(0,1fr) 60px 48px 52px;align-items:center;column-gap:10px;min-height:38px;padding:0 4px;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-kb-th{min-height:26px;font-size:var(--bn-fs-meta);letter-spacing:.06em;color:var(--bn-muted);border-bottom:1px solid var(--bn-ink);font-weight:600}.bn-root--paper .bn-kb-num{text-align:right;font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap}.bn-root--paper .bn-kb-th .bn-kb-num{font-size:var(--bn-fs-meta);color:var(--bn-muted)}.bn-root--paper .bn-kb-idx{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-red)}.bn-root--paper .bn-kb-parent{min-height:42px;font-family:var(--bn-doc);font-size:15.5px;font-weight:700;color:var(--bn-ink)}.bn-root--paper .bn-kb-kind{font-size:var(--bn-fs-meta);color:var(--bn-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bn-root--paper .bn-kb-child{min-height:32px;font-size:var(--bn-fs-meta)}.bn-root--paper .bn-kb-name{display:inline-flex;align-items:center;min-height:24px;padding:0 4px;border-radius:4px;font-size:var(--bn-fs-meta);color:var(--bn-ink);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;justify-self:start;max-width:100%}.bn-root--paper button.bn-kb-name:hover{background:var(--bn-sheet-soft);text-decoration:underline}.bn-root--paper .bn-kb-name--plain{cursor:default}.bn-root--paper .bn-kb-ghost{border-bottom:1px dashed var(--bn-line);min-height:40px;color:var(--bn-muted)}.bn-root--paper .bn-kb-ghost-btn{display:flex;align-items:baseline;gap:8px;min-height:32px;padding:0 4px;border-radius:4px;text-align:left;min-width:0;overflow:hidden;color:var(--bn-ink)}.bn-root--paper .bn-kb-ghost-btn{grid-column:2 / span 2;flex-wrap:wrap;row-gap:1px;overflow:visible}.bn-root--paper .bn-kb-ghost-btn .bn-kb-kind{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5;min-width:0}.bn-root--paper .bn-kb-ghost-btn b{font-family:var(--bn-doc);font-size:14px;font-weight:700;white-space:nowrap}.bn-root--paper .bn-kb-steps{padding:8px 6px 10px;border-bottom:1px solid var(--bn-line);font-size:var(--bn-fs-meta);line-height:1.65;color:var(--bn-muted)}.bn-root--paper .bn-kb-steps p{margin:2px 0}.bn-root--paper .bn-kb-two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:14px 32px 0 36px}.bn-root[data-focus-mode="narrow"] .bn-kb-two, .bn-root[data-focus-mode="stacked"] .bn-kb-two{grid-template-columns:1fr}.bn-root[data-focus-mode="stacked"] .bn-kb-sum,.bn-root[data-focus-mode="stacked"] .bn-kb-table,.bn-root[data-focus-mode="stacked"] .bn-kb-two,.bn-root[data-focus-mode="stacked"] .bn-tpl-grid,.bn-root[data-focus-mode="stacked"] .bn-set-wrap,.bn-root[data-focus-mode="stacked"] .bn-lib-bar,.bn-root[data-focus-mode="stacked"] .bn-lib-list{margin-left:18px;margin-right:18px;padding-left:0;padding-right:0}.bn-root[data-focus-mode="stacked"] .bn-tpl-grid{grid-template-columns:minmax(0,1fr)}.bn-root[data-focus-mode="narrow"] .bn-tpl-grid,.bn-root[data-focus-mode="narrow"] .bn-set-wrap,.bn-root[data-focus-mode="narrow"] .bn-lib-list{padding-left:22px;padding-right:22px}.bn-root[data-focus-mode="narrow"] .bn-kb-sum,.bn-root[data-focus-mode="narrow"] .bn-kb-table,.bn-root[data-focus-mode="narrow"] .bn-kb-two,.bn-root[data-focus-mode="narrow"] .bn-tpl-grid,.bn-root[data-focus-mode="narrow"] .bn-lib-bar{margin-left:22px;margin-right:22px}.bn-root--paper .bn-kb-panel{border-top:1.5px solid var(--bn-ink);padding-top:6px;min-width:0}.bn-root--paper .bn-kb-ph{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:2px}.bn-root--paper .bn-kb-ph b{font-size:var(--bn-fs-meta);letter-spacing:.06em;color:var(--bn-red);font-weight:700}.bn-root--paper .bn-kb-ph span{font-size:var(--bn-fs-meta);color:var(--bn-faint);white-space:nowrap}.bn-root--paper .bn-kb-item{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:6px;align-items:start;padding:7px 0;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-kb-sym{font-family:var(--bn-doc);font-size:14px;font-weight:700;line-height:1.5}.bn-root--paper .bn-kb-sym[data-tone="ok"]{color:var(--bn-verified)}.bn-root--paper .bn-kb-sym[data-tone="wait"]{color:var(--bn-pending)}.bn-root--paper .bn-kb-sym[data-tone="conf"]{color:var(--bn-conflict)}.bn-root--paper .bn-kb-item-t{min-width:0}.bn-root--paper .bn-kb-item-t b{display:block;font-family:var(--bn-doc);font-size:13px;font-weight:700;line-height:1.5;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-kb-item-t small{display:block;font-size:var(--bn-fs-meta);color:var(--bn-faint);line-height:1.55;margin-top:1px}.bn-root--paper .bn-kb-item-link{display:block;width:100%;min-width:0;min-height:24px;padding:0;border:0;background:transparent;text-align:left;color:inherit;font:inherit;cursor:pointer}.bn-root--paper .bn-kb-item-link:hover b{color:var(--bn-red);text-decoration:underline;text-underline-offset:2px}.bn-root--paper .bn-kb-item-link:focus-visible{outline:2px solid var(--bn-red);outline-offset:2px;border-radius:3px}.bn-root--paper .bn-kb-go{display:inline-flex;align-items:center;min-height:24px;padding:0 4px;font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap;border-bottom:1px solid var(--bn-line-strong)}.bn-root--paper .bn-kb-go:hover{color:var(--bn-red);border-bottom-color:var(--bn-red)}.bn-root--paper .bn-kb-empty{margin:8px 0;font-size:var(--bn-fs-meta);color:var(--bn-muted)}.bn-root--paper .bn-lib-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 28px 0 36px;padding:2px 0 9px;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-lib-chips{display:flex;gap:5px}.bn-root--paper .bn-lib-chip{display:inline-flex;align-items:center;gap:3px;min-height:28px;padding:0 9px;border:1px solid var(--bn-line);border-radius:5px;background:var(--bn-sheet-soft);font-size:var(--bn-fs-meta);color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-lib-chip em{font-style:normal;font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-faint)}.bn-root--paper .bn-lib-chip:hover{border-color:var(--bn-line-strong);color:var(--bn-ink)}.bn-root--paper .bn-lib-chip.is-on{background:var(--bn-ink);border-color:var(--bn-ink);color:var(--bn-sheet);font-weight:600}.bn-root--paper .bn-lib-chip.is-on em{color:var(--bn-sheet)}.bn-root--paper .bn-lib-folder-note{display:inline-flex;align-items:center;gap:4px;font-size:var(--bn-fs-meta);color:var(--bn-muted);white-space:nowrap}.bn-root--paper .bn-lib-clear{display:inline-flex;align-items:center;min-height:24px;padding:0 4px;font-size:var(--bn-fs-meta);color:var(--bn-ink);text-decoration:underline}.bn-root--paper .bn-lib-search{display:inline-flex;align-items:center;gap:5px;height:28px;margin-left:auto;padding:0 8px;border:1px solid var(--bn-line);border-radius:5px;background:var(--bn-sheet-soft);font-size:var(--bn-fs-meta);color:var(--bn-muted);max-width:240px;min-width:0}.bn-root--paper .bn-lib-search span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bn-root--paper .bn-lib-list{padding:2px 28px 0 36px}.bn-root--paper .bn-lib-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto 72px;align-items:center;column-gap:10px;width:100%;text-align:left;border-bottom:1px solid var(--bn-line);background:transparent;padding:9px 6px 9px 8px;border-radius:2px;min-height:48px}.bn-root--paper .bn-lib-row:hover{background:var(--bn-sheet-soft)}.bn-root--paper .bn-lib-row.is-on{background:var(--bn-sheet);box-shadow:inset 2px 0 0 var(--bn-red)}.bn-root--paper .bn-lib-idx{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-red)}.bn-root--paper .bn-lib-t{min-width:0}.bn-root--paper .bn-lib-t b{display:block;font-family:var(--bn-doc);font-size:15px;font-weight:700;line-height:1.45;color:var(--bn-ink);overflow-wrap:anywhere}.bn-root--paper .bn-lib-t small{display:block;font-size:var(--bn-fs-meta);color:var(--bn-faint);margin-top:2px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bn-root--paper .bn-lib-tags{display:flex;gap:5px;align-items:center;white-space:nowrap}.bn-root--paper .bn-lib-tag{font-style:normal;display:inline-flex;align-items:center;font-size:var(--bn-fs-meta);padding:1px 5px;border-radius:3px;line-height:1.55;border:1px solid var(--bn-line);color:var(--bn-muted)}.bn-root--paper .bn-lib-tag[data-tone="wait"]{color:var(--bn-pending);border-color:var(--bn-pending)}.bn-root--paper .bn-lib-tag[data-tone="conf"]{color:var(--bn-conflict);border-color:var(--bn-conflict)}.bn-root--paper .bn-lib-date{font-family:var(--bn-mono);font-size:var(--bn-fs-meta);color:var(--bn-muted);text-align:right;white-space:nowrap}.bn-root--paper .bn-lib-empty-title{margin:0 0 4px;font-family:var(--bn-doc);font-size:17px;font-weight:700;color:var(--bn-ink)}.bn-root--paper .bn-lib-empty{margin:8px 0;font-size:var(--bn-fs-meta);color:var(--bn-muted);line-height:1.65}.bn-root--paper .bn-lib-empty-block{padding:10px 2px}.bn-root--paper .bn-tpl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:4px 28px 0 36px}.bn-root--paper .bn-tpl-card{position:relative;background:var(--bn-sheet);border:1px solid var(--bn-line);border-top:2px solid var(--bn-ink);border-radius:5px;padding:11px 14px 10px;box-shadow:0 4px 12px rgba(84,62,28,.05);text-align:left;min-width:0;color:var(--bn-ink)}.bn-root--paper .bn-tpl-card[data-tone="red"]{border-top-color:var(--bn-red)}.bn-root--paper .bn-tpl-card[data-tone="blue"]{border-top-color:var(--bn-ink)}.bn-root--paper .bn-tpl-card[data-tone="ink"]{border-top-color:var(--bn-line-strong)}.bn-root--paper .bn-tpl-card[data-tone="green"]{border-top-color:var(--bn-verified)}.bn-root--paper .bn-tpl-card[data-tone="amber"]{border-top-color:var(--bn-pending)}.bn-root--paper .bn-tpl-card.is-on{box-shadow:0 0 0 1px var(--bn-red),0 8px 18px rgba(84,62,28,.09)}.bn-root--paper .bn-tpl-top{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:20px}.bn-root--paper .bn-tpl-kind{font-size:var(--bn-fs-meta);letter-spacing:.06em;color:var(--bn-muted);font-weight:700}.bn-root--paper .bn-tpl-use{font-size:var(--bn-fs-meta);color:var(--bn-red);border:1px solid var(--bn-red);border-radius:3px;padding:0 5px;line-height:1.55;font-weight:600;white-space:nowrap}.bn-root--paper .bn-tpl-n{font-size:var(--bn-fs-meta);color:var(--bn-faint);font-family:var(--bn-mono);white-space:nowrap}.bn-root--paper .bn-tpl-card h2{margin:4px 0;font-family:var(--bn-doc);font-size:19px;line-height:1.3;font-weight:700;color:var(--bn-ink)}.bn-root--paper .bn-tpl-card p{margin:0;font-size:var(--bn-fs-meta);line-height:1.7;color:var(--bn-muted)}.bn-root--paper .bn-tpl-fields{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}.bn-root--paper .bn-tpl-fields span{font-size:var(--bn-fs-meta);color:var(--bn-ink);border:1px solid var(--bn-line);background:var(--bn-sheet-soft);border-radius:2px;padding:0 5px;line-height:1.65;white-space:nowrap}.bn-root--paper .bn-tpl-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding-top:7px;border-top:1px dotted var(--bn-line);font-size:var(--bn-fs-meta);color:var(--bn-faint);flex-wrap:wrap}.bn-root--paper .bn-tpl-fit{min-width:0}.bn-root--paper .bn-tpl-acts{display:inline-flex;align-items:center;gap:8px;flex:none}.bn-root--paper .bn-tpl-edit, .bn-root--paper .bn-tpl-open{display:inline-flex;align-items:center;min-height:24px;padding:0 2px;font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap;text-decoration:underline;text-underline-offset:2px;text-decoration-color:var(--bn-line-strong)}.bn-root--paper .bn-tpl-edit{color:var(--bn-muted);font-weight:400;text-decoration-color:var(--bn-line-strong)}.bn-root--paper .bn-tpl-open:disabled{color:var(--bn-faint);text-decoration:none}.bn-root--paper .bn-tpl-ghost{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:196px;border-style:dashed;border-top:2px dashed var(--bn-line);background:transparent;box-shadow:none;text-align:center;width:100%}.bn-root--paper .bn-tpl-ghost:hover{background:var(--bn-sheet-soft)}.bn-root--paper .bn-tpl-plus{font-size:24px;line-height:1;color:var(--bn-muted)}.bn-root--paper .bn-tpl-ghost b{font-family:var(--bn-doc);font-size:15px;color:var(--bn-ink)}.bn-root--paper .bn-tpl-ghost-desc{font-size:var(--bn-fs-meta);color:var(--bn-muted);max-width:270px;line-height:1.6}.bn-root--paper .bn-set-wrap{padding:0 28px 0 36px;max-width:860px}.bn-root--paper .bn-set-group{margin-bottom:14px}.bn-root--paper .bn-set-group h2{margin:0 0 5px;padding-bottom:4px;border-bottom:1.5px solid var(--bn-ink);font-size:var(--bn-fs-meta);font-weight:700;letter-spacing:.08em;color:var(--bn-red);display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.bn-root--paper .bn-set-group h2 span{font-weight:400;letter-spacing:0;font-size:var(--bn-fs-meta);color:var(--bn-faint)}.bn-root--paper .bn-set-lead{margin:0 0 1px;padding:5px 0 3px;font-size:var(--bn-fs-meta);line-height:1.65;color:var(--bn-muted)}
-.bn-set-warn{margin:0 0 4px;padding:6px 9px;border-left:2px solid var(--bn-red);background:var(--bn-red-wash);font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-ink)}.bn-root--paper .bn-set-pending-note{margin:0 0 4px;padding:5px 8px;font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-ink);border:1px dashed var(--bn-pending);border-radius:4px;background:var(--bn-sheet-soft)}.bn-root--paper .bn-set-row{display:flex;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-set-row:last-child{border-bottom:0}.bn-root--paper .bn-set-txt{flex:1;min-width:0}.bn-root--paper .bn-set-txt b{display:block;font-size:12.5px;font-weight:600;line-height:1.5;color:var(--bn-ink)}.bn-root--paper .bn-set-txt p{margin:2px 0 0;font-size:var(--bn-fs-meta);line-height:1.62;color:var(--bn-muted)}.bn-root--paper .bn-set-static{display:inline-flex;align-items:center;min-height:30px;padding:0 9px;border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-sheet-soft);font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap}.bn-root--paper .bn-set-pending{font-size:var(--bn-fs-meta);color:var(--bn-pending);border:1px solid var(--bn-pending);border-radius:3px;padding:0 5px;line-height:1.6;white-space:nowrap;flex:none}.bn-root--paper .bn-pg-switch{position:relative;width:40px;height:24px;border-radius:12px;background:var(--bn-line-strong);border:1px solid var(--bn-line-strong);flex:none;padding:0}.bn-root--paper .bn-pg-switch span{position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:var(--bn-sheet);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}.bn-root--paper .bn-pg-switch.is-on{background:var(--bn-verified);border-color:var(--bn-verified)}.bn-root--paper .bn-pg-switch.is-on span{transform:translateX(16px)}.bn-root--paper .bn-pg-switch:disabled{cursor:not-allowed}.bn-root--paper .bn-pg-btn{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 11px;border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-sheet-soft);font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap;flex:none}.bn-root--paper .bn-pg-btn:hover{border-color:var(--bn-line-strong);background:var(--bn-sheet)}.bn-root--paper .bn-pg-btn:disabled{color:var(--bn-faint);cursor:not-allowed}.bn-root--paper .bn-pg-btn--primary{background:var(--bn-ink);border-color:var(--bn-ink);color:var(--bn-sheet);font-weight:600}.bn-root--paper .bn-pg-btn--danger{color:var(--bn-conflict);border-color:var(--bn-conflict)}.bn-root--paper .bn-pg-settings-embed{margin-top:4px}.bn-root--paper .bn-pg-settings-embed .bn-settings-root{max-height:none;overflow:visible;padding-right:0}.bn-root--paper .bn-pg-settings-embed .bn-settings-head{display:none}.bn-root--paper .bn-pg-settings-embed .bn-settings{padding:0;gap:8px}.bn-root--paper .bn-selpop{position:fixed;z-index:75;transform:translate(-50%,-100%);display:flex;align-items:center;gap:2px;padding:3px;background:var(--bn-ink);color:var(--bn-sheet);border-radius:6px;box-shadow:0 8px 22px rgba(20,14,6,.3)}.bn-root--paper .bn-selpop-btn{display:inline-flex;align-items:center;min-height:26px;padding:0 8px;border-radius:4px;font-size:var(--bn-fs-meta);color:var(--bn-sheet);white-space:nowrap}.bn-root--paper .bn-selpop-btn:disabled{opacity:.65;cursor:not-allowed}
+.bn-set-warn{margin:0 0 4px;padding:6px 9px;border-left:2px solid var(--bn-red);background:var(--bn-red-wash);font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-ink)}.bn-root--paper .bn-set-pending-note{margin:0 0 4px;padding:5px 8px;font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-ink);border:1px dashed var(--bn-pending);border-radius:4px;background:var(--bn-sheet-soft)}.bn-root--paper .bn-set-row{display:flex;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--bn-line)}.bn-root--paper .bn-set-row:last-child{border-bottom:0}.bn-root--paper .bn-set-txt{flex:1;min-width:0}.bn-root--paper .bn-set-txt b{display:block;font-size:12.5px;font-weight:600;line-height:1.5;color:var(--bn-ink)}.bn-root--paper .bn-set-txt p{margin:2px 0 0;font-size:var(--bn-fs-meta);line-height:1.62;color:var(--bn-muted)}.bn-root--paper .bn-set-static{display:inline-flex;align-items:center;min-height:30px;padding:0 9px;border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-sheet-soft);font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap}.bn-root--paper .bn-set-pending{font-size:var(--bn-fs-meta);color:var(--bn-pending);border:1px solid var(--bn-pending);border-radius:3px;padding:0 5px;line-height:1.6;white-space:nowrap;flex:none}.bn-root--paper .bn-pg-switch{position:relative;width:40px;height:24px;border-radius:12px;background:var(--bn-line-strong);border:1px solid var(--bn-line-strong);flex:none;padding:0;transition:background-color .15s ease}.bn-root--paper .bn-pg-switch span{position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:var(--bn-sheet);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}.bn-root--paper .bn-pg-switch.is-on{background:var(--bn-verified);border-color:var(--bn-verified)}.bn-root--paper .bn-pg-switch.is-on span{transform:translateX(16px)}.bn-root--paper .bn-pg-switch:disabled{cursor:not-allowed}.bn-root--paper .bn-pg-btn{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 11px;border:1px solid var(--bn-line);border-radius:6px;background:var(--bn-sheet-soft);font-size:var(--bn-fs-meta);color:var(--bn-ink);white-space:nowrap;flex:none}.bn-root--paper .bn-pg-btn:hover{border-color:var(--bn-line-strong);background:var(--bn-sheet)}.bn-root--paper .bn-pg-btn:disabled{color:var(--bn-faint);cursor:not-allowed}.bn-root--paper .bn-pg-btn--primary{background:var(--bn-ink);border-color:var(--bn-ink);color:var(--bn-sheet);font-weight:600}.bn-root--paper .bn-pg-btn--danger{color:var(--bn-conflict);border-color:var(--bn-conflict)}.bn-root--paper .bn-pg-settings-embed{margin-top:4px}.bn-root--paper .bn-pg-settings-embed .bn-settings-root{max-height:none;overflow:visible;padding-right:0}.bn-root--paper .bn-pg-settings-embed .bn-settings-head{display:none}.bn-root--paper .bn-pg-settings-embed .bn-settings{padding:0;gap:8px}.bn-root--paper .bn-selpop{position:fixed;z-index:75;transform:translate(-50%,-100%);display:flex;align-items:center;gap:2px;padding:3px;background:var(--bn-ink);color:var(--bn-sheet);border-radius:6px;box-shadow:0 8px 22px rgba(20,14,6,.3)}.bn-root--paper .bn-selpop-btn{display:inline-flex;align-items:center;min-height:26px;padding:0 8px;border-radius:4px;font-size:var(--bn-fs-meta);color:var(--bn-sheet);white-space:nowrap}.bn-root--paper .bn-selpop-btn:disabled{opacity:.65;cursor:not-allowed}
 /* ---- P4 gaps: cleanup modal, video backup, template apply, kb sources, entry switch ---- */
 .bn-prune-modal{width:640px;max-width:calc(100vw - 48px)}
 .bn-prune-modal .bn-pg-modal-note{font-size:var(--bn-fs-caption);line-height:1.6;color:var(--bn-muted)}
@@ -7871,9 +7847,9 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-pg-head{padding:26px 32px 14px 36px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-pg-head h1{font-size:28px;line-height:1.25;letter-spacing:.005em}
 .bn-root.bn-root--paper .bn-pg-settings .bn-pg-head p{margin-top:6px;font-size:13.5px;line-height:1.65;max-width:74ch}
-.bn-set-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap;margin:0 0 10px}
-.bn-set-tool{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 10px;border-radius:7px;font-size:13px;font-weight:600;color:var(--bn-muted);white-space:nowrap}
-.bn-set-tool:hover{color:var(--bn-ink);background:color-mix(in srgb,var(--bn-sheet) 72%,transparent)}
+.bn-set-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.bn-set-toolbar .bn-set-tool{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 11px;border:1px solid var(--bn-line);border-radius:7px;background:var(--bn-sheet);font-size:12.5px;font-weight:500;color:var(--bn-muted);white-space:nowrap}
+.bn-set-toolbar .bn-set-tool:hover{color:var(--bn-ink);border-color:var(--bn-line-strong);background:var(--bn-sheet-soft)}
 /* Groups are separated by a quiet shift in paper tone, not by a border per
    block: folded groups sit closer to the page, the open one is a clean sheet. */
 .bn-root.bn-root--paper .bn-set-sec{position:relative;container-type:inline-size;container-name:bn-settings;margin:0 0 10px;padding:0;background:color-mix(in srgb,var(--bn-sheet) 48%,var(--bn-paper));border:0;border-radius:14px;overflow:visible;transition:background-color .14s ease}
@@ -7893,7 +7869,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-set-sec-body{padding:2px 22px 16px;border-top:1px solid color-mix(in srgb,var(--bn-line) 60%,transparent)}
 .bn-root.bn-root--paper .bn-set-sec-body[hidden]{display:none}
 .bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-h > .bn-set-sec-toggle{min-height:48px;padding:10px 18px;border-radius:10px}
-.bn-set-sec.is-nested .bn-set-sec-title{font-family:var(--bn-sans);font-size:15px;font-weight:650;letter-spacing:0}
+.bn-set-sec.is-nested .bn-set-sec-title{font-family:var(--bn-sans);font-size:15px;font-weight:600;letter-spacing:0}
 .bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-body{padding:0 18px 12px}
 .bn-root.bn-root--paper .bn-set-lead{margin:12px 0 2px;padding:0;font-size:13.5px;line-height:1.7;color:var(--bn-muted);max-width:80ch}
 .bn-root.bn-root--paper .bn-set-live-note{margin:6px 0 0;padding:0;border:0;background:transparent;font-size:12.5px;line-height:1.6;color:var(--bn-muted)}
@@ -7926,15 +7902,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-set-more > summary::before{content:"+";display:inline-grid;place-items:center;width:14px;font-family:var(--bn-mono);font-size:14px;font-weight:500;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-set-more[open] > summary::before{content:"−"}
 .bn-root.bn-root--paper .bn-set-more > summary:hover{color:var(--bn-ink)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools{margin:2px 0 0}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0 12px;border:1px solid var(--bn-line);border-radius:9px;background:color-mix(in srgb,var(--bn-paper) 55%,var(--bn-sheet));font-size:13.5px;font-weight:600;color:var(--bn-ink);transition:background-color .14s ease,border-color .14s ease,color .14s ease}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary::before{content:none}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary:hover,
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools[open] > summary{border-color:var(--bn-line-strong);background:var(--bn-paper);color:var(--bn-ink)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > summary:focus-visible{outline:2px solid var(--bn-red);outline-offset:2px}
-.bn-account-tools-chev{display:inline-grid;place-items:center;flex:none;color:var(--bn-muted);transform:rotate(-90deg);transition:transform .16s ease}
-.bn-account-tools[open] .bn-account-tools-chev{transform:rotate(0)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-tools > .bn-account-steps{margin-top:12px}
+
 .bn-root.bn-root--paper .bn-set-more-body{margin:2px 0 6px;padding:8px 12px 10px;border-left:2px solid var(--bn-line);background:transparent;font-size:13px;line-height:1.7;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-set-more-body p{margin:0 0 6px}
 .bn-root.bn-root--paper .bn-set-more-body p:last-child{margin-bottom:0}
@@ -8009,7 +7977,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-setting-desc{font-size:13.5px;line-height:1.65;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-setting-control{gap:12px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-setting-state{font-family:var(--bn-sans);font-size:12.5px;min-width:0;color:var(--bn-muted)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-setting-state[data-on="true"]{color:var(--bn-green)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-setting-state[data-on="true"]{color:var(--bn-green)}.bn-root.bn-root--paper .bn-pg-settings .bn-setting-state[data-on="true"][data-tone="warn"]{color:var(--bn-red)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-switch{width:42px;height:24px;border:0;background:color-mix(in srgb,var(--bn-line-strong) 70%,var(--bn-paper))}
 .bn-root.bn-root--paper .bn-pg-settings .bn-switch[aria-checked="true"]{background:var(--bn-green);border:0}
 .bn-root.bn-root--paper .bn-pg-settings .bn-switch[data-tone="warn"][aria-checked="true"]{background:var(--bn-red)}
@@ -8031,8 +7999,8 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-account-confirm .bn-btn--danger:not(:disabled):hover,
 .bn-root.bn-root--paper .bn-settings-confirm .bn-btn--danger:not(:disabled):hover{background:color-mix(in srgb,var(--bn-red) 86%,#000000);border-color:color-mix(in srgb,var(--bn-red) 86%,#000000)}
 /* account & login */
-.bn-root.bn-root--paper .bn-pg-settings .bn-account{display:flex;flex-direction:column;gap:12px}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident{display:flex;flex-direction:column;gap:10px;padding:12px 16px 12px 18px;border:1px solid color-mix(in srgb,var(--bn-red) 22%,var(--bn-line));border-radius:12px;background:color-mix(in srgb,var(--bn-red) 4%,var(--bn-sheet-deep));box-shadow:inset 3px 0 0 var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account{display:flex;flex-direction:column;gap:12px;border-top:0;padding-top:0}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident{display:flex;flex-direction:column;gap:10px;padding:12px 16px 12px 18px;border:1px solid var(--bn-line);border-radius:12px;background:var(--bn-sheet-deep)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:11px 16px 11px 18px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-head{display:block;flex:0 0 auto}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-connect{display:contents}
@@ -8066,8 +8034,8 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head h3{margin:0 0 4px;font-family:var(--bn-sans);font-size:15px;font-weight:650;color:var(--bn-ink)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head p{margin:0;max-width:88ch;font-size:13px;line-height:1.65;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head .bn-account-actions{flex:0 0 auto}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-write-grid{gap:10px}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-field{min-width:0;flex:1 1 190px;gap:6px;font-size:13px;font-weight:600;color:var(--bn-muted)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write-grid{gap:14px 16px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-field{min-width:0;flex:1 1 190px;gap:6px;font-size:12.5px;font-weight:500;color:var(--bn-muted)}.bn-root.bn-root--paper .bn-pg-settings .bn-account-field input:disabled,.bn-root.bn-root--paper .bn-pg-settings .bn-account-field select:disabled,.bn-root.bn-root--paper .bn-pg-settings .bn-account-vpick input[type="search"]:disabled{background:var(--bn-sheet-soft);border-color:var(--bn-line);color:var(--bn-muted);opacity:.58}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-login .bn-account-field{flex:0 0 auto}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-field input,
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-target select,
@@ -9652,20 +9620,28 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           return Boolean(document.querySelector('.bn-root[data-surface="main"]'))
         } catch (error) { return true }
       }
+      async function syncWorkspaceTitle(target) {
+        if (!target || !target.title) return
+        const row = workspaceItems().find((item) => samePath(item.path, target.path))
+        const workspaces = svc('workspaces')
+        if (row && row.title !== target.title && workspaces && typeof workspaces.rename === 'function') {
+          try { await workspaces.rename(row.workspaceId, target.title) } catch (error) { /* duplicate title or offline: keep current title */ }
+        }
+      }
       async function ensureWorkspace(target) {
         if (!target || !target.path) return ''
         const hit = workspaceItems().find((row) => samePath(row.path, target.path))
-        if (hit && hit.workspaceId) return hit.workspaceId
+        if (hit && hit.workspaceId) { await syncWorkspaceTitle(target); return hit.workspaceId }
         const workspaces = svc('workspaces')
         if (workspaces && typeof workspaces.create === 'function') {
           try {
             const created = await workspaces.create({ path: target.path })
             const id = idOf(created, 'workspaceId')
-            if (id) return id
+            if (id) { await syncWorkspaceTitle(target); return id }
           } catch (error) { /* fall back to the refreshed list below */ }
           for (let attempt = 0; attempt < 12; attempt += 1) {
             const again = workspaceItems().find((row) => samePath(row.path, target.path))
-            if (again && again.workspaceId) return again.workspaceId
+            if (again && again.workspaceId) { await syncWorkspaceTitle(target); return again.workspaceId }
             await pause(60)
           }
         }
@@ -9779,7 +9755,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         const targets = chatTargetsFromBootstrap(data)
         const keys = Object.keys(targets).sort()
         if (!keys.length) return { ok: false, error: 'NO_TARGET' }
-        const signature = keys.map((key) => key + '=' + targets[key].path).join('|')
+        const signature = keys.map((key) => key + '=' + targets[key].path + '#' + targets[key].title).join('|')
         if (signature === preparedSignature) return preparedPromise || { ok: true }
         preparedSignature = signature
         preparedPromise = (async () => {
@@ -9789,10 +9765,10 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
             if (key === 'kb') continue
             const target = targets[key]
             if (!target || !target.path) continue
-            if (workspaceItems().some((row) => samePath(row.path, target.path))) continue
-            if (workspaces && typeof workspaces.create === 'function') {
+            if (!workspaceItems().some((row) => samePath(row.path, target.path)) && workspaces && typeof workspaces.create === 'function') {
               try { await workspaces.create({ path: target.path }) } catch (error) { /* reported by entry when it matters */ }
             }
+            await syncWorkspaceTitle(target)
           }
           if (targets.kb && targets.kb.path) expandWorkspace(targets.kb.path)
           return { ok: true }
@@ -9863,8 +9839,12 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         return value
       }
       function suppressNextEntry() { suppressed = true }
-      return { prepare, open, syncScope, canOpen, consumeSuppressed, suppressNextEntry }
-    }
+      async function syncTitles(data) {
+        const targets = chatTargetsFromBootstrap(data)
+        const keys = Object.keys(targets).filter((key) => key !== 'kb')
+        await Promise.all(keys.map((key) => syncWorkspaceTitle(targets[key])))
+      }
+      return { prepare, open, syncScope, canOpen, consumeSuppressed, suppressNextEntry, syncTitles }    }
 
     function currentSessionOfSnapshot(snapshot) {
       if (!snapshot) return ''
@@ -13395,7 +13375,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       const part = embedded ? (props.part || 'all') : 'all'
       const wrapEmbedded = (children) => h('div', { className: 'bn-settings bn-settings-embedded', 'data-embedded': 'true', 'data-part': part }, children)
       if (state.status === 'loading') {
-        if (embedded) return wrapEmbedded(h(Skeleton, { lines: part === 'workspace' ? 2 : 3 }))
+        if (embedded) return wrapEmbedded(h(Skeleton, { lines: part === 'workspace' ? 2 : part === 'all' ? 3 : 1 }))
         return h('div', { className: 'bn-settings-root' }, h(StyleTag),
           h('div', { className: 'bn-settings' },
             h('div', { className: 'bn-settings-head' },
@@ -13429,11 +13409,13 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       }
 
       const gates = state.gates || { accountWrites: null, allowDownloads: null, noteMaking: null }
-      const rows = [
+      const allRows = [
         { id: 'accountWrites', name: t('settingsAccountWrites'), desc: t('settingsAccountWritesDesc'), value: gates.accountWrites, tone: 'warn' },
         { id: 'allowDownloads', name: t('settingsDownloads'), desc: t('settingsDownloadsDesc'), value: gates.allowDownloads, tone: 'normal' },
         { id: 'noteMaking', name: t('settingsMaking'), desc: t('settingsMakingDesc'), value: gates.noteMaking, tone: 'normal' }
       ]
+      const single = part === 'accountWrites' || part === 'allowDownloads' || part === 'noteMaking'
+      const rows = single ? allRows.filter((row) => row.id === part) : allRows
       const gateList = h(React.Fragment, null,
         h('div', { className: 'bn-settings-list' }, rows.map((row) => h('div', { key: row.id, className: 'bn-setting-row' },
           h('div', { className: 'bn-setting-main' },
@@ -13445,7 +13427,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           h('div', { className: 'bn-setting-control' },
             h('span', {
               className: 'bn-setting-state',
-              'data-on': row.value === true ? 'true' : 'false',
+              'data-tone': row.tone, 'data-on': row.value === true ? 'true' : 'false',
               role: 'status'
             }, busy === row.id ? t('settingsSaving') : row.value === null ? t('settingsGateUnknown') : row.value ? t('settingsOn') : t('settingsOff')),
             h('button', {
@@ -13835,11 +13817,11 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
           h('p', { className: 'bn-account-step-hint' }, armed.body),
           armed.extra ? h('p', { className: 'bn-account-warn' }, armed.extra) : null,
           h('div', { className: 'bn-account-step-actions' },
-            h('button', { type: 'button', className: 'bn-btn', disabled: Boolean(busy), onClick: () => setArmed(null) }, t('cancel')),
+            h('button', { type: 'button', className: 'bn-btn', disabled: Boolean(busy) || !gateOn, onClick: () => setArmed(null) }, t('cancel')),
             h('button', {
               type: 'button',
               className: 'bn-btn ' + (armed.danger ? 'bn-btn--danger' : 'bn-btn--primary'),
-              disabled: Boolean(busy),
+              disabled: Boolean(busy) || !gateOn,
               onClick: () => { void performWrite(armed) }
             }, armed.confirmLabel)
           )
@@ -13901,8 +13883,6 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
       return h('section', { className: 'bn-account-write', 'data-account-write': 'true', 'aria-label': t('accountWriteTitle') },
         h('div', { className: 'bn-account-head' },
           h('div', null,
-            h('span', { className: 'bn-eyebrow' }, 'ACCOUNT / WRITES'),
-            h('h3', null, t('accountWriteTitle')),
             h('p', null, t('accountWriteDesc'))
           ),
           h('div', { className: 'bn-account-actions' },
@@ -13923,7 +13903,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
             h('div', { className: 'bn-account-write-grid' },
               field(t('accountWriteName'), h('input', {
                 type: 'text', value: createName, maxLength: 100, placeholder: t('accountWriteNamePlaceholder'), 'aria-label': t('accountWriteName'),
-                disabled: Boolean(busy), onChange: (event) => { setCreateName(toText(event.target.value, '')); clearArmed() }
+                disabled: Boolean(busy) || !gateOn, onChange: (event) => { setCreateName(toText(event.target.value, '')); clearArmed() }
               })),
               h('button', {
                 type: 'button', className: 'bn-btn bn-btn--primary', disabled: !canCreate,
@@ -13946,9 +13926,9 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
                   t('accountWritePickVideo'), t('accountWritePickVideo'),
                   favVideoQuery, setFavVideoQuery, favVideoBvid,
                   (value) => { setFavVideoBvid(value); clearArmed() },
-                  favVideoShown, busy || loading || !authenticated, videoLabel
+                  favVideoShown, busy || loading || !authenticated || !gateOn, videoLabel
                 ),
-                field(t('accountWriteTarget'), selectInput(favTargetId, (value) => { setFavTargetId(value); clearArmed() }, folderOptions(favTargetId, t('accountWritePickTarget')), busy || loading || !authenticated, t('accountWriteFavoriteTitle') + ' · ' + t('accountWriteTarget'))),
+                field(t('accountWriteTarget'), selectInput(favTargetId, (value) => { setFavTargetId(value); clearArmed() }, folderOptions(favTargetId, t('accountWritePickTarget')), busy || loading || !authenticated || !gateOn, t('accountWriteFavoriteTitle') + ' · ' + t('accountWriteTarget'))),
                 h('button', {
                   type: 'button', className: 'bn-btn bn-btn--primary', disabled: !canFavorite,
                   onClick: () => {
@@ -13979,7 +13959,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
                   setMoveVideoQuery('')
                   if (value && moveTargetId === value) setMoveTargetId('')
                   clearArmed()
-                }, folderOptions(moveSourceId, t('accountWritePickSource')), busy || loading || !authenticated, t('accountWriteSource'))),
+                }, folderOptions(moveSourceId, t('accountWritePickSource')), busy || loading || !authenticated || !gateOn, t('accountWriteSource'))),
                 searchableVideoField(
                   t('accountWritePickMoveVideo'), t('accountWritePickMoveVideo'),
                   moveVideoQuery, setMoveVideoQuery, moveVideoBvid,
@@ -14016,10 +13996,10 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
                 const picked = folderOf(value)
                 setRenameName(picked ? picked.title : '')
                 clearArmed()
-              }, folderOptions(renameId, t('accountWritePickFolder')), busy || loading || !authenticated, t('accountWriteRenameTarget'))),
+              }, folderOptions(renameId, t('accountWritePickFolder')), busy || loading || !authenticated || !gateOn, t('accountWriteRenameTarget'))),
               field(t('accountWriteNewName'), h('input', {
                 type: 'text', value: renameName, maxLength: 100, placeholder: t('accountWriteRenamePlaceholder'), 'aria-label': t('accountWriteNewName'),
-                disabled: Boolean(busy) || !renameFolder, onChange: (event) => { setRenameName(toText(event.target.value, '')); clearArmed() }
+                disabled: Boolean(busy) || !renameFolder || !gateOn, onChange: (event) => { setRenameName(toText(event.target.value, '')); clearArmed() }
               })),
               h('button', {
                 type: 'button', className: 'bn-btn', disabled: !canRename,
@@ -14041,7 +14021,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
           h('section', { className: 'bn-account-step', 'data-write-action': 'folder-delete', 'data-disabled': canDelete ? 'false' : 'true' },
             stepTitle(t('accountWriteDeleteTitle')),
             h('div', { className: 'bn-account-write-grid' },
-              field(t('accountWritePickFolder'), selectInput(deleteId, (value) => { setDeleteId(value); clearArmed() }, folderOptions(deleteId, t('accountWritePickFolder')), busy || loading || !authenticated, t('accountWritePickFolder'))),
+              field(t('accountWritePickFolder'), selectInput(deleteId, (value) => { setDeleteId(value); clearArmed() }, folderOptions(deleteId, t('accountWritePickFolder')), busy || loading || !authenticated || !gateOn, t('accountWritePickFolder'))),
               h('button', {
                 type: 'button', className: 'bn-btn bn-btn--danger', disabled: !canDelete,
                 onClick: () => {
@@ -14063,742 +14043,708 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
       )
     }
 
-    function AccountSettings(props) {
-      const t = props.t
-      const api = props.api
-      const [account, setAccount] = useState({ status: 'loading', data: null, error: null })
-      const [cookie, setCookie] = useState('')
-      const [busy, setBusy] = useState('')
-      const [notice, setNotice] = useState(null)
-      const [sync, setSync] = useState(null)
-      const [duplicates, setDuplicates] = useState([])
-      const [auditDone, setAuditDone] = useState(false)
-      const [target, setTarget] = useState('')
-      const [plan, setPlan] = useState(null)
-      const [planId, setPlanId] = useState('')
-      const [clearArmed, setClearArmed] = useState(false)
-      const [applyArmed, setApplyArmed] = useState(false)
-      const [loginOpen, setLoginOpen] = useState(false)
-      const [toolsOpen, setToolsOpen] = useState(false)
-      const [loginTab, setLoginTab] = useState('qr')
-      const [qr, setQr] = useState(null)
-
-      function folderIdOf(collection) {
-        if (!collection || typeof collection !== 'object') return ''
-        if (Number.isSafeInteger(Number(collection.sourceId)) && Number(collection.sourceId) > 0) {
-          return String(Number(collection.sourceId))
-        }
-        const id = typeof collection.id === 'string' ? collection.id : ''
-        if (/^fav_\d+$/.test(id)) return id.slice(4)
-        return ''
-      }
-
-      const load = useCallback(async () => {
-        try {
-          const data = await api('account_status', {})
-          setAccount({ status: 'ready', data: data || {}, error: null })
-          if (data && Array.isArray(data.collections) && data.collections.length && !target) {
-            setTarget(folderIdOf(data.collections[0]))
-          }
-          return { ok: true }
-        } catch (error) {
-          // A failed refresh must not erase the last confirmed identity or
-          // present a signed-in user as logged out. Keep the previous payload
-          // so the entry can still say "last known" while the caller reports
-          // the concrete failure inline.
-          setAccount((prev) => ({ status: 'error', data: prev.data || null, error }))
-          return { ok: false, error }
-        }
-      }, [api, target])
-
-      useEffect(() => { void load() }, [load])
-
-      useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
-        const onGates = (event) => {
-          if (!isObject(event && event.detail)) return
-          const gates = normalizeGates(event.detail)
-          setAccount((prev) => (prev.data ? Object.assign({}, prev, { data: Object.assign({}, prev.data, { gate: gates }) }) : prev))
-        }
-        window.addEventListener(GATE_EVENT, onGates)
-        return () => window.removeEventListener(GATE_EVENT, onGates)
-      }, [])
-
-      async function checkStatus() {
-        if (busy) return
-        setBusy('status')
-        setNotice(null)
-        const outcome = await load()
-        setBusy('')
-        if (outcome && outcome.ok) {
-          setNotice({ kind: 'ok', text: t('accountStatusChecked'), step: 'cookie' })
-          publishAccountChanged()
-        } else {
-          setNotice({ kind: 'error', text: humanError(outcome && outcome.error, t), step: 'cookie' })
-        }
-      }
-
-      async function startQr() {
-        setQr({ state: 'loading' })
-        try {
-          const data = await api('login_qr', {})
-          setQr({
-            state: 'waiting',
-            url: data && data.url,
-            qrcodeKey: data && data.qrcodeKey
-          })
-        } catch (error) {
-          setQr({ state: 'error', message: humanError(error, t) })
-        }
-      }
-
-      async function pollQr(key) {
-        try {
-          const data = await api('login_qr_poll', { qrcodeKey: key })
-          const state = data && data.state
-          if (state === 'done') {
-            setQr({ state: 'done' })
-            setNotice({ kind: 'ok', text: t('accountLoginDone'), step: 'cookie' })
-            setLoginOpen(false)
-            await load()
-            publishAccountChanged()
-            return
-          }
-          setQr((prev) => (prev && prev.qrcodeKey === key
-            ? Object.assign({}, prev, { state: state === 'scanned' ? 'scanned' : state === 'expired' ? 'expired' : 'waiting' })
-            : prev))
-        } catch (error) {
-          setQr((prev) => (prev && prev.qrcodeKey === key
-            ? Object.assign({}, prev, { state: 'error', message: humanError(error, t) })
-            : prev))
-        }
-      }
-
-      useEffect(() => {
-        if (!loginOpen || loginTab !== 'qr') return undefined
-        const key = qr && qr.qrcodeKey
-        const state = qr && qr.state
-        if (!key || (state !== 'waiting' && state !== 'scanned')) return undefined
-        const timer = setInterval(() => { void pollQr(key) }, 2000)
-        // A detached test renderer never runs the cleanup; keeping the timer
-        // unref'd in Node means a stray poll cannot hold that process open.
-        if (timer && typeof timer.unref === 'function') timer.unref()
-        return () => clearInterval(timer)
-      }, [loginOpen, loginTab, qr && qr.qrcodeKey, qr && qr.state])
-
-      function openLogin(tab) {
-        const next = tab === 'cookie' ? 'cookie' : 'qr'
-        setLoginOpen(true)
-        setLoginTab(next)
-        setNotice(null)
-        if (next === 'qr') void startQr()
-      }
-
-      function closeLogin() {
-        setLoginOpen(false)
-        setQr(null)
-      }
-
-      async function saveCookie() {
-        if (!cookie.trim() || busy) return
-        setBusy('cookie')
-        setNotice(null)
-        try {
-          await api('set_bili_cookie', { cookie: cookie.trim() })
-          setCookie('')
-          setNotice({ kind: 'ok', text: t('accountCookieSaved'), step: 'cookie' })
-          await load()
-          publishAccountChanged()
-        } catch (error) {
-          setNotice({ kind: 'error', text: humanError(error, t), step: 'cookie' })
-        } finally {
-          setBusy('')
-        }
-      }
-
-      async function clearCookie() {
-        setBusy('cookie')
-        setNotice(null)
-        try {
-          await api('clear_bili_cookie', {})
-          setCookie('')
-          setNotice({ kind: 'ok', text: t('accountCookieCleared'), step: 'cookie' })
-          await load()
-          publishAccountChanged()
-        } catch (error) {
-          const code = toText(error && error.code, '')
-          // The host only reports success when no source is left. A refusal
-          // here means "not confirmed cleared", not a cleared cookie.
-          const stillConfigured = code === 'COOKIE_STILL_CONFIGURED' || code.indexOf('CREDENTIAL_') === 0
-          setNotice({
-            kind: 'error',
-            text: stillConfigured ? t('accountCookieNotCleared') : humanError(error, t),
-            step: 'cookie'
-          })
-          if (stillConfigured) await load()
-        } finally {
-          setBusy('')
-        }
-      }
-
-      async function syncFavorites() {
-        if (busy) return
-        setBusy('sync')
-        setNotice(null)
-        try {
-          const result = await api('sync_favorites', {})
-          setSync(result)
-          if (result && Array.isArray(result.collections) && result.collections.length) {
-            setTarget((prev) => prev || folderIdOf(result.collections[0]))
-          }
-          setApplyArmed(false)
-          setDuplicates([])
-          setAuditDone(false)
-          setPlan(null)
-          setPlanId('')
-          setNotice({ kind: 'ok', text: t('accountSyncDone'), step: 'sync' })
-          try {
-            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-              window.dispatchEvent(new CustomEvent('bili-notes:data-changed'))
-            }
-          } catch (error) {}
-          await load()
-        } catch (error) {
-          setNotice({ kind: 'error', text: humanError(error, t), step: 'sync' })
-        } finally {
-          setBusy('')
-        }
-      }
-
-      async function audit() {
-        if (busy) return
-        setBusy('audit')
-        setNotice(null)
-        try {
-          const result = await api('favorite_duplicates', {})
-          setDuplicates(result && Array.isArray(result.duplicates) ? result.duplicates : [])
-          setAuditDone(true)
-          setPlan(null)
-          setPlanId('')
-          setApplyArmed(false)
-          setNotice({ kind: 'ok', text: t('accountAuditDone'), step: 'audit' })
-        } catch (error) {
-          setDuplicates([])
-          setAuditDone(false)
-          setNotice({ kind: 'error', text: humanError(error, t), step: 'audit' })
-        } finally {
-          setBusy('')
-        }
-      }
-
-      async function preview() {
-        if (busy || !target) return
-        setBusy('preview')
-        setNotice(null)
-        try {
-          const result = await api('organize_favorites', {
-            dryRun: true,
-            policy: 'keep-one',
-            keep: target
-          })
-          setPlan(result)
-          setPlanId(toText(result && (result.planId || (result.plan && result.plan.id)), ''))
-          setApplyArmed(false)
-          setNotice({ kind: 'ok', text: t('accountPreviewDone'), step: 'preview' })
-        } catch (error) {
-          setNotice({ kind: 'error', text: humanError(error, t), step: 'preview' })
-        } finally {
-          setBusy('')
-        }
-      }
-
-      async function apply() {
-        if (busy || !target || !planId) return
-        setBusy('apply')
-        setNotice(null)
-        try {
-          const result = await api('organize_favorites', {
-            dryRun: false,
-            policy: 'keep-one',
-            keep: target,
-            planId,
-            confirm: [true, true]
-          })
-          // The preview plan was consumed once the request left this client.
-          // The apply result is not another preview (it has no planId/plan),
-          // so showing it in the plan block produced a bogus "missing plan id"
-          // warning right next to the success message. Clear the preview.
-          setPlan(null)
-          setPlanId('')
-          setApplyArmed(false)
-          setNotice({
-            kind: result && result.ok ? 'ok' : 'error',
-            text: result && result.ok ? t('accountOrganizeDone') : t('accountOrganizeFailed'),
-            step: 'apply'
-          })
-          try {
-            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-              window.dispatchEvent(new CustomEvent('bili-notes:data-changed'))
-            }
-          } catch (error) {}
-        } catch (error) {
-          // A refusal after the request left this client consumed the plan; a
-          // transport failure did not, so the same plan stays retryable.
-          const sent = Boolean(error && ((error.detail && error.detail.requestSent === true) || error.requestSent === true))
-          const code = toText(error && error.code, '')
-          const stale = code === 'PLAN_STALE' || code === 'PLAN_CONSUMED' || code === 'PLAN_REQUIRED'
-          if (sent || stale) {
-            setPlan(null)
-            setPlanId('')
-            setApplyArmed(false)
-          }
-          setNotice({
-            kind: 'error',
-            text: stale ? t('accountPlanStale') : humanError(error, t),
-            step: 'apply'
-          })
-        } finally {
-          setBusy('')
-        }
-      }
-
-      const auth = account.data && account.data.auth ? account.data.auth : null
-      const collections = sync && Array.isArray(sync.collections)
-        ? sync.collections
-        : (account.data && Array.isArray(account.data.collections) ? account.data.collections : [])
-      const gateOn = account.data && account.data.gate ? account.data.gate.accountWrites === true : false
-      const duplicateCount = duplicates.length
-      const showOrganize = auditDone && duplicateCount > 0
-      const planItems = plan && plan.plan && Array.isArray(plan.plan.items) ? plan.plan.items.length : 0
-      const targetTitle = (collections.find((item) => folderIdOf(item) === target) || {}).title || target
-      // Each step unlocks only after the previous one produced what it needs.
-      const canAudit = collections.length > 0
-      const canTarget = duplicateCount > 0
-      const canPreview = canTarget && Boolean(target)
-      const planMissing = Boolean(plan) && !planId
-      // No plan id, no write: the host must be able to prove the apply refers
-      // to the preview the user actually confirmed.
-      const canApply = canPreview && Boolean(plan) && Boolean(planId) && gateOn && !(plan && plan.ok === false)
-
-      function stepHead(no, title) {
-        return h('div', { className: 'bn-account-step-head' },
-          h('span', { className: 'bn-account-step-no' }, no),
-          h('b', null, title)
-        )
-      }
-
-      function noticeFor(step) {
-        if (!notice || notice.step !== step) return null
-        return h('p', { className: 'bn-account-notice', 'data-kind': notice.kind }, notice.text)
-      }
-
-      const accountState = toText(
-        (account.data && account.data.state) || (auth && auth.state),
-        ''
-      )
-      // unknown / unavailable means "could not confirm this time". It must not
-      // be drawn as the green signed-in state, even when the last check passed.
-      const accountUnknown = accountState === 'unknown' || accountState === 'unavailable'
-      const accountLoadFailed = account.status === 'error' && !account.data
-      const accountExpired = !accountUnknown && accountState === 'expired'
-      const lastKnownSignedIn = Boolean(account.data && (account.data.lastAuthenticated === true || account.data.lastSignedIn === true))
-        || Boolean(auth && (auth.lastAuthenticated === true || (auth.previous && auth.previous.authenticated === true)))
-      const authenticated = !accountUnknown && (
-        Boolean(account.data && account.data.authenticated === true)
-        || Boolean(auth && auth.authenticated === true)
-      )
-      const qrImage = qr && qr.url ? qrModules(qr.url) : null
-      const signedInName = auth && (auth.uname || auth.mid)
-        ? (auth.uname || 'mid ' + auth.mid)
-        : t('accountSignedInUnknown')
-      const loginTabs = [
-        { id: 'qr', label: t('accountLoginQr') },
-        { id: 'cookie', label: t('accountLoginCookie') },
-        { id: 'password', label: t('accountLoginPassword'), disabled: true },
-        { id: 'phone', label: t('accountLoginPhone'), disabled: true }
-      ]
-
-      function qrStatusText() {
-        if (!qr || qr.state === 'loading') return t('accountLoginQrLoading')
-        if (qr.state === 'expired') return t('accountLoginQrExpired')
-        if (qr.state === 'scanned') return t('accountLoginQrScanned')
-        if (qr.state === 'error') return t('accountLoginQrFailed') + (qr.message ? ' · ' + qr.message : '')
-        if (qr.state === 'done') return t('accountLoginDone')
-        return t('accountLoginQrWaiting')
-      }
-
-      function cookiePane() {
-        return h('div', { className: 'bn-account-connect' },
-          h('label', { className: 'bn-account-field' },
-            h('span', null, t('accountCookieLabel')),
-            h('input', {
-              type: 'password',
-              autoComplete: 'off',
-              spellCheck: false,
-              value: cookie,
-              placeholder: t('accountCookiePlaceholder'),
-              onChange: (event) => setCookie(event.target.value)
-            })
-          ),
-          h('div', { className: 'bn-account-actions' },
-            h('button', {
-              type: 'button',
-              className: 'bn-btn bn-btn--primary',
-              disabled: Boolean(busy) || !cookie.trim(),
-              onClick: () => { void saveCookie() }
-            }, busy === 'cookie' ? t('accountSaving') : t('accountCookieSave')),
-            clearArmed
-              ? null
-              : h('button', {
-                type: 'button',
-                className: 'bn-btn',
-                disabled: Boolean(busy),
-                onClick: () => setClearArmed(true)
-              }, t('accountCookieClear')),
-            clearArmed
-              ? null
-              : h('button', {
-                type: 'button',
-                className: 'bn-btn',
-                onClick: closeLogin
-              }, t('cancel'))
-          ),
-          clearArmed
-            ? h('div', { className: 'bn-account-confirm', 'data-for': 'cookie' },
-              h('p', { className: 'bn-account-step-hint' }, t('accountCookieClearConfirm')),
-              h('div', { className: 'bn-account-step-actions' },
-                h('button', {
-                  type: 'button',
-                  className: 'bn-btn',
-                  onClick: () => setClearArmed(false)
-                }, t('cancel')),
-                h('button', {
-                  type: 'button',
-                  className: 'bn-btn bn-btn--danger',
-                  disabled: Boolean(busy),
-                  onClick: () => { setClearArmed(false); void clearCookie() }
-                }, t('accountCookieClearAction'))
-              )
-            )
-            : null,
-          h('p', { className: 'bn-account-hint' }, t('accountCookieHint')),
-          noticeFor('cookie')
-        )
-      }
-
-      const loginPanel = h('div', { className: 'bn-account-login' },
-        h('div', { className: 'bn-account-login-tabs', role: 'tablist', 'aria-label': t('accountLogin') },
-          loginTabs.map((tab) => h('button', {
-            key: tab.id,
-            type: 'button',
-            role: 'tab',
-            className: 'bn-account-login-tab',
-            'aria-selected': loginTab === tab.id ? 'true' : 'false',
-            'data-unsupported': tab.disabled ? 'true' : undefined,
-            title: tab.disabled ? t('accountLoginUnsupported') : undefined,
-            onClick: () => {
-              setLoginTab(tab.id)
-              if (tab.id === 'qr' && (!qr || qr.state === 'error' || qr.state === 'expired')) void startQr()
-            }
-          }, tab.label))
-        ),
-        loginTab === 'qr'
-          ? h('div', { className: 'bn-account-qr' },
-            qrImage && qrImage.path
-              ? h('svg', {
-                viewBox: '-4 -4 ' + (qrImage.size + 8) + ' ' + (qrImage.size + 8),
-                role: 'img',
-                'aria-label': t('accountLoginQrAlt')
-              },
-                h('rect', { x: -4, y: -4, width: qrImage.size + 8, height: qrImage.size + 8, fill: '#ffffff' }),
-                h('path', { d: qrImage.path, fill: '#24211c', 'shape-rendering': 'crispEdges' })
-              )
-              : null,
-            h('p', {
-              className: 'bn-account-qr-status',
-              'data-kind': qr && qr.state === 'error' ? 'error' : undefined
-            }, qrStatusText()),
-            h('div', { className: 'bn-account-actions' },
-              h('button', {
-                type: 'button',
-                className: 'bn-btn',
-                disabled: Boolean(busy),
-                onClick: () => { void startQr() }
-              }, t('accountLoginQrRefresh')),
-              h('button', {
-                type: 'button',
-                className: 'bn-btn',
-                onClick: () => setLoginTab('cookie')
-              }, t('accountLoginUseCookie')),
-              h('button', {
-                type: 'button',
-                className: 'bn-btn',
-                onClick: closeLogin
-              }, t('cancel'))
-            )
-          )
-          : loginTab === 'cookie'
-            ? cookiePane()
-            : h('div', { className: 'bn-account-connect' },
-              h('p', { className: 'bn-account-hint' }, t('accountLoginUnsupported')),
-              h('div', { className: 'bn-account-actions' },
-                h('button', {
-                  type: 'button',
-                  className: 'bn-btn',
-                  onClick: () => { setLoginTab('qr'); if (!qr) void startQr() }
-                }, t('accountLoginQr')),
-                h('button', {
-                  type: 'button',
-                  className: 'bn-btn',
-                  onClick: () => setLoginTab('cookie')
-                }, t('accountLoginUseCookie')),
-                h('button', {
-                  type: 'button',
-                  className: 'bn-btn',
-                  onClick: closeLogin
-                }, t('cancel'))
-              )
-            )
-      )
-
-      const signedInEntry = h('div', { className: 'bn-account-connect' },
-        h('p', { className: 'bn-account-meta' }, t('accountSignedInAs') + ' ' + signedInName),
-        h('div', { className: 'bn-account-actions' },
-          h('button', {
-            type: 'button',
-            className: 'bn-btn',
-            disabled: Boolean(busy),
-            onClick: () => { void checkStatus() }
-          }, busy === 'status' ? t('accountChecking') : t('accountCheckStatus')),
-          h('button', {
-            type: 'button',
-            className: 'bn-btn',
-            onClick: () => openLogin('qr')
-          }, t('accountSwitch'))
-        ),
-        noticeFor('cookie')
-      )
-
-      const signInEntry = h('div', { className: 'bn-account-connect' },
-        h('p', { className: 'bn-account-hint' }, t('accountLoginHint')),
-        h('div', { className: 'bn-account-actions' },
-          h('button', {
-            type: 'button',
-            className: 'bn-btn bn-btn--primary',
-            disabled: Boolean(busy),
-            onClick: () => openLogin('qr')
-          }, t('accountLogin'))
-        ),
-        noticeFor('cookie')
-      )
-
-      const unknownEntry = h('div', { className: 'bn-account-connect', 'data-state': 'unknown' },
-        h('p', { className: 'bn-account-meta' },
-          lastKnownSignedIn
-            ? t('accountStateLastKnown') + ' · ' + signedInName
-            : t('accountStateUnknown')
-        ),
-        h('div', { className: 'bn-account-actions' },
-          h('button', {
-            type: 'button',
-            className: 'bn-btn',
-            disabled: Boolean(busy),
-            onClick: () => { void checkStatus() }
-          }, busy === 'status' ? t('accountChecking') : t('accountCheckStatus')),
-          h('button', {
-            type: 'button',
-            className: 'bn-btn',
-            onClick: () => openLogin('qr')
-          }, t('accountLogin'))
-        ),
-        accountLoadFailed && account.error
-          ? h('p', { className: 'bn-account-notice', 'data-kind': 'error', role: 'alert' }, humanError(account.error, t))
-          : null,
-        noticeFor('cookie')
-      )
-
-      const compactIdentity = authenticated && !accountExpired && !accountUnknown && !accountLoadFailed && !loginOpen
-      return h('section', { className: 'bn-account' },
-        h('div', { className: 'bn-account-ident' + (compactIdentity ? ' is-compact' : ''), 'data-account-ident': 'true' },
-        h('div', { className: 'bn-account-head' },
-          h('div', null,
-            h('span', { className: 'bn-eyebrow' }, 'ACCOUNT / BILI'),
-            h('h3', null, t('accountTitle')),
-            h('p', null, t('accountDesc'))
-          ),
-          h('span', { className: 'bn-account-state', 'data-on': authenticated ? 'true' : 'false' },
-            h('span', { className: 'bn-account-state-mark', 'aria-hidden': true },
-              accountUnknown || accountLoadFailed ? '?' : authenticated ? '✓' : '·'),
-            accountUnknown
-              ? (lastKnownSignedIn ? t('accountStateLastKnown') : t('accountStateUnavailable'))
-              : accountLoadFailed
-                ? t('accountStateUnavailable')
-              : accountExpired
-                ? t('accountExpired')
-                : authenticated
-                  ? t('accountAuthenticated')
-                  : t('accountUnauthenticated')
-          )
-        ),
-        loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : authenticated ? signedInEntry : signInEntry
-        ),
-        h('details', { className: 'bn-set-more bn-account-tools', 'data-account-tools': 'true', open: toolsOpen },
-          h('summary', { onClick: (event) => { event.preventDefault(); setToolsOpen((open) => !open) } },
-            h('span', null, t('accountTools')),
-            h('span', { className: 'bn-account-tools-chev', 'aria-hidden': true }, h(Icon, { name: 'chevronDown', size: 16 }))
-          ),
-          h('div', { className: 'bn-account-steps bn-account-steps--organize', 'data-organize': showOrganize ? 'true' : 'false' },
-          h('section', { className: 'bn-account-step', 'data-step': '01', 'data-done': sync ? 'true' : 'false' },
-            stepHead('01', t('accountStepSyncTitle')),
-            h('div', { className: 'bn-account-step-actions' },
-              h('button', {
-                type: 'button',
-                className: 'bn-btn bn-btn--primary',
-                disabled: Boolean(busy),
-                onClick: () => { void syncFavorites() }
-              }, busy === 'sync' ? t('accountSyncing') : t('accountSync'))
-            ),
-            sync
-              ? h('p', { className: 'bn-account-meta' },
-                t('accountFolders') + ' ' + collections.length + ' · ' + t('accountSyncedAt') + ' ' + (sync.syncedAt || sync.mid || ''))
-              : collections.length
-                ? h('p', { className: 'bn-account-meta' }, t('accountFolders') + ' ' + collections.length)
-                : null,
-            noticeFor('sync')
-          ),
-          h('section', {
-            className: 'bn-account-step',
-            'data-step': '02',
-            'data-done': duplicateCount ? 'true' : 'false',
-            'data-disabled': canAudit ? 'false' : 'true'
-          },
-            stepHead('02', t('accountStepAuditTitle')),
-            h('div', { className: 'bn-account-step-actions' },
-              h('button', {
-                type: 'button',
-                className: 'bn-btn',
-                disabled: Boolean(busy) || !canAudit,
-                title: canAudit ? t('accountAudit') : t('accountStepNeedFolder'),
-                onClick: () => { void audit() }
-              }, busy === 'audit' ? t('accountAuditing') : t('accountAudit'))
-            ),
-            canAudit
-              ? (duplicateCount
-                ? h('div', { className: 'bn-account-dupes' },
-                  h('b', null, t('accountDuplicates') + ' ' + duplicateCount),
-                  duplicates.slice(0, 8).map((item) => h('span', { key: item.bvid },
-                    (item.title || item.bvid) + ' · ' + ((item.folderTitles || []).join(' / ') || (item.folderIds || []).join(', '))
-                  ))
-                )
-                : h('p', { className: 'bn-account-meta' }, auditDone ? t('accountNoDuplicatesChecked') : t('accountAuditPending')))
-              : h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedFolder')),
-            noticeFor('audit')
-          ),
-          showOrganize ? h(React.Fragment, null,
-          h('section', {
-            className: 'bn-account-step',
-            'data-step': '03',
-            'data-disabled': canTarget ? 'false' : 'true'
-          },
-            stepHead('03', t('accountStepTargetTitle')),
-            h('label', { className: 'bn-account-target' },
-              h('span', null, t('accountTarget')),
-              h('select', {
-                value: target,
-                disabled: !canTarget || !collections.length,
-                title: canTarget ? t('accountTarget') : t('accountStepNeedAudit'),
-                onChange: (event) => {
-                  setTarget(event.target.value)
-                  setPlan(null)
-                  setPlanId('')
-                  setApplyArmed(false)
-                }
-              }, collections.map((item) => h('option', { key: folderIdOf(item) || item.id, value: folderIdOf(item) }, item.title)))
-            ),
-            canTarget ? null : h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedAudit'))
-          ),
-          h('section', {
-            className: 'bn-account-step',
-            'data-step': '04',
-            'data-disabled': canPreview ? 'false' : 'true'
-          },
-            stepHead('04', t('accountStepApplyTitle')),
-            h('div', { className: 'bn-account-step-actions' },
-              h('button', {
-                type: 'button',
-                className: 'bn-btn',
-                disabled: Boolean(busy) || !canPreview,
-                title: canPreview ? t('accountApplyHint') : t('accountStepNeedAudit'),
-                onClick: () => { void preview() }
-              }, busy === 'preview' ? t('accountPreviewing') : t('accountPreview')),
-              h('button', {
-                type: 'button',
-                className: 'bn-btn bn-btn--danger',
-                disabled: Boolean(busy) || !canApply,
-                title: !gateOn ? t('accountGateOff') : canApply ? t('accountApplyHint') : t('accountStepNeedPreview'),
-                onClick: () => {
-                  if (!applyArmed) {
-                    setApplyArmed(true)
-                    return
-                  }
-                  void apply()
-                }
-              }, busy === 'apply' ? t('accountApplying') : t('accountApply'))
-            ),
-            plan
-              ? h('div', { className: 'bn-account-plan' },
-                h('b', null, t('accountPlan') + ' ' + planItems + ' · ' + targetTitle),
-                planId
-                  ? h('span', null, t('accountPlanId') + ' · ' + planId.slice(0, 12))
-                  : h('span', { className: 'bn-account-warn' }, t('accountPlanMissing')),
-                plan.plan && plan.plan.unresolved && plan.plan.unresolved.length
-                  ? h('span', { className: 'bn-account-warn' }, t('accountUnresolved') + ' ' + plan.plan.unresolved.length)
-                  : null,
-                plan.ok && plan.dryRun ? h('span', null, t('accountPlanReady')) : null
-              )
-              : null,
-            canPreview
-              ? (plan
-                ? (planMissing ? h('p', { className: 'bn-account-step-hint' }, t('accountPlanMissing')) : null)
-                : h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedPreview')))
-              : h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedAudit')),
-            gateOn ? null : accountGateNotice(t, props.onOpenGate, 'open-write-gate-organize'),
-            applyArmed
-              ? h('div', { className: 'bn-account-confirm', 'data-for': 'apply' },
-                h('p', { className: 'bn-account-step-hint' }, t('accountApplyConfirmHint')),
-                h('div', { className: 'bn-account-step-actions' },
-                  h('button', {
-                    type: 'button',
-                    className: 'bn-btn',
-                    onClick: () => setApplyArmed(false)
-                  }, t('cancel')),
-                  h('button', {
-                    type: 'button',
-                    className: 'bn-btn bn-btn--danger',
-                    disabled: Boolean(busy),
-                    onClick: () => { setApplyArmed(false); void apply() }
-                  }, t('accountApplyConfirmAction'))
-                )
-              )
-              : null,
-            noticeFor('preview'),
-            noticeFor('apply')
-          )
-          ) : null
-        ),
-        h(AccountWriteSettings, {
-          t,
-          api,
-          account: account.data,
-          authenticated,
-          reload: load,
-          onOpenJournal: props.onOpenJournal,
-          onOpenGate: props.onOpenGate
-        }),
-          h('p', { className: 'bn-account-hint' }, t('accountWriteHint'))
-        )
-      )
-    }
+function AccountSettings(props) {
+const t = props.t
+const api = props.api
+const [account, setAccount] = useState({ status: 'loading', data: null, error: null })
+const [cookie, setCookie] = useState('')
+const [busy, setBusy] = useState('')
+const [notice, setNotice] = useState(null)
+const [sync, setSync] = useState(null)
+const [duplicates, setDuplicates] = useState([])
+const [auditDone, setAuditDone] = useState(false)
+const [target, setTarget] = useState('')
+const [plan, setPlan] = useState(null)
+const [planId, setPlanId] = useState('')
+const [clearArmed, setClearArmed] = useState(false)
+const [applyArmed, setApplyArmed] = useState(false)
+const [loginOpen, setLoginOpen] = useState(false)
+const [toolsOpen, setToolsOpen] = useState(false)
+const [loginTab, setLoginTab] = useState('qr')
+const [qr, setQr] = useState(null)
+function folderIdOf(collection) {
+if (!collection || typeof collection !== 'object') return ''
+if (Number.isSafeInteger(Number(collection.sourceId)) && Number(collection.sourceId) > 0) {
+return String(Number(collection.sourceId))
+}
+const id = typeof collection.id === 'string' ? collection.id : ''
+if (/^fav_\d+$/.test(id)) return id.slice(4)
+return ''
+}
+const load = useCallback(async () => {
+try {
+const data = await api('account_status', {})
+setAccount({ status: 'ready', data: data || {}, error: null })
+if (data && Array.isArray(data.collections) && data.collections.length && !target) {
+setTarget(folderIdOf(data.collections[0]))
+}
+return { ok: true }
+} catch (error) {
+// A failed refresh must not erase the last confirmed identity or
+// present a signed-in user as logged out. Keep the previous payload
+// so the entry can still say "last known" while the caller reports
+// the concrete failure inline.
+setAccount((prev) => ({ status: 'error', data: prev.data || null, error }))
+return { ok: false, error }
+}
+}, [api, target])
+useEffect(() => { void load() }, [load])
+useEffect(() => {
+if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+const onGates = (event) => {
+if (!isObject(event && event.detail)) return
+const gates = normalizeGates(event.detail)
+setAccount((prev) => (prev.data ? Object.assign({}, prev, { data: Object.assign({}, prev.data, { gate: gates }) }) : prev))
+}
+window.addEventListener(GATE_EVENT, onGates)
+return () => window.removeEventListener(GATE_EVENT, onGates)
+}, [])
+async function checkStatus() {
+if (busy) return
+setBusy('status')
+setNotice(null)
+const outcome = await load()
+setBusy('')
+if (outcome && outcome.ok) {
+setNotice({ kind: 'ok', text: t('accountStatusChecked'), step: 'cookie' })
+publishAccountChanged()
+} else {
+setNotice({ kind: 'error', text: humanError(outcome && outcome.error, t), step: 'cookie' })
+}
+}
+async function startQr() {
+setQr({ state: 'loading' })
+try {
+const data = await api('login_qr', {})
+setQr({
+state: 'waiting',
+url: data && data.url,
+qrcodeKey: data && data.qrcodeKey
+})
+} catch (error) {
+setQr({ state: 'error', message: humanError(error, t) })
+}
+}
+async function pollQr(key) {
+try {
+const data = await api('login_qr_poll', { qrcodeKey: key })
+const state = data && data.state
+if (state === 'done') {
+setQr({ state: 'done' })
+setNotice({ kind: 'ok', text: t('accountLoginDone'), step: 'cookie' })
+setLoginOpen(false)
+await load()
+publishAccountChanged()
+return
+}
+setQr((prev) => (prev && prev.qrcodeKey === key
+? Object.assign({}, prev, { state: state === 'scanned' ? 'scanned' : state === 'expired' ? 'expired' : 'waiting' })
+: prev))
+} catch (error) {
+setQr((prev) => (prev && prev.qrcodeKey === key
+? Object.assign({}, prev, { state: 'error', message: humanError(error, t) })
+: prev))
+}
+}
+useEffect(() => {
+if (!loginOpen || loginTab !== 'qr') return undefined
+const key = qr && qr.qrcodeKey
+const state = qr && qr.state
+if (!key || (state !== 'waiting' && state !== 'scanned')) return undefined
+const timer = setInterval(() => { void pollQr(key) }, 2000)
+// A detached test renderer never runs the cleanup; keeping the timer
+// unref'd in Node means a stray poll cannot hold that process open.
+if (timer && typeof timer.unref === 'function') timer.unref()
+return () => clearInterval(timer)
+}, [loginOpen, loginTab, qr && qr.qrcodeKey, qr && qr.state])
+function openLogin(tab) {
+const next = tab === 'cookie' ? 'cookie' : 'qr'
+setLoginOpen(true)
+setLoginTab(next)
+setNotice(null)
+if (next === 'qr') void startQr()
+}
+function closeLogin() {
+setLoginOpen(false)
+setQr(null)
+}
+async function saveCookie() {
+if (!cookie.trim() || busy) return
+setBusy('cookie')
+setNotice(null)
+try {
+await api('set_bili_cookie', { cookie: cookie.trim() })
+setCookie('')
+setNotice({ kind: 'ok', text: t('accountCookieSaved'), step: 'cookie' })
+await load()
+publishAccountChanged()
+} catch (error) {
+setNotice({ kind: 'error', text: humanError(error, t), step: 'cookie' })
+} finally {
+setBusy('')
+}
+}
+async function clearCookie() {
+setBusy('cookie')
+setNotice(null)
+try {
+await api('clear_bili_cookie', {})
+setCookie('')
+setNotice({ kind: 'ok', text: t('accountCookieCleared'), step: 'cookie' })
+await load()
+publishAccountChanged()
+} catch (error) {
+const code = toText(error && error.code, '')
+// The host only reports success when no source is left. A refusal
+// here means "not confirmed cleared", not a cleared cookie.
+const stillConfigured = code === 'COOKIE_STILL_CONFIGURED' || code.indexOf('CREDENTIAL_') === 0
+setNotice({
+kind: 'error',
+text: stillConfigured ? t('accountCookieNotCleared') : humanError(error, t),
+step: 'cookie'
+})
+if (stillConfigured) await load()
+} finally {
+setBusy('')
+}
+}
+async function syncFavorites() {
+if (busy) return
+setBusy('sync')
+setNotice(null)
+try {
+const result = await api('sync_favorites', {})
+setSync(result)
+if (result && Array.isArray(result.collections) && result.collections.length) {
+setTarget((prev) => prev || folderIdOf(result.collections[0]))
+}
+setApplyArmed(false)
+setDuplicates([])
+setAuditDone(false)
+setPlan(null)
+setPlanId('')
+setNotice({ kind: 'ok', text: t('accountSyncDone'), step: 'sync' })
+try {
+if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+window.dispatchEvent(new CustomEvent('bili-notes:data-changed'))
+}
+} catch (error) {}
+await load()
+} catch (error) {
+setNotice({ kind: 'error', text: humanError(error, t), step: 'sync' })
+} finally {
+setBusy('')
+}
+}
+async function audit() {
+if (busy) return
+setBusy('audit')
+setNotice(null)
+try {
+const result = await api('favorite_duplicates', {})
+setDuplicates(result && Array.isArray(result.duplicates) ? result.duplicates : [])
+setAuditDone(true)
+setPlan(null)
+setPlanId('')
+setApplyArmed(false)
+setNotice({ kind: 'ok', text: t('accountAuditDone'), step: 'audit' })
+} catch (error) {
+setDuplicates([])
+setAuditDone(false)
+setNotice({ kind: 'error', text: humanError(error, t), step: 'audit' })
+} finally {
+setBusy('')
+}
+}
+async function preview() {
+if (busy || !target) return
+setBusy('preview')
+setNotice(null)
+try {
+const result = await api('organize_favorites', {
+dryRun: true,
+policy: 'keep-one',
+keep: target
+})
+setPlan(result)
+setPlanId(toText(result && (result.planId || (result.plan && result.plan.id)), ''))
+setApplyArmed(false)
+setNotice({ kind: 'ok', text: t('accountPreviewDone'), step: 'preview' })
+} catch (error) {
+setNotice({ kind: 'error', text: humanError(error, t), step: 'preview' })
+} finally {
+setBusy('')
+}
+}
+async function apply() {
+if (busy || !target || !planId) return
+setBusy('apply')
+setNotice(null)
+try {
+const result = await api('organize_favorites', {
+dryRun: false,
+policy: 'keep-one',
+keep: target,
+planId,
+confirm: [true, true]
+})
+// The preview plan was consumed once the request left this client.
+// The apply result is not another preview (it has no planId/plan),
+// so showing it in the plan block produced a bogus "missing plan id"
+// warning right next to the success message. Clear the preview.
+setPlan(null)
+setPlanId('')
+setApplyArmed(false)
+setNotice({
+kind: result && result.ok ? 'ok' : 'error',
+text: result && result.ok ? t('accountOrganizeDone') : t('accountOrganizeFailed'),
+step: 'apply'
+})
+try {
+if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+window.dispatchEvent(new CustomEvent('bili-notes:data-changed'))
+}
+} catch (error) {}
+} catch (error) {
+// A refusal after the request left this client consumed the plan; a
+// transport failure did not, so the same plan stays retryable.
+const sent = Boolean(error && ((error.detail && error.detail.requestSent === true) || error.requestSent === true))
+const code = toText(error && error.code, '')
+const stale = code === 'PLAN_STALE' || code === 'PLAN_CONSUMED' || code === 'PLAN_REQUIRED'
+if (sent || stale) {
+setPlan(null)
+setPlanId('')
+setApplyArmed(false)
+}
+setNotice({
+kind: 'error',
+text: stale ? t('accountPlanStale') : humanError(error, t),
+step: 'apply'
+})
+} finally {
+setBusy('')
+}
+}
+const auth = account.data && account.data.auth ? account.data.auth : null
+const collections = sync && Array.isArray(sync.collections)
+? sync.collections
+: (account.data && Array.isArray(account.data.collections) ? account.data.collections : [])
+const gateOn = account.data && account.data.gate ? account.data.gate.accountWrites === true : false
+const duplicateCount = duplicates.length
+const showOrganize = auditDone && duplicateCount > 0
+const planItems = plan && plan.plan && Array.isArray(plan.plan.items) ? plan.plan.items.length : 0
+const targetTitle = (collections.find((item) => folderIdOf(item) === target) || {}).title || target
+// Each step unlocks only after the previous one produced what it needs.
+const canAudit = collections.length > 0
+const canTarget = duplicateCount > 0
+const canPreview = canTarget && Boolean(target)
+const planMissing = Boolean(plan) && !planId
+// No plan id, no write: the host must be able to prove the apply refers
+// to the preview the user actually confirmed.
+const canApply = canPreview && Boolean(plan) && Boolean(planId) && gateOn && !(plan && plan.ok === false)
+function stepHead(no, title) {
+return h('div', { className: 'bn-account-step-head' },
+h('span', { className: 'bn-account-step-no' }, no),
+h('b', null, title)
+)
+}
+function noticeFor(step) {
+if (!notice || notice.step !== step) return null
+return h('p', { className: 'bn-account-notice', 'data-kind': notice.kind }, notice.text)
+}
+const accountState = toText(
+(account.data && account.data.state) || (auth && auth.state),
+''
+)
+// unknown / unavailable means "could not confirm this time". It must not
+// be drawn as the green signed-in state, even when the last check passed.
+const accountUnknown = accountState === 'unknown' || accountState === 'unavailable'
+const accountLoadFailed = account.status === 'error' && !account.data
+const accountExpired = !accountUnknown && accountState === 'expired'
+const lastKnownSignedIn = Boolean(account.data && (account.data.lastAuthenticated === true || account.data.lastSignedIn === true))
+|| Boolean(auth && (auth.lastAuthenticated === true || (auth.previous && auth.previous.authenticated === true)))
+const authenticated = !accountUnknown && (
+Boolean(account.data && account.data.authenticated === true)
+|| Boolean(auth && auth.authenticated === true)
+)
+const qrImage = qr && qr.url ? qrModules(qr.url) : null
+const signedInName = auth && (auth.uname || auth.mid)
+? (auth.uname || 'mid ' + auth.mid)
+: t('accountSignedInUnknown')
+const loginTabs = [
+{ id: 'qr', label: t('accountLoginQr') },
+{ id: 'cookie', label: t('accountLoginCookie') },
+{ id: 'password', label: t('accountLoginPassword'), disabled: true },
+{ id: 'phone', label: t('accountLoginPhone'), disabled: true }
+]
+function qrStatusText() {
+if (!qr || qr.state === 'loading') return t('accountLoginQrLoading')
+if (qr.state === 'expired') return t('accountLoginQrExpired')
+if (qr.state === 'scanned') return t('accountLoginQrScanned')
+if (qr.state === 'error') return t('accountLoginQrFailed') + (qr.message ? ' · ' + qr.message : '')
+if (qr.state === 'done') return t('accountLoginDone')
+return t('accountLoginQrWaiting')
+}
+function cookiePane() {
+return h('div', { className: 'bn-account-connect' },
+h('label', { className: 'bn-account-field' },
+h('span', null, t('accountCookieLabel')),
+h('input', {
+type: 'password',
+autoComplete: 'off',
+spellCheck: false,
+value: cookie,
+placeholder: t('accountCookiePlaceholder'),
+onChange: (event) => setCookie(event.target.value)
+})
+),
+h('div', { className: 'bn-account-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--primary',
+disabled: Boolean(busy) || !cookie.trim(),
+onClick: () => { void saveCookie() }
+}, busy === 'cookie' ? t('accountSaving') : t('accountCookieSave')),
+clearArmed
+? null
+: h('button', {
+type: 'button',
+className: 'bn-btn',
+disabled: Boolean(busy),
+onClick: () => setClearArmed(true)
+}, t('accountCookieClear')),
+clearArmed
+? null
+: h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: closeLogin
+}, t('cancel'))
+),
+clearArmed
+? h('div', { className: 'bn-account-confirm', 'data-for': 'cookie' },
+h('p', { className: 'bn-account-step-hint' }, t('accountCookieClearConfirm')),
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: () => setClearArmed(false)
+}, t('cancel')),
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger',
+disabled: Boolean(busy),
+onClick: () => { setClearArmed(false); void clearCookie() }
+}, t('accountCookieClearAction'))
+)
+)
+: null,
+h('p', { className: 'bn-account-hint' }, t('accountCookieHint')),
+noticeFor('cookie')
+)
+}
+const loginPanel = h('div', { className: 'bn-account-login' },
+h('div', { className: 'bn-account-login-tabs', role: 'tablist', 'aria-label': t('accountLogin') },
+loginTabs.map((tab) => h('button', {
+key: tab.id,
+type: 'button',
+role: 'tab',
+className: 'bn-account-login-tab',
+'aria-selected': loginTab === tab.id ? 'true' : 'false',
+'data-unsupported': tab.disabled ? 'true' : undefined,
+title: tab.disabled ? t('accountLoginUnsupported') : undefined,
+onClick: () => {
+setLoginTab(tab.id)
+if (tab.id === 'qr' && (!qr || qr.state === 'error' || qr.state === 'expired')) void startQr()
+}
+}, tab.label))
+),
+loginTab === 'qr'
+? h('div', { className: 'bn-account-qr' },
+qrImage && qrImage.path
+? h('svg', {
+viewBox: '-4 -4 ' + (qrImage.size + 8) + ' ' + (qrImage.size + 8),
+role: 'img',
+'aria-label': t('accountLoginQrAlt')
+},
+h('rect', { x: -4, y: -4, width: qrImage.size + 8, height: qrImage.size + 8, fill: '#ffffff' }),
+h('path', { d: qrImage.path, fill: '#24211c', 'shape-rendering': 'crispEdges' })
+)
+: null,
+h('p', {
+className: 'bn-account-qr-status',
+'data-kind': qr && qr.state === 'error' ? 'error' : undefined
+}, qrStatusText()),
+h('div', { className: 'bn-account-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+disabled: Boolean(busy),
+onClick: () => { void startQr() }
+}, t('accountLoginQrRefresh')),
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: () => setLoginTab('cookie')
+}, t('accountLoginUseCookie')),
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: closeLogin
+}, t('cancel'))
+)
+)
+: loginTab === 'cookie'
+? cookiePane()
+: h('div', { className: 'bn-account-connect' },
+h('p', { className: 'bn-account-hint' }, t('accountLoginUnsupported')),
+h('div', { className: 'bn-account-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: () => { setLoginTab('qr'); if (!qr) void startQr() }
+}, t('accountLoginQr')),
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: () => setLoginTab('cookie')
+}, t('accountLoginUseCookie')),
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: closeLogin
+}, t('cancel'))
+)
+)
+)
+const signedInEntry = h('div', { className: 'bn-account-connect' },
+h('p', { className: 'bn-account-meta' }, t('accountSignedInAs') + ' ' + signedInName),
+h('div', { className: 'bn-account-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+disabled: Boolean(busy),
+onClick: () => { void checkStatus() }
+}, busy === 'status' ? t('accountChecking') : t('accountCheckStatus')),
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: () => openLogin('qr')
+}, t('accountSwitch'))
+),
+noticeFor('cookie')
+)
+const signInEntry = h('div', { className: 'bn-account-connect' },
+h('p', { className: 'bn-account-hint' }, t('accountLoginHint')),
+h('div', { className: 'bn-account-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--primary',
+disabled: Boolean(busy),
+onClick: () => openLogin('qr')
+}, t('accountLogin'))
+),
+noticeFor('cookie')
+)
+const unknownEntry = h('div', { className: 'bn-account-connect', 'data-state': 'unknown' },
+h('p', { className: 'bn-account-meta' },
+lastKnownSignedIn
+? t('accountStateLastKnown') + ' · ' + signedInName
+: t('accountStateUnknown')
+),
+h('div', { className: 'bn-account-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+disabled: Boolean(busy),
+onClick: () => { void checkStatus() }
+}, busy === 'status' ? t('accountChecking') : t('accountCheckStatus')),
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: () => openLogin('qr')
+}, t('accountLogin'))
+),
+accountLoadFailed && account.error
+? h('p', { className: 'bn-account-notice', 'data-kind': 'error', role: 'alert' }, humanError(account.error, t))
+: null,
+noticeFor('cookie')
+)
+const compactIdentity = authenticated && !accountExpired && !accountUnknown && !accountLoadFailed && !loginOpen
+const subOpen = (key) => props.openMap ? props.openMap[key] === true : key === 'account.write' && toolsOpen
+const toggleSub = (key) => { if (props.onToggleSection) props.onToggleSection(key); else setToolsOpen((open) => !open) }
+return h('section', { className: 'bn-account' },
+h('div', { className: 'bn-account-ident' + (compactIdentity ? ' is-compact' : ''), 'data-account-ident': 'true' },
+h('div', { className: 'bn-account-head' },
+h('div', null,
+h('span', { className: 'bn-eyebrow' }, 'ACCOUNT / BILI'),
+h('h3', null, t('accountTitle')),
+h('p', null, t('accountDesc'))
+),
+h('span', { className: 'bn-account-state', 'data-on': authenticated ? 'true' : 'false' },
+h('span', { className: 'bn-account-state-mark', 'aria-hidden': true },
+accountUnknown || accountLoadFailed ? '?' : authenticated ? '✓' : '·'),
+accountUnknown
+? (lastKnownSignedIn ? t('accountStateLastKnown') : t('accountStateUnavailable'))
+: accountLoadFailed
+? t('accountStateUnavailable')
+: accountExpired
+? t('accountExpired')
+: authenticated
+? t('accountAuthenticated')
+: t('accountUnauthenticated')
+)
+),
+loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : authenticated ? signedInEntry : signInEntry
+),
+account.status !== 'ready' || authenticated ? h('div', { className: 'bn-account-steps bn-account-steps--organize', 'data-account-tools': 'true', 'data-organize': showOrganize ? 'true' : 'false' },
+h('section', { className: 'bn-account-step', 'data-step': '01', 'data-done': sync ? 'true' : 'false' },
+stepHead('01', t('accountStepSyncTitle')),
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--primary',
+disabled: Boolean(busy),
+onClick: () => { void syncFavorites() }
+}, busy === 'sync' ? t('accountSyncing') : t('accountSync'))
+),
+sync
+? h('p', { className: 'bn-account-meta' },
+t('accountFolders') + ' ' + collections.length + ' · ' + t('accountSyncedAt') + ' ' + (sync.syncedAt || sync.mid || ''))
+: collections.length
+? h('p', { className: 'bn-account-meta' }, t('accountFolders') + ' ' + collections.length)
+: null,
+noticeFor('sync')
+),
+h('section', {
+className: 'bn-account-step',
+'data-step': '02',
+'data-done': duplicateCount ? 'true' : 'false',
+'data-disabled': canAudit ? 'false' : 'true'
+},
+stepHead('02', t('accountStepAuditTitle')),
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+disabled: Boolean(busy) || !canAudit,
+title: canAudit ? t('accountAudit') : t('accountStepNeedFolder'),
+onClick: () => { void audit() }
+}, busy === 'audit' ? t('accountAuditing') : t('accountAudit'))
+),
+canAudit
+? (duplicateCount
+? h('div', { className: 'bn-account-dupes' },
+h('b', null, t('accountDuplicates') + ' ' + duplicateCount),
+duplicates.slice(0, 8).map((item) => h('span', { key: item.bvid },
+(item.title || item.bvid) + ' · ' + ((item.folderTitles || []).join(' / ') || (item.folderIds || []).join(', '))
+))
+)
+: h('p', { className: 'bn-account-meta' }, auditDone ? t('accountNoDuplicatesChecked') : t('accountAuditPending')))
+: h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedFolder')),
+noticeFor('audit')
+),
+showOrganize ? h(React.Fragment, null,
+h('section', {
+className: 'bn-account-step',
+'data-step': '03',
+'data-disabled': canTarget ? 'false' : 'true'
+},
+stepHead('03', t('accountStepTargetTitle')),
+h('label', { className: 'bn-account-target' },
+h('span', null, t('accountTarget')),
+h('select', {
+value: target,
+disabled: !canTarget || !collections.length,
+title: canTarget ? t('accountTarget') : t('accountStepNeedAudit'),
+onChange: (event) => {
+setTarget(event.target.value)
+setPlan(null)
+setPlanId('')
+setApplyArmed(false)
+}
+}, collections.map((item) => h('option', { key: folderIdOf(item) || item.id, value: folderIdOf(item) }, item.title)))
+),
+canTarget ? null : h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedAudit'))
+),
+h('section', {
+className: 'bn-account-step',
+'data-step': '04',
+'data-disabled': canPreview ? 'false' : 'true'
+},
+stepHead('04', t('accountStepApplyTitle')),
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+disabled: Boolean(busy) || !canPreview,
+title: canPreview ? t('accountApplyHint') : t('accountStepNeedAudit'),
+onClick: () => { void preview() }
+}, busy === 'preview' ? t('accountPreviewing') : t('accountPreview')),
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger',
+disabled: Boolean(busy) || !canApply,
+title: !gateOn ? t('accountGateOff') : canApply ? t('accountApplyHint') : t('accountStepNeedPreview'),
+onClick: () => {
+if (!applyArmed) {
+setApplyArmed(true)
+return
+}
+void apply()
+}
+}, busy === 'apply' ? t('accountApplying') : t('accountApply'))
+),
+plan
+? h('div', { className: 'bn-account-plan' },
+h('b', null, t('accountPlan') + ' ' + planItems + ' · ' + targetTitle),
+planId
+? h('span', null, t('accountPlanId') + ' · ' + planId.slice(0, 12))
+: h('span', { className: 'bn-account-warn' }, t('accountPlanMissing')),
+plan.plan && plan.plan.unresolved && plan.plan.unresolved.length
+? h('span', { className: 'bn-account-warn' }, t('accountUnresolved') + ' ' + plan.plan.unresolved.length)
+: null,
+plan.ok && plan.dryRun ? h('span', null, t('accountPlanReady')) : null
+)
+: null,
+canPreview
+? (plan
+? (planMissing ? h('p', { className: 'bn-account-step-hint' }, t('accountPlanMissing')) : null)
+: h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedPreview')))
+: h('p', { className: 'bn-account-step-hint' }, t('accountStepNeedAudit')),
+gateOn ? null : accountGateNotice(t, props.onOpenGate, 'open-write-gate-organize'),
+applyArmed
+? h('div', { className: 'bn-account-confirm', 'data-for': 'apply' },
+h('p', { className: 'bn-account-step-hint' }, t('accountApplyConfirmHint')),
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+onClick: () => setApplyArmed(false)
+}, t('cancel')),
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger',
+disabled: Boolean(busy),
+onClick: () => { setApplyArmed(false); void apply() }
+}, t('accountApplyConfirmAction'))
+)
+)
+: null,
+noticeFor('preview'),
+noticeFor('apply')
+)
+) : null
+) : null,
+h(SettingsSection, { id: 'account.write', nested: true, title: t('accountWriteTitle'), summary: t('accountWriteHint'), open: subOpen('account.write'), onToggle: toggleSub },
+h(GateSettings, { t, api, embedded: true, part: 'accountWrites' }),
+h(AccountWriteSettings, { t, api, account: account.data, authenticated, reload: load, onOpenJournal: props.onOpenJournal, onOpenGate: props.onOpenGate })
+),
+h(SettingsSection, { id: 'account.watch', nested: true, title: t('watchTitle'), summary: t('watchDesc'), open: subOpen('account.watch'), onToggle: toggleSub },
+h(WatchSettings, { t, api, embedded: true })
+)
+)
+}
 
     // ---------------------------------------------------------------------
     // plugin page: bundle config cell + detail action
@@ -17601,7 +17547,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         )
       }
       const transcriptSummary = t('pbiSetSummaryTranscript').replace('{order}', order.map(sourceName).join(' → '))
-      return h(SettingsSection, { id: 'transcript', title: t('pbiSetTranscript'), summary: transcriptSummary, open: props.open, onToggle: props.onToggle },
+      return h(SettingsSection, { id: 'transcript', nested: props.nested === true, title: t('pbiSetTranscript'), summary: transcriptSummary, open: props.open, onToggle: props.onToggle },
         h('p', { className: 'bn-set-lead' }, t('pbiSetTranscriptLead'),
           orderSaved ? h('span', { className: 'bn-set-saved', role: 'status', 'data-saved': 'transcriptOrder' }, h(Icon, { name: 'check', size: 13 }), t('pbiSetSavedShort')) : null
         ),
@@ -17842,7 +17788,8 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         .replace('{synth}', synthesisEnabled ? t('pbiSetOn') : t('pbiSetOff'))
         .replace('{threshold}', String(threshold))
         .replace('{tier}', t(summaryTier.nameKey))
-      return h(SettingsSection, { id: 'editorial', title: t('pbiEditorialTitle'), summary: editorialSummary, open: props.open, onToggle: props.onToggle },
+      return h(SettingsSection, { id: 'editorial', nested: props.nested === true, title: t('pbiEditorialTitle'), summary: editorialSummary, open: props.open, onToggle: props.onToggle },
+        props.gate ? h(GateSettings, { t, api: props.api, embedded: true, part: props.gate }) : null,
         h('p', { className: 'bn-set-lead' }, t('pbiEditorialLead')),
         h('p', { className: 'bn-set-editorial-status', 'data-tone': modelAvailable ? 'ok' : 'warn', 'data-editorial-model': 'true' }, modelLine),
         h('div', { className: 'bn-set-editorial-block bn-set-threshold', 'data-editorial-threshold': 'true' },
@@ -17922,406 +17869,393 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
       )
     }
 
-    function SettingsPage(props) {
-      const t = props.t
-      const api = props.api
-      const ui = props.ui
-      const receiptOn = ui.receiptDefaultOpen !== false
-      const snap = isObject(props.snapshotSettings) ? props.snapshotSettings : { enabled: true, videoBackup: true, hotCommentsLimit: 100, videoQuality: 'space' }
-      const snapBusy = props.snapshotBusy === true
-      const [localPruneOpen, setLocalPruneOpen] = useState(false)
-      const [receiptBusy, setReceiptBusy] = useState(false)
-      const chatOn = ui.chatDefaultOpen !== false
-      const [chatBusy, setChatBusy] = useState(false)
-      const hotLimit = Number.isFinite(Number(snap.hotCommentsLimit)) && Number(snap.hotCommentsLimit) > 0 ? Math.min(100, Math.round(Number(snap.hotCommentsLimit))) : 100
-      const [hotDraft, setHotDraft] = useState(String(hotLimit))
-      const [hotSaving, setHotSaving] = useState(false)
-      const [hotError, setHotError] = useState('')
-      const quality = ['space', 'balanced', 'hd', 'ultra'].indexOf(snap.videoQuality) >= 0 ? snap.videoQuality : 'space'
-      const visualSettings = isObject(props.visualSettings) ? props.visualSettings : { enabled: true, maxWidth: 640 }
-      const versionsSettings = isObject(props.versionsSettings) ? props.versionsSettings : { keep: 10 }
-      const versionKeep = Number.isInteger(versionsSettings.keep) && versionsSettings.keep >= 0 && versionsSettings.keep <= 50 ? versionsSettings.keep : 10
-      const visualEnabled = visualSettings.enabled !== false
-      const visualWidth = [480, 640, 960, 1280].indexOf(Number(visualSettings.maxWidth)) >= 0 ? Number(visualSettings.maxWidth) : 640
-      const [verDraft, setVerDraft] = useState(String(versionKeep))
-      const [verSaving, setVerSaving] = useState(false)
-      const [verError, setVerError] = useState('')
-      const [visualBusy, setVisualBusy] = useState(false)
-      const openMap = normalizeSettingsOpen(ui.settingsOpen)
-      const [savedKey, setSavedKey] = useState('')
-      const savedTimer = useRef(null)
-      useEffect(() => { setHotDraft(String(hotLimit)) }, [hotLimit])
-      useEffect(() => { setVerDraft(String(versionKeep)) }, [versionKeep])
-      useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current) }, [])
-      function flashSaved(key) {
-        if (savedTimer.current) clearTimeout(savedTimer.current)
-        setSavedKey(key)
-        savedTimer.current = setTimeout(() => { setSavedKey(''); savedTimer.current = null }, 2400)
-      }
-      function savedChip(key) {
-        return savedKey === key
-          ? h('span', { className: 'bn-set-saved', role: 'status', 'data-saved': key }, h(Icon, { name: 'check', size: 13 }), t('pbiSetSavedShort'))
-          : null
-      }
-      function toggleSection(key) {
-        if (typeof props.onPatchUi !== 'function') return
-        props.onPatchUi({ settingsOpen: Object.assign({}, openMap, { [key]: !openMap[key] }) })
-      }
-      function openWriteGate() {
-        if (typeof props.onPatchUi === 'function') props.onPatchUi({ settingsOpen: Object.assign({}, openMap, { more: true, 'more.gates': true }) })
-        if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return
-        // Reveal first, then focus the real switch that owns the existing confirmation flow.
-        setTimeout(() => {
-          const el = document.querySelector('.bn-pg-settings [data-setting="gate-accountWrites"]')
-          if (!el) return
-          if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' })
-          if (typeof el.focus === 'function') el.focus({ preventScroll: true })
-        }, 0)
-      }
-      function setAllSections(open) {
-        if (typeof props.onPatchUi !== 'function') return
-        const next = {}
-        for (const key of SETTINGS_SECTIONS.concat(SETTINGS_SUBSECTIONS)) next[key] = open
-        props.onPatchUi({ settingsOpen: next })
-      }
-      async function commitVersionKeep() {
-        if (verSaving) return
-        const raw = String(verDraft).trim()
-        const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN
-        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 50) {
-          setVerError(t('pbiSetVersionsKeepInvalid'))
-          if (typeof props.notify === 'function') props.notify(t('pbiSetVersionsKeepInvalid'), 'error')
-          return
-        }
-        setVerError('')
-        if (parsed === versionKeep) { setVerDraft(String(versionKeep)); return }
-        if (typeof props.onSetVersions !== 'function') return
-        setVerSaving(true)
-        try {
-          const saved = await Promise.resolve(props.onSetVersions({ keep: parsed }))
-          if (isObject(saved) && Number.isInteger(saved.keep)) {
-            setVerDraft(String(saved.keep))
-            flashSaved('versionsKeep')
-          } else {
-            setVerError(t('pbiSetSaveFailedKeep'))
-          }
-        } finally { setVerSaving(false) }
-      }
-      async function toggleVisual() {
-        if (visualBusy || typeof props.onSetVisual !== 'function') return
-        setVisualBusy(true)
-        try {
-          const saved = await Promise.resolve(props.onSetVisual({ enabled: !visualEnabled }))
-          if (saved) flashSaved('visualEnabled')
-        } finally { setVisualBusy(false) }
-      }
-      async function chooseVisualWidth(value) {
-        const next = Number(value)
-        if (visualBusy || [480, 640, 960, 1280].indexOf(next) < 0 || next === visualWidth || typeof props.onSetVisual !== 'function') return
-        setVisualBusy(true)
-        try {
-          const saved = await Promise.resolve(props.onSetVisual({ maxWidth: next }))
-          if (saved) flashSaved('visualMaxWidth')
-        } finally { setVisualBusy(false) }
-      }
-      async function commitHotLimit() {
-        if (hotSaving || snapBusy) return
-        const raw = String(hotDraft).trim()
-        const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN
-        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-          setHotError(t('pbiSetSnapHotInvalid'))
-          if (typeof props.notify === 'function') props.notify(t('pbiSetSnapHotInvalid'), 'error')
-          return
-        }
-        setHotError('')
-        if (parsed === hotLimit) { setHotDraft(String(hotLimit)); return }
-        if (typeof props.onSetSnapshot !== 'function') return
-        setHotSaving(true)
-        try {
-          const saved = await Promise.resolve(props.onSetSnapshot({ hotCommentsLimit: parsed }))
-          if (saved === false) {
-            setHotError(t('pbiSetSaveFailedKeep'))
-          } else {
-            setHotDraft(String(parsed))
-            flashSaved('hotCommentsLimit')
-          }
-        } finally {
-          setHotSaving(false)
-        }
-      }
-      async function chooseQuality(value) {
-        if (snapBusy || typeof props.onSetSnapshot !== 'function') return
-        const next = ['space', 'balanced', 'hd', 'ultra'].indexOf(value) >= 0 ? value : 'space'
-        if (next === quality) return
-        const saved = await Promise.resolve(props.onSetSnapshot({ videoQuality: next }))
-        if (saved !== false) flashSaved('videoQuality')
-      }
-      async function toggleChatDefault() {
-        if (chatBusy) return
-        const next = !chatOn
-        if (!api) {
-          props.onPatchUi({ chatDefaultOpen: next })
-          if (typeof props.notify === 'function') props.notify(t('pbiSetLocalSaved'))
-          flashSaved('chatDefaultOpen')
-          return
-        }
-        setChatBusy(true)
-        try {
-          const data = await api('set_settings', { chatDefaultOpen: next })
-          if (isObject(data) && data.ok === false) {
-            const failure = isObject(data.error) ? data.error : { code: toText(data.code, 'SETTINGS_FAILED'), message: toText(data.message, '') }
-            throw failure
-          }
-          props.onPatchUi({ chatDefaultOpen: next })
-          flashSaved('chatDefaultOpen')
-          if (typeof props.notify === 'function') props.notify(t('pbiSetSaved'))
-        } catch (error) {
-          if (typeof props.notify === 'function') props.notify(humanError(error, t), 'error')
-        } finally {
-          setChatBusy(false)
-        }
-      }
-      async function toggleReceipt() {
-        if (receiptBusy) return
-        const next = !receiptOn
-        // Without a backend the switch is only a local preference; say so.
-        if (!api) {
-          props.onPatchUi({ receiptDefaultOpen: next })
-          if (typeof props.notify === 'function') props.notify(t('pbiSetLocalSaved'))
-          flashSaved('receiptDefaultOpen')
-          return
-        }
-        setReceiptBusy(true)
-        try {
-          const data = await api('set_settings', { receiptDefaultOpen: next })
-          if (isObject(data) && data.ok === false) {
-            const failure = isObject(data.error) ? data.error : { code: toText(data.code, 'SETTINGS_FAILED'), message: toText(data.message, '') }
-            throw failure
-          }
-          // Only a confirmed save flips the switch and claims success.
-          props.onPatchUi({ receiptDefaultOpen: next })
-          flashSaved('receiptDefaultOpen')
-          if (typeof props.notify === 'function') props.notify(t('pbiSetSaved'))
-        } catch (error) {
-          if (typeof props.notify === 'function') props.notify(humanError(error, t), 'error')
-        } finally {
-          setReceiptBusy(false)
-        }
-      }
-      async function toggleSnapshot(key) {
-        if (snapBusy || typeof props.onSetSnapshot !== 'function') return
-        const current = snap[key] !== false
-        const saved = await Promise.resolve(props.onSetSnapshot({ [key]: !current }))
-        if (saved !== false) flashSaved(key)
-      }
-      function snapshotSwitch(key, name, desc) {
-        const on = snap[key] !== false
-        return h(SettingsRow, { key: key, name: name, desc: desc },
-          snapBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip(key),
-          h('button', {
-            type: 'button', className: 'bn-pg-switch' + (on ? ' is-on' : ''), role: 'switch',
-            'aria-checked': on ? 'true' : 'false', 'aria-label': name,
-            'data-setting': key, disabled: snapBusy,
-            onClick: () => { void toggleSnapshot(key) }
-          }, h('span', { 'aria-hidden': true }))
-        )
-      }
-      const journal = isObject(props.journalSummary) ? props.journalSummary : null
-      const journalTotals = journal && isObject(journal.totals) ? journal.totals : { entries: 0, batches: 0 }
-      const journalRollbackable = journal && Array.isArray(journal.rollbackableBatches) ? journal.rollbackableBatches.length : 0
-      const edSettings = isObject(props.editorialSettings) ? props.editorialSettings : {}
-      const edAssessment = isObject(edSettings.assessment) ? edSettings.assessment : {}
-      const edSynthesis = isObject(edSettings.synthesis) ? edSettings.synthesis : {}
-      const edAssessOn = edAssessment.enabled !== false
-      const edSynthOn = edSynthesis.enabled !== false
-      const edThreshold = Number.isInteger(edAssessment.threshold) ? edAssessment.threshold : 60
-      const edTier = ['basic', 'community', 'web'].indexOf(edSynthesis.tier) >= 0 ? edSynthesis.tier : 'basic'
-      const edTierOpt = EDITORIAL_TIER_OPTIONS.filter((item) => item.id === edTier)[0] || EDITORIAL_TIER_OPTIONS[0]
-      const readSummary = receiptOn && chatOn ? t('pbiSetSummaryReadingOn') : (!receiptOn && !chatOn ? t('pbiSetSummaryReadingOff') : t('pbiSetSummaryReadingMixed'))
-      const snapSummary = t('pbiSetSummarySnapshot')
-        .replace('{html}', snap.enabled !== false ? t('pbiSetOn') : t('pbiSetOff'))
-        .replace('{video}', snap.videoBackup !== false ? t('pbiSetOn') : t('pbiSetOff'))
-        .replace('{hot}', String(hotLimit))
-      const editorialSummary = t('pbiSetSummaryEditorial')
-        .replace('{assess}', edAssessOn ? t('pbiSetOn') : t('pbiSetOff'))
-        .replace('{synth}', edSynthOn ? t('pbiSetOn') : t('pbiSetOff'))
-        .replace('{threshold}', String(edThreshold))
-        .replace('{tier}', t(edTierOpt.nameKey))
-      const trSettings = isObject(props.transcriptSettings) ? props.transcriptSettings : {}
-      const trRawOrder = Array.isArray(trSettings.order) ? trSettings.order.filter((src) => ['bilibili', 'local', 'cloud'].indexOf(src) >= 0) : []
-      const trOrder = trRawOrder.length ? trRawOrder : ['bilibili', 'local', 'cloud']
-      const trSummary = t('pbiSetSummaryTranscript').replace('{order}', trOrder.map((src) => t(src === 'bilibili' ? 'pbiAsrSourceBilibili' : src === 'local' ? 'pbiAsrSourceLocal' : 'pbiAsrSourceCloud')).join(' → '))
-      const evidenceSummary = t('pbiSetSummaryEvidence')
-        .replace('{visual}', visualEnabled ? t('pbiSetOn') : t('pbiSetOff'))
-        .replace('{width}', String(visualWidth))
-        .replace('{keep}', String(versionKeep))
-      const page = h('section', { className: 'bn-page bn-pg-settings', 'data-page': 'settings' },
-        h('div', { className: 'bn-pg-head' },
-          h('h1', null, t('pbiNavSettings')),
-          h('p', null, t('pbiSetLead'))
-        ),
-        h('div', { className: 'bn-set-wrap' },
-          h('div', { className: 'bn-set-toolbar', role: 'group', 'aria-label': t('pbiSetFoldAll') },
-            h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-expand-all': 'true', onClick: () => setAllSections(true) }, t('pbiSetExpandAll')),
-            h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-collapse-all': 'true', onClick: () => setAllSections(false) }, t('pbiSetCollapseAll'))
-          ),
-          h(SettingsSection, { id: 'account', featured: true, title: t('pbiSetMoreAccount'), summary: t('accountDesc'), open: openMap.account, onToggle: toggleSection },
-            h(AccountSettings, { t, api, onOpenJournal: props.onOpenJournal, onOpenGate: openWriteGate })
-          ),
-          h(SettingsSection, { id: 'reading', title: t('pbiSetReading'), summary: readSummary, open: openMap.reading, onToggle: toggleSection },
-            h(SettingsRow, { name: t('pbiSetReceiptName'), desc: t('pbiSetReceiptDesc') },
-              receiptBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('receiptDefaultOpen'),
-              h('button', {
-                type: 'button', className: 'bn-pg-switch' + (receiptOn ? ' is-on' : ''), role: 'switch',
-                'aria-checked': receiptOn ? 'true' : 'false', 'aria-label': t('pbiSetReceiptName'),
-                'data-setting': 'receiptDefaultOpen', disabled: receiptBusy, onClick: () => { void toggleReceipt() }
-              }, h('span', { 'aria-hidden': true }))
-            ),
-            h(SettingsRow, { name: t('pbiSetChatName'), desc: t('pbiSetChatDesc') },
-              chatBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('chatDefaultOpen'),
-              h('button', {
-                type: 'button', className: 'bn-pg-switch' + (chatOn ? ' is-on' : ''), role: 'switch',
-                'aria-checked': chatOn ? 'true' : 'false', 'aria-label': t('pbiSetChatName'),
-                'data-setting': 'chatDefaultOpen', disabled: chatBusy, onClick: () => { void toggleChatDefault() }
-              }, h('span', { 'aria-hidden': true }))
-            ),
-            h(SettingsRow, { name: t('pbiSetBodyTplName'), desc: t('pbiSetBodyTplDesc') },
-              h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'templates', onClick: props.onOpenTemplates }, t('pbiSetManageTemplates'))
-            )
-          ),
-          h(EditorialSettings, {
-            t, api,
-            settings: props.editorialSettings,
-            capabilities: props.editorialCapabilities,
-            onSave: props.onSetEditorial,
-            open: openMap.editorial, onToggle: toggleSection
-          }),
-          h(TranscriptSettings, {
-            t, api, notify: props.notify,
-            settings: props.transcriptSettings,
-            onSave: props.onSetTranscript,
-            open: openMap.transcript, onToggle: toggleSection
-          }),
-          h(SettingsSection, { id: 'evidence', title: t('pbiSetEvidence'), summary: evidenceSummary, open: openMap.evidence, onToggle: toggleSection },
-            h(SettingsRow, { name: t('pbiSetVisualName'), desc: t('pbiSetVisualDesc') },
-              visualBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('visualEnabled'),
-              h('button', {
-                type: 'button', className: 'bn-pg-switch' + (visualEnabled ? ' is-on' : ''), role: 'switch',
-                'aria-checked': visualEnabled ? 'true' : 'false', 'aria-label': t('pbiSetVisualName'),
-                'data-setting': 'visualEnabled', disabled: visualBusy, onClick: () => { void toggleVisual() }
-              }, h('span', { 'aria-hidden': true }))
-            ),
-            h(SettingsRow, { name: t('pbiSetVisualWidthName'), desc: t('pbiSetVisualWidthDesc') },
-              savedChip('visualMaxWidth'),
-              h('select', {
-                className: 'bn-set-select', 'data-setting': 'visualMaxWidth',
-                'aria-label': t('pbiSetVisualWidthName'), value: String(visualWidth), disabled: visualBusy || !visualEnabled,
-                onChange: (event) => { void chooseVisualWidth(event.target.value) }
-              }, [480, 640, 960, 1280].map((width) => h('option', { key: width, value: String(width) }, width + ' px')))
-            ),
-            h(SettingsRow, {
-              name: t('pbiSetVersionsKeepName'), desc: t('pbiSetVersionsKeepDesc'),
-              note: verError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-versions-error': 'true' }, verError) : null
-            },
-              savedChip('versionsKeep'),
-              verSaving ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : null,
-              h('span', { className: 'bn-set-num' },
-                h('input', {
-                  type: 'number', min: 0, max: 50, step: 1,
-                  value: verDraft, 'data-setting': 'versionsKeep',
-                  'aria-label': t('pbiSetVersionsKeepName'),
-                  'aria-invalid': verError ? 'true' : undefined,
-                  disabled: verSaving,
-                  onChange: (event) => { setVerDraft(toText(event.target.value, '')); if (verError) setVerError('') },
-                  onKeyDown: (event) => {
-                    if (event.key === 'Enter') { event.preventDefault(); void commitVersionKeep() }
-                  }
-                }),
-                h('span', { className: 'bn-set-unit' }, t('pbiSetVersionsKeepUnit'))
-              ),
-              h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'versionsKeepSave', disabled: verSaving, onClick: () => { void commitVersionKeep() } }, t('pbiSetSave'))
-            )
-          ),
-          h(SettingsSection, { id: 'snapshot', title: t('pbiSetSnapshot'), summary: snapSummary, open: openMap.snapshot, onToggle: toggleSection },
-            h('p', { className: 'bn-set-lead' }, t('pbiSetSnapshotLead')),
-            h('p', { className: 'bn-set-live-note' }, t('pbiSetSnapLiveHint')),
-            snapshotSwitch('enabled', t('pbiSetSnapHtmlName'), t('pbiSetSnapHtmlDesc')),
-            snapshotSwitch('videoBackup', t('pbiSetSnapVideoName'), t('pbiSetSnapVideoDesc')),
-            h(SettingsRow, { name: t('pbiSetSnapVideoQualityName'), desc: t('pbiSetSnapVideoQualityDesc') },
-              savedChip('videoQuality'),
-              h('select', {
-                className: 'bn-set-select', 'data-setting': 'videoQuality',
-                'aria-label': t('pbiSetSnapVideoQualityName'),
-                value: quality, disabled: snapBusy || snap.videoBackup === false,
-                onChange: (event) => { void chooseQuality(toText(event.target.value, 'space')) }
-              },
-                h('option', { value: 'space' }, t('pbiSetSnapQualitySpace')),
-                h('option', { value: 'balanced' }, t('pbiSetSnapQualityBalanced')),
-                h('option', { value: 'hd' }, t('pbiSetSnapQualityHd')),
-                h('option', { value: 'ultra' }, t('pbiSetSnapQualityUltra'))
-              )
-            ),
-            h(SettingsRow, {
-              name: t('pbiSetSnapHotName'), desc: t('pbiSetSnapHotDesc'),
-              note: hotError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-hot-error': 'true' }, hotError) : null
-            },
-              savedChip('hotCommentsLimit'),
-              hotSaving ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : null,
-              h('span', { className: 'bn-set-num' },
-                h('input', {
-                  type: 'number', min: 1, max: 100, step: 1,
-                  value: hotDraft, 'data-setting': 'hotCommentsLimit',
-                  'aria-label': t('pbiSetSnapHotName'),
-                  'aria-invalid': hotError ? 'true' : undefined,
-                  disabled: snapBusy || hotSaving,
-                  onChange: (event) => { setHotDraft(toText(event.target.value, '')); if (hotError) setHotError('') },
-                  onKeyDown: (event) => {
-                    if (event.key === 'Enter') { event.preventDefault(); void commitHotLimit() }
-                  }
-                }),
-                h('span', { className: 'bn-set-unit' }, t('pbiSetSnapHotUnit'))
-              ),
-              h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'hotCommentsLimitSave', disabled: snapBusy || hotSaving, onClick: () => { void commitHotLimit() } }, t('pbiSetSave'))
-            ),
-            h(SettingsRow, { name: t('pbiSetJournalName'), desc: t('pbiSetJournalDesc') },
-              h('span', { className: 'bn-set-static' }, t('pbiSetJournalSummary').replace('{entries}', String(journalTotals.entries || 0)).replace('{batches}', String(journalRollbackable))),
-              h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'journal', onClick: props.onOpenJournal }, t('pbiSetJournalBtn'))
-            ),
-            h(SettingsRow, { name: t('pbiSetSnapCleanupName'), desc: t('pbiSetSnapCleanupDesc') },
-              h('button', {
-                type: 'button', className: 'bn-pg-btn bn-pg-btn--danger', 'data-setting': 'cleanup',
-                onClick: () => {
-                  if (typeof props.onOpenCleanup === 'function') props.onOpenCleanup()
-                  else setLocalPruneOpen(true)
-                }
-              }, t('pbiSetSnapCleanupBtn'))
-            )
-          ),
-          h(SettingsSection, { id: 'more', title: t('pbiSetMore'), summary: t('pbiSetSummaryMore'), open: openMap.more, onToggle: toggleSection },
-            h('p', { className: 'bn-set-lead' }, t('pbiSetMoreHint')),
-            h(SettingsSection, { id: 'more.workspace', nested: true, title: t('settingsWorkspaceTitle'), lead: t('settingsWorkspaceDesc'), open: openMap['more.workspace'], onToggle: toggleSection },
-              h(GateSettings, { t, api, embedded: true, part: 'workspace', projectStore: props.projectStore || null, pickFolder: props.pickFolder })
-            ),
-            h(SettingsSection, { id: 'more.gates', nested: true, title: t('pbiSetMoreGates'), lead: t('pbiSetMoreGatesLead'), open: openMap['more.gates'], onToggle: toggleSection },
-              h(GateSettings, { t, api, embedded: true, part: 'gates', projectStore: props.projectStore || null, pickFolder: props.pickFolder })
-            ),
-            h(SettingsSection, { id: 'more.watch', nested: true, title: t('watchTitle'), lead: t('watchDesc'), open: openMap['more.watch'], onToggle: toggleSection },
-              h(WatchSettings, { t, api, embedded: true })
-            )
-          )
-        )
-      )
-      return h(React.Fragment, null,
-        page,
-        localPruneOpen
-          ? h(CleanupModal, {
-              t, api, notify: props.notify,
-              onClose: () => setLocalPruneOpen(false),
-              onChanged: typeof props.onChanged === 'function' ? props.onChanged : undefined
-            })
-          : null
-      )
-    }
+function SettingsPage(props) {
+const t = props.t
+const api = props.api
+const ui = props.ui
+const receiptOn = ui.receiptDefaultOpen !== false
+const snap = isObject(props.snapshotSettings) ? props.snapshotSettings : { enabled: true, videoBackup: true, hotCommentsLimit: 100, videoQuality: 'space' }
+const snapBusy = props.snapshotBusy === true
+const [localPruneOpen, setLocalPruneOpen] = useState(false)
+const [receiptBusy, setReceiptBusy] = useState(false)
+const chatOn = ui.chatDefaultOpen !== false
+const [chatBusy, setChatBusy] = useState(false)
+const hotLimit = Number.isFinite(Number(snap.hotCommentsLimit)) && Number(snap.hotCommentsLimit) > 0 ? Math.min(100, Math.round(Number(snap.hotCommentsLimit))) : 100
+const [hotDraft, setHotDraft] = useState(String(hotLimit))
+const [hotSaving, setHotSaving] = useState(false)
+const [hotError, setHotError] = useState('')
+const quality = ['space', 'balanced', 'hd', 'ultra'].indexOf(snap.videoQuality) >= 0 ? snap.videoQuality : 'space'
+const visualSettings = isObject(props.visualSettings) ? props.visualSettings : { enabled: true, maxWidth: 640 }
+const versionsSettings = isObject(props.versionsSettings) ? props.versionsSettings : { keep: 10 }
+const versionKeep = Number.isInteger(versionsSettings.keep) && versionsSettings.keep >= 0 && versionsSettings.keep <= 50 ? versionsSettings.keep : 10
+const visualEnabled = visualSettings.enabled !== false
+const visualWidth = [480, 640, 960, 1280].indexOf(Number(visualSettings.maxWidth)) >= 0 ? Number(visualSettings.maxWidth) : 640
+const [verDraft, setVerDraft] = useState(String(versionKeep))
+const [verSaving, setVerSaving] = useState(false)
+const [verError, setVerError] = useState('')
+const [visualBusy, setVisualBusy] = useState(false)
+const openMap = normalizeSettingsOpen(ui.settingsOpen)
+const [savedKey, setSavedKey] = useState('')
+const savedTimer = useRef(null)
+useEffect(() => { setHotDraft(String(hotLimit)) }, [hotLimit])
+useEffect(() => { setVerDraft(String(versionKeep)) }, [versionKeep])
+useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current) }, [])
+function flashSaved(key) {
+if (savedTimer.current) clearTimeout(savedTimer.current)
+setSavedKey(key)
+savedTimer.current = setTimeout(() => { setSavedKey(''); savedTimer.current = null }, 2400)
+}
+function savedChip(key) {
+return savedKey === key
+? h('span', { className: 'bn-set-saved', role: 'status', 'data-saved': key }, h(Icon, { name: 'check', size: 13 }), t('pbiSetSavedShort'))
+: null
+}
+function toggleSection(key) {
+if (typeof props.onPatchUi !== 'function') return
+props.onPatchUi({ settingsOpen: Object.assign({}, openMap, { [key]: !openMap[key] }) })
+}
+function openWriteGate() {
+if (typeof props.onPatchUi === 'function') props.onPatchUi({ settingsOpen: Object.assign({}, openMap, { account: true, 'account.write': true }) })
+if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return
+// Reveal first, then focus the real switch that owns the existing confirmation flow.
+setTimeout(() => {
+const el = document.querySelector('.bn-pg-settings [data-setting="gate-accountWrites"]')
+if (!el) return
+if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' })
+if (typeof el.focus === 'function') el.focus({ preventScroll: true })
+}, 0)
+}
+function setAllSections(open) {
+if (typeof props.onPatchUi !== 'function') return
+const next = {}
+for (const key of SETTINGS_SECTIONS.concat(SETTINGS_SUBSECTIONS)) next[key] = open
+props.onPatchUi({ settingsOpen: next })
+}
+async function commitVersionKeep() {
+if (verSaving) return
+const raw = String(verDraft).trim()
+const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN
+if (!Number.isInteger(parsed) || parsed < 0 || parsed > 50) {
+setVerError(t('pbiSetVersionsKeepInvalid'))
+if (typeof props.notify === 'function') props.notify(t('pbiSetVersionsKeepInvalid'), 'error')
+return
+}
+setVerError('')
+if (parsed === versionKeep) { setVerDraft(String(versionKeep)); return }
+if (typeof props.onSetVersions !== 'function') return
+setVerSaving(true)
+try {
+const saved = await Promise.resolve(props.onSetVersions({ keep: parsed }))
+if (isObject(saved) && Number.isInteger(saved.keep)) {
+setVerDraft(String(saved.keep))
+flashSaved('versionsKeep')
+} else {
+setVerError(t('pbiSetSaveFailedKeep'))
+}
+} finally { setVerSaving(false) }
+}
+async function toggleVisual() {
+if (visualBusy || typeof props.onSetVisual !== 'function') return
+setVisualBusy(true)
+try {
+const saved = await Promise.resolve(props.onSetVisual({ enabled: !visualEnabled }))
+if (saved) flashSaved('visualEnabled')
+} finally { setVisualBusy(false) }
+}
+async function chooseVisualWidth(value) {
+const next = Number(value)
+if (visualBusy || [480, 640, 960, 1280].indexOf(next) < 0 || next === visualWidth || typeof props.onSetVisual !== 'function') return
+setVisualBusy(true)
+try {
+const saved = await Promise.resolve(props.onSetVisual({ maxWidth: next }))
+if (saved) flashSaved('visualMaxWidth')
+} finally { setVisualBusy(false) }
+}
+async function commitHotLimit() {
+if (hotSaving || snapBusy) return
+const raw = String(hotDraft).trim()
+const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN
+if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+setHotError(t('pbiSetSnapHotInvalid'))
+if (typeof props.notify === 'function') props.notify(t('pbiSetSnapHotInvalid'), 'error')
+return
+}
+setHotError('')
+if (parsed === hotLimit) { setHotDraft(String(hotLimit)); return }
+if (typeof props.onSetSnapshot !== 'function') return
+setHotSaving(true)
+try {
+const saved = await Promise.resolve(props.onSetSnapshot({ hotCommentsLimit: parsed }))
+if (saved === false) {
+setHotError(t('pbiSetSaveFailedKeep'))
+} else {
+setHotDraft(String(parsed))
+flashSaved('hotCommentsLimit')
+}
+} finally {
+setHotSaving(false)
+}
+}
+async function chooseQuality(value) {
+if (snapBusy || typeof props.onSetSnapshot !== 'function') return
+const next = ['space', 'balanced', 'hd', 'ultra'].indexOf(value) >= 0 ? value : 'space'
+if (next === quality) return
+const saved = await Promise.resolve(props.onSetSnapshot({ videoQuality: next }))
+if (saved !== false) flashSaved('videoQuality')
+}
+async function toggleChatDefault() {
+if (chatBusy) return
+const next = !chatOn
+if (!api) {
+props.onPatchUi({ chatDefaultOpen: next })
+if (typeof props.notify === 'function') props.notify(t('pbiSetLocalSaved'))
+flashSaved('chatDefaultOpen')
+return
+}
+setChatBusy(true)
+try {
+const data = await api('set_settings', { chatDefaultOpen: next })
+if (isObject(data) && data.ok === false) {
+const failure = isObject(data.error) ? data.error : { code: toText(data.code, 'SETTINGS_FAILED'), message: toText(data.message, '') }
+throw failure
+}
+props.onPatchUi({ chatDefaultOpen: next })
+flashSaved('chatDefaultOpen')
+if (typeof props.notify === 'function') props.notify(t('pbiSetSaved'))
+} catch (error) {
+if (typeof props.notify === 'function') props.notify(humanError(error, t), 'error')
+} finally {
+setChatBusy(false)
+}
+}
+async function toggleReceipt() {
+if (receiptBusy) return
+const next = !receiptOn
+// Without a backend the switch is only a local preference; say so.
+if (!api) {
+props.onPatchUi({ receiptDefaultOpen: next })
+if (typeof props.notify === 'function') props.notify(t('pbiSetLocalSaved'))
+flashSaved('receiptDefaultOpen')
+return
+}
+setReceiptBusy(true)
+try {
+const data = await api('set_settings', { receiptDefaultOpen: next })
+if (isObject(data) && data.ok === false) {
+const failure = isObject(data.error) ? data.error : { code: toText(data.code, 'SETTINGS_FAILED'), message: toText(data.message, '') }
+throw failure
+}
+// Only a confirmed save flips the switch and claims success.
+props.onPatchUi({ receiptDefaultOpen: next })
+flashSaved('receiptDefaultOpen')
+if (typeof props.notify === 'function') props.notify(t('pbiSetSaved'))
+} catch (error) {
+if (typeof props.notify === 'function') props.notify(humanError(error, t), 'error')
+} finally {
+setReceiptBusy(false)
+}
+}
+async function toggleSnapshot(key) {
+if (snapBusy || typeof props.onSetSnapshot !== 'function') return
+const current = snap[key] !== false
+const saved = await Promise.resolve(props.onSetSnapshot({ [key]: !current }))
+if (saved !== false) flashSaved(key)
+}
+function snapshotSwitch(key, name, desc) {
+const on = snap[key] !== false
+return h(SettingsRow, { key: key, name: name, desc: desc },
+snapBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip(key),
+h('button', {
+type: 'button', className: 'bn-pg-switch' + (on ? ' is-on' : ''), role: 'switch',
+'aria-checked': on ? 'true' : 'false', 'aria-label': name,
+'data-setting': key, disabled: snapBusy,
+onClick: () => { void toggleSnapshot(key) }
+}, h('span', { 'aria-hidden': true }))
+)
+}
+const edSettings = isObject(props.editorialSettings) ? props.editorialSettings : {}
+const edAssessment = isObject(edSettings.assessment) ? edSettings.assessment : {}
+const edSynthesis = isObject(edSettings.synthesis) ? edSettings.synthesis : {}
+const edAssessOn = edAssessment.enabled !== false
+const edSynthOn = edSynthesis.enabled !== false
+const edThreshold = Number.isInteger(edAssessment.threshold) ? edAssessment.threshold : 60
+const edTier = ['basic', 'community', 'web'].indexOf(edSynthesis.tier) >= 0 ? edSynthesis.tier : 'basic'
+const edTierOpt = EDITORIAL_TIER_OPTIONS.filter((item) => item.id === edTier)[0] || EDITORIAL_TIER_OPTIONS[0]
+const readSummary = receiptOn && chatOn ? t('pbiSetSummaryReadingOn') : (!receiptOn && !chatOn ? t('pbiSetSummaryReadingOff') : t('pbiSetSummaryReadingMixed'))
+const snapSummary = t('pbiSetSummarySnapshot')
+.replace('{html}', snap.enabled !== false ? t('pbiSetOn') : t('pbiSetOff'))
+.replace('{video}', snap.videoBackup !== false ? t('pbiSetOn') : t('pbiSetOff'))
+.replace('{hot}', String(hotLimit))
+const editorialSummary = t('pbiSetSummaryEditorial')
+.replace('{assess}', edAssessOn ? t('pbiSetOn') : t('pbiSetOff'))
+.replace('{synth}', edSynthOn ? t('pbiSetOn') : t('pbiSetOff'))
+.replace('{threshold}', String(edThreshold))
+.replace('{tier}', t(edTierOpt.nameKey))
+const trSettings = isObject(props.transcriptSettings) ? props.transcriptSettings : {}
+const trRawOrder = Array.isArray(trSettings.order) ? trSettings.order.filter((src) => ['bilibili', 'local', 'cloud'].indexOf(src) >= 0) : []
+const trOrder = trRawOrder.length ? trRawOrder : ['bilibili', 'local', 'cloud']
+const trSummary = t('pbiSetSummaryTranscript').replace('{order}', trOrder.map((src) => t(src === 'bilibili' ? 'pbiAsrSourceBilibili' : src === 'local' ? 'pbiAsrSourceLocal' : 'pbiAsrSourceCloud')).join(' → '))
+const evidenceSummary = t('pbiSetSummaryEvidence')
+.replace('{visual}', visualEnabled ? t('pbiSetOn') : t('pbiSetOff'))
+.replace('{width}', String(visualWidth))
+.replace('{keep}', String(versionKeep))
+const page = h('section', { className: 'bn-page bn-pg-settings', 'data-page': 'settings' },
+h('div', { className: 'bn-pg-head' },
+h('h1', null, t('pbiNavSettings')),
+h('p', null, t('pbiSetLead'))
+),
+h('div', { className: 'bn-set-wrap' },
+h('div', { className: 'bn-set-toolbar', role: 'group', 'aria-label': t('pbiSetFoldAll') },
+h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-expand-all': 'true', onClick: () => setAllSections(true) }, t('pbiSetExpandAll')),
+h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-collapse-all': 'true', onClick: () => setAllSections(false) }, t('pbiSetCollapseAll'))
+),
+h(SettingsSection, { id: 'account', featured: true, title: t('pbiSetAccountOps'), summary: t('accountDesc'), open: openMap.account, onToggle: toggleSection },
+h(AccountSettings, { t, api, onOpenJournal: props.onOpenJournal, onOpenGate: openWriteGate, openMap, onToggleSection: toggleSection })
+),
+h(SettingsSection, { id: 'notes', title: t('pbiSetNoteOps'), summary: [t('pbiEditorialTitle'), t('pbiSetReading'), t('pbiSetTranscript'), t('pbiSetEvidence'), t('pbiSetSnapshot'), t('settingsWorkspaceTitle')].join(' · '), open: openMap.notes, onToggle: toggleSection },
+h(EditorialSettings, {
+t, api,
+settings: props.editorialSettings,
+capabilities: props.editorialCapabilities,
+onSave: props.onSetEditorial,
+nested: true, gate: 'noteMaking', open: openMap.editorial, onToggle: toggleSection
+}),
+h(SettingsSection, { id: 'reading', nested: true, title: t('pbiSetReading'), summary: readSummary, open: openMap.reading, onToggle: toggleSection },
+h(SettingsRow, { name: t('pbiSetReceiptName'), desc: t('pbiSetReceiptDesc') },
+receiptBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('receiptDefaultOpen'),
+h('button', {
+type: 'button', className: 'bn-pg-switch' + (receiptOn ? ' is-on' : ''), role: 'switch',
+'aria-checked': receiptOn ? 'true' : 'false', 'aria-label': t('pbiSetReceiptName'),
+'data-setting': 'receiptDefaultOpen', disabled: receiptBusy, onClick: () => { void toggleReceipt() }
+}, h('span', { 'aria-hidden': true }))
+),
+h(SettingsRow, { name: t('pbiSetChatName'), desc: t('pbiSetChatDesc') },
+chatBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('chatDefaultOpen'),
+h('button', {
+type: 'button', className: 'bn-pg-switch' + (chatOn ? ' is-on' : ''), role: 'switch',
+'aria-checked': chatOn ? 'true' : 'false', 'aria-label': t('pbiSetChatName'),
+'data-setting': 'chatDefaultOpen', disabled: chatBusy, onClick: () => { void toggleChatDefault() }
+}, h('span', { 'aria-hidden': true }))
+),
+h(SettingsRow, { name: t('pbiSetBodyTplName'), desc: t('pbiSetBodyTplDesc') },
+h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'templates', onClick: props.onOpenTemplates }, t('pbiSetManageTemplates'))
+)
+),
+h(TranscriptSettings, {
+t, api, notify: props.notify,
+settings: props.transcriptSettings,
+onSave: props.onSetTranscript,
+nested: true, open: openMap.transcript, onToggle: toggleSection
+}),
+h(SettingsSection, { id: 'evidence', nested: true, title: t('pbiSetEvidence'), summary: evidenceSummary, open: openMap.evidence, onToggle: toggleSection },
+h(SettingsRow, { name: t('pbiSetVisualName'), desc: t('pbiSetVisualDesc') },
+visualBusy ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : savedChip('visualEnabled'),
+h('button', {
+type: 'button', className: 'bn-pg-switch' + (visualEnabled ? ' is-on' : ''), role: 'switch',
+'aria-checked': visualEnabled ? 'true' : 'false', 'aria-label': t('pbiSetVisualName'),
+'data-setting': 'visualEnabled', disabled: visualBusy, onClick: () => { void toggleVisual() }
+}, h('span', { 'aria-hidden': true }))
+),
+h(SettingsRow, { name: t('pbiSetVisualWidthName'), desc: t('pbiSetVisualWidthDesc') },
+savedChip('visualMaxWidth'),
+h('select', {
+className: 'bn-set-select', 'data-setting': 'visualMaxWidth',
+'aria-label': t('pbiSetVisualWidthName'), value: String(visualWidth), disabled: visualBusy || !visualEnabled,
+onChange: (event) => { void chooseVisualWidth(event.target.value) }
+}, [480, 640, 960, 1280].map((width) => h('option', { key: width, value: String(width) }, width + ' px')))
+),
+h(SettingsRow, {
+name: t('pbiSetVersionsKeepName'), desc: t('pbiSetVersionsKeepDesc'),
+note: verError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-versions-error': 'true' }, verError) : null
+},
+savedChip('versionsKeep'),
+verSaving ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : null,
+h('span', { className: 'bn-set-num' },
+h('input', {
+type: 'number', min: 0, max: 50, step: 1,
+value: verDraft, 'data-setting': 'versionsKeep',
+'aria-label': t('pbiSetVersionsKeepName'),
+'aria-invalid': verError ? 'true' : undefined,
+disabled: verSaving,
+onChange: (event) => { setVerDraft(toText(event.target.value, '')); if (verError) setVerError('') },
+onKeyDown: (event) => {
+if (event.key === 'Enter') { event.preventDefault(); void commitVersionKeep() }
+}
+}),
+h('span', { className: 'bn-set-unit' }, t('pbiSetVersionsKeepUnit'))
+),
+h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'versionsKeepSave', disabled: verSaving, onClick: () => { void commitVersionKeep() } }, t('pbiSetSave'))
+)
+),
+h(SettingsSection, { id: 'snapshot', nested: true, title: t('pbiSetSnapshot'), summary: snapSummary, open: openMap.snapshot, onToggle: toggleSection },
+h('p', { className: 'bn-set-lead' }, t('pbiSetSnapshotLead')),
+h('p', { className: 'bn-set-live-note' }, t('pbiSetSnapLiveHint')),
+h(GateSettings, { t, api, embedded: true, part: 'allowDownloads' }),
+snapshotSwitch('enabled', t('pbiSetSnapHtmlName'), t('pbiSetSnapHtmlDesc')),
+snapshotSwitch('videoBackup', t('pbiSetSnapVideoName'), t('pbiSetSnapVideoDesc')),
+h(SettingsRow, { name: t('pbiSetSnapVideoQualityName'), desc: t('pbiSetSnapVideoQualityDesc') },
+savedChip('videoQuality'),
+h('select', {
+className: 'bn-set-select', 'data-setting': 'videoQuality',
+'aria-label': t('pbiSetSnapVideoQualityName'),
+value: quality, disabled: snapBusy || snap.videoBackup === false,
+onChange: (event) => { void chooseQuality(toText(event.target.value, 'space')) }
+},
+h('option', { value: 'space' }, t('pbiSetSnapQualitySpace')),
+h('option', { value: 'balanced' }, t('pbiSetSnapQualityBalanced')),
+h('option', { value: 'hd' }, t('pbiSetSnapQualityHd')),
+h('option', { value: 'ultra' }, t('pbiSetSnapQualityUltra'))
+)
+),
+h(SettingsRow, {
+name: t('pbiSetSnapHotName'), desc: t('pbiSetSnapHotDesc'),
+note: hotError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-hot-error': 'true' }, hotError) : null
+},
+savedChip('hotCommentsLimit'),
+hotSaving ? h('span', { className: 'bn-set-switch-busy' }, t('pbiSetSaving')) : null,
+h('span', { className: 'bn-set-num' },
+h('input', {
+type: 'number', min: 1, max: 100, step: 1,
+value: hotDraft, 'data-setting': 'hotCommentsLimit',
+'aria-label': t('pbiSetSnapHotName'),
+'aria-invalid': hotError ? 'true' : undefined,
+disabled: snapBusy || hotSaving,
+onChange: (event) => { setHotDraft(toText(event.target.value, '')); if (hotError) setHotError('') },
+onKeyDown: (event) => {
+if (event.key === 'Enter') { event.preventDefault(); void commitHotLimit() }
+}
+}),
+h('span', { className: 'bn-set-unit' }, t('pbiSetSnapHotUnit'))
+),
+h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'hotCommentsLimitSave', disabled: snapBusy || hotSaving, onClick: () => { void commitHotLimit() } }, t('pbiSetSave'))
+),
+h(SettingsRow, { name: t('pbiSetSnapCleanupName'), desc: t('pbiSetSnapCleanupDesc') },
+h('button', {
+type: 'button', className: 'bn-pg-btn bn-pg-btn--danger', 'data-setting': 'cleanup',
+onClick: () => {
+if (typeof props.onOpenCleanup === 'function') props.onOpenCleanup()
+else setLocalPruneOpen(true)
+}
+}, t('pbiSetSnapCleanupBtn'))
+)
+),
+h(SettingsSection, { id: 'notes.workspace', nested: true, title: t('settingsWorkspaceTitle'), lead: t('settingsWorkspaceDesc'), open: openMap['notes.workspace'], onToggle: toggleSection },
+h(GateSettings, { t, api, embedded: true, part: 'workspace', projectStore: props.projectStore || null, pickFolder: props.pickFolder })
+)
+)
+)
+)
+return h(React.Fragment, null,
+page,
+localPruneOpen
+? h(CleanupModal, {
+t, api, notify: props.notify,
+onClose: () => setLocalPruneOpen(false),
+onChanged: typeof props.onChanged === 'function' ? props.onChanged : undefined
+})
+: null
+)
+}
 
 
     function CleanupModal(props) {
@@ -18956,6 +18890,7 @@ function pbiState(props) {
           rememberBootstrap(api, data)
           setNotes(list)
           setBoot({ status: 'ready', data: data || {}, error: null })
+          if (props.chat && typeof props.chat.syncTitles === 'function') void props.chat.syncTitles(data)
           if (projectStore) projectStore.syncCollections(data && data.collections, { prune: collectionsWereComplete(data) })
           const cur = uiRef.current
           if (list.length && (!cur.activeNoteId || !list.some((note) => note.id === cur.activeNoteId))) {
@@ -20905,6 +20840,13 @@ function pbiState(props) {
         runtime.detach()
         split.destroy()
       }, 'dsh-zhiku: native split lifecycle')
+      ctx.effect(() => {
+        let live = true
+        const pull = () => { Promise.resolve().then(() => api('bootstrap', {})).then((data) => { if (live) void chat.syncTitles(data) }).catch(() => {}) }
+        pull()
+        const timer = setTimeout(pull, 3000)
+        return () => { live = false; clearTimeout(timer) }
+      }, 'dsh-zhiku: workspace title sync')
 
       // Keyboard parity for the overlay: the same toggle as the panel button.
       // in an input/textarea so the shortcut never steals a normal keystroke.

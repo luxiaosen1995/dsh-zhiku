@@ -1297,15 +1297,18 @@ sandbox.fetch = async (url, init) => {
     }
   }
 }
-await api('get_note', { id: note.id })
-assert.deepEqual(JSON.parse(calls[1].init.body), { action: 'get_note', payload: { id: note.id } })
-await api('refresh', {})
-assert.deepEqual(JSON.parse(calls[2].init.body), { action: 'refresh', payload: {} })
-await api('set_gate', { gate: 'accountWrites', value: true })
-assert.deepEqual(JSON.parse(calls[3].init.body), { action: 'set_gate', payload: { gate: 'accountWrites', value: true } })
-await api('kb_search', { query: '糍粑辣椒' })
-assert.deepEqual(JSON.parse(calls[4].init.body), { action: 'kb_search', payload: { query: '糍粑辣椒' } })
-
+  const beforeOrderedCalls = calls.length
+  await api('get_note', { id: note.id })
+  await api('refresh', {})
+  await api('set_gate', { gate: 'accountWrites', value: true })
+  await api('kb_search', { query: '糍粑辣椒' })
+  const orderedActions = calls.slice(beforeOrderedCalls).map((c) => JSON.parse(c.init.body)).filter((body) => body.action !== 'bootstrap')
+  assert.deepEqual(orderedActions, [
+    { action: 'get_note', payload: { id: note.id } },
+    { action: 'refresh', payload: {} },
+    { action: 'set_gate', payload: { gate: 'accountWrites', value: true } },
+    { action: 'kb_search', payload: { query: '糍粑辣椒' } }
+  ], 'sequential api calls keep their order regardless of the background workspace title sync bootstrap')
 sandbox.fetch = async () => ({
   ok: false,
   status: 404,
@@ -3229,15 +3232,20 @@ function buttonLabelled(tree, label) {
   assert.equal(pagesEl().props['data-page'], 'settings', 'the settings entry routes to the settings page')
   assert.ok(renderNode(tree).text.includes(t('pbiSetLead')), 'the settings page renders its lead copy')
   assert.ok(findElements(tree, (el) => el.props.className === 'bn-page bn-pg-settings').length === 1, 'settings is one page section')
-  assert.equal(findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('bn-set-sec') >= 0).length, 10, 'the page owns seven top-level groups plus three sub-groups in More')
-  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['account', 'reading', 'editorial', 'transcript', 'evidence', 'snapshot', 'more', 'more.workspace', 'more.gates', 'more.watch'], 'account sign-in leads; reading, sourcing, visuals, archive and advanced groups follow')
-  const accountSection = findElements(tree, (el) => el.props['data-settings-section'] === 'account')[0]
-  assert.ok(accountSection.props.className.split(' ').includes('is-featured') && !accountSection.props.className.split(' ').includes('is-nested'), 'account sign-in is a standalone featured top-level section')
-  assert.equal(accountSection.props['data-open'], 'true', 'account sign-in starts open')
-  const accountTools = findElements(tree, (el) => el.type === 'details' && el.props['data-account-tools'] === 'true')
-  assert.equal(accountTools.length, 1, 'favorites sync, organize and account writes live in one separate disclosure')
-  assert.equal(accountTools[0].props.open, false, 'advanced account tools start folded so login is the primary entry')
-  assert.ok(renderNode(accountTools[0]).text.includes(t('accountTools')), 'the disclosure is labelled')
+  const secNodes = (key) => findElements(tree, (el) => el.props['data-settings-section'] === key)
+  assert.equal(findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('bn-set-sec') >= 0).length, 10, 'the page owns two top-level blocks plus eight nested sub-groups')
+  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['account', 'account.write', 'account.watch', 'notes', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace'], 'account block (with write and watch children) leads; notes block holds editorial, reading, transcript, evidence, snapshot and workspace')
+  const accountSection = secNodes('account')[0]
+  assert.ok(accountSection.props.className.split(' ').includes('is-featured') && !accountSection.props.className.split(' ').includes('is-nested'), 'account block is a featured top-level section')
+  assert.equal(accountSection.props['data-open'], 'true', 'account block starts open')
+  assert.ok(!secNodes('notes')[0].props.className.includes('is-nested') && secNodes('notes')[0].props['data-open'] === 'true', 'notes block is a non-nested top-level section open by default')
+  assert.equal(secNodes('reading')[0].props['data-open'], 'false', 'reading nested group starts folded')
+  assert.ok(secNodes('reading')[0].props.className.includes('is-nested'), 'reading is nested inside notes')
+  assert.equal(findElements(tree, (el) => el.props['data-account-tools'] === 'true').length, 0, 'signed-out settings hides sync CTA until signed in, showing the login card alone')
+  assert.equal(findElements(secNodes('account.write')[0], (el) => el.props['data-setting'] === 'gate-accountWrites').length, 1, 'accountWrites switch lives inside account.write')
+  assert.equal(findElements(secNodes('snapshot')[0], (el) => el.props['data-setting'] === 'gate-allowDownloads').length, 1, 'allowDownloads switch lives inside snapshot')
+  assert.equal(findElements(secNodes('editorial')[0], (el) => el.props['data-setting'] === 'gate-noteMaking').length, 1, 'noteMaking switch lives inside editorial')
+  assert.equal(findElements(tree, (el) => el.props['data-setting'] === 'gate-accountWrites').length, 1, 'accountWrites switch is not duplicated elsewhere on the page')
   assert.ok(findElements(tree, (el) => el.props.className === 'bn-settings-watch').length === 1, 'the embedded settings keep the watch section mounted while collapsed')
 
   // Default-expand switch: local + tolerated set_settings call.
@@ -3393,7 +3401,7 @@ function buttonLabelled(tree, label) {
   storage.delete('bili-notes.entry.v1')
 
   // Journal modal: opened from settings, reads get_account_journal, Esc closes it.
-  const journalBtn = findElements(tree, (el) => el.props['data-setting'] === 'journal')[0]
+  const journalBtn = findElements(tree, (el) => el.props['data-action'] === 'open-write-journal')[0]
   assert.ok(journalBtn, 'settings exposes the write journal entry')
   journalBtn.props.onClick()
   tree = harness.render(element)
@@ -4097,14 +4105,16 @@ const paperNote = H.normalizeNote(JSON.parse(fs.readFileSync(path.resolve(here, 
   assert.equal(defaults.webSide, 252)
   assert.equal(defaults.libraryFilter, 'all')
   const defaultOpen = plain(defaults.settingsOpen)
-  assert.deepEqual(defaultOpen, { account: true, reading: true, editorial: false, transcript: false, evidence: false, snapshot: false, more: false, 'more.workspace': false, 'more.gates': false, 'more.watch': false }, 'settings each group has an explicit default: account sign-in and reading are open')
-  const rememberedOpen = H.normalizeUiState({ settingsOpen: { account: false, reading: false, snapshot: true, more: true, 'more.gates': true, 'more.account': true, editorial: 'yes', bogus: true } }).settingsOpen
+  assert.deepEqual(defaultOpen, { account: true, notes: true, 'account.write': false, 'account.watch': false, editorial: false, reading: false, transcript: false, evidence: false, snapshot: false, 'notes.workspace': false }, 'two outer blocks open by default, all nested groups closed')
+  const rememberedOpen = H.normalizeUiState({ settingsOpen: { account: false, notes: true, reading: false, snapshot: true, 'more.gates': true, more: true, 'more.workspace': true, 'more.watch': false, editorial: 'yes', bogus: true } }).settingsOpen
   assert.equal(rememberedOpen.account, false, 'collapsing the promoted account section is remembered')
   assert.equal(rememberedOpen.reading, false, 'a closed group stays closed on reload')
   assert.equal(rememberedOpen.snapshot, true, 'an open group stays open on reload')
-  assert.equal(rememberedOpen.more, true)
-  assert.equal(rememberedOpen['more.gates'], true, 'nested groups remember their own state')
-  assert.equal(Object.prototype.hasOwnProperty.call(rememberedOpen, 'more.account'), false, 'the retired nested account key is dropped; account is top-level now')
+  assert.equal(rememberedOpen['account.write'], true, 'legacy more.gates folds into account.write')
+  assert.equal(rememberedOpen['notes.workspace'], true, 'legacy more.workspace folds into notes.workspace')
+  assert.equal(rememberedOpen['account.watch'], false, 'legacy more.watch folds into account.watch')
+  assert.equal(Object.prototype.hasOwnProperty.call(rememberedOpen, 'more'), false, 'retired outer more key is dropped')
+  assert.equal(Object.prototype.hasOwnProperty.call(rememberedOpen, 'more.workspace'), false, 'retired more.workspace key is not kept verbatim')
   assert.equal(rememberedOpen.editorial, false, 'a non-boolean value falls back to that group default')
   assert.equal(rememberedOpen.transcript, false, 'omitted groups still receive defaults')
   assert.equal(Object.prototype.hasOwnProperty.call(rememberedOpen, 'bogus'), false, 'unknown group keys are dropped')
@@ -5890,7 +5900,7 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   let current = ''
   let sessionSeq = 0
   let wsSeq = 0
-  const calls = { opened: [], connected: [], sessionsCreated: [], workspaces: [], expanded: [], groupBy: [], panels: [], splitOpens: 0 }
+  const calls = { opened: [], connected: [], sessionsCreated: [], workspaces: [], renamed: [], failRename: false, expanded: [], groupBy: [], panels: [], splitOpens: 0 }
   const sessions = {
     list: { getSnapshot: () => ({ ids: Object.keys(rows), byId: rows, current }) },
     create: async ({ workspaceId }) => {
@@ -5910,6 +5920,14 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
       wsItems.push(record)
       calls.workspaces.push({ workspaceId: record.workspaceId, path, title: record.title })
       return record
+    },
+    rename: async (workspaceId, title) => {
+      if (calls.failRename) throw new Error('workspace title conflict')
+      const ws = wsItems.find((item) => item.workspaceId === workspaceId)
+      if (!ws) throw new Error('unknown workspace ' + workspaceId)
+      ws.title = title
+      calls.renamed.push({ workspaceId, title })
+      return ws
     }
   }
   const uiWorkspace = {
@@ -5966,6 +5984,35 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   const reopened = await companion.open('kb', data)
   assert.equal(reopened.id, first.id, 'returning to 知库 reuses its conversation')
   assert.equal(Object.keys(rows).length, 2, 'no extra sessions were created')
+
+  // Host workspace display names sync with collection titles even when dirName is fav_<id>.
+  const favDirPath = biliPath + '/收藏夹/fav_64251775'
+  wsItems.push({ workspaceId: 'ws-fav-id', path: favDirPath, title: 'fav_64251775', sessionIds: [] })
+  const favData = { workspace: data.workspace, sources: [{ id: 'bilibili', title: 'B站笔记', available: true, root: biliPath, collections: [{ id: 'fav_id', title: '默认收藏夹', dir: 'fav_64251775' }] }] }
+  const sync1 = await companion.prepare(favData)
+  assert.equal(sync1.ok, true)
+  assert.equal(wsItems.find((item) => item.workspaceId === 'ws-fav-id').title, '默认收藏夹', 'existing fav_<id> workspace title is renamed to the collection title')
+  assert.ok(calls.renamed.some((call) => call.workspaceId === 'ws-fav-id' && call.title === '默认收藏夹'))
+  const renamedBefore = calls.renamed.length
+  await companion.prepare(favData)
+  assert.equal(calls.renamed.length, renamedBefore, 'cached title signature skips redundant renames')
+  const favRenamedData = { workspace: data.workspace, sources: [{ id: 'bilibili', title: 'B站笔记', available: true, root: biliPath, collections: [{ id: 'fav_id', title: '默认收藏', dir: 'fav_64251775' }] }] }
+  calls.failRename = true
+  const tolerant = await companion.prepare(favRenamedData)
+  assert.equal(tolerant.ok, true, 'host rename rejection never breaks chat preparation')
+  assert.equal(wsItems.find((item) => item.workspaceId === 'ws-fav-id').title, '默认收藏夹', 'rejected rename leaves the previous title intact')
+  calls.failRename = false
+  const favRecoveredData = { workspace: data.workspace, sources: [{ id: 'bilibili', title: 'B站笔记', available: true, root: biliPath, collections: [{ id: 'fav_id', title: '默认收藏(新)', dir: 'fav_64251775' }] }] }
+  const favSync3 = await companion.prepare(favRecoveredData)
+  assert.equal(favSync3.ok, true)
+  assert.equal(wsItems.find((item) => item.workspaceId === 'ws-fav-id').title, '默认收藏(新)', 'B站 collection rename propagates to host workspace title on next changed bootstrap')
+  assert.equal(Object.keys(rows).length, 2, 'retitling workspaces never creates or moves sessions')
+  wsItems.push({ workspaceId: 'ws-fav-bg', path: biliPath + '/收藏夹/fav_999', title: 'fav_999', sessionIds: [] })
+  const wsCreateBeforeBg = calls.workspaces.length
+  await companion.syncTitles({ workspace: { dataRoot: rootPath, title: '根目录改名不碰' }, sources: [{ id: 'bilibili', title: 'B站笔记', available: true, root: biliPath, collections: [{ id: 'fav_bg', title: '餐饮', dir: 'fav_999' }] }] })
+  assert.equal(wsItems.find((item) => item.workspaceId === 'ws-fav-bg').title, '餐饮', 'syncTitles renames fav_<id> workspaces on bootstrap without chat prepare')
+  assert.equal(wsItems[0].title, '知库', 'background title sync leaves the kb root workspace title alone')
+  assert.equal(calls.workspaces.length, wsCreateBeforeBg, 'background title sync never creates new workspaces')
 
   companion.suppressNextEntry()
   assert.equal(companion.consumeSuppressed(), true, 'returning to the shell suppresses one auto-open')
