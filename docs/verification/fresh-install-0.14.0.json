@@ -1,0 +1,367 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "public-deidentified-release-fresh-install",
+  "recordedOn": "2026-12-25",
+  "source": "对 GitHub v0.14.0 正式资产的去敏验收留档：先清除本机旧安装、旧运行数据、旧凭据引用与旧工作区注册，再通过官方 DSH CLI 从重新下载并逐字节校验的正式归档安装到干净的 desktop profile；打开真实 DSH Desktop 中自动重载的知库界面只读验收。原始截图含宿主会话与私人工作区内容，只留本机，不入库、不复制到公开资产。",
+  "release": {
+    "repository": "https://github.com/luxiaosen1995/dsh-zhiku",
+    "url": "https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0",
+    "tag": "v0.14.0",
+    "annotatedTagObject": "7077ac65f9a3149ae974880923a6e9ffef25fb09",
+    "targetCommit": "426a9d53d18eb88c29446a555b2638dc863a879a",
+    "commitMessage": "release: 正式发布知库 0.14.0 模型授权批量与自动运行",
+    "isDraft": false,
+    "isPrerelease": false,
+    "isLatest": true,
+    "publishedAt": "2026-12-24T18:18:09Z",
+    "publishedAtLocal": "2026-12-25T02:18:09+08:00",
+    "npmPublished": false,
+    "pushedWithForce": false,
+    "assets": [
+      {
+        "name": "dsh-zhiku-0.14.0.tgz",
+        "bytes": 771277,
+        "sha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+        "githubDigest": "sha256:697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7"
+      },
+      {
+        "name": "dsh-zhiku-0.14.0.tgz.sha256",
+        "bytes": 87,
+        "sha256": "5119fd1fe1c97ae7db6579c497dce9253baf4c6c2a6006b3ca99cda865a70739",
+        "githubDigest": "sha256:5119fd1fe1c97ae7db6579c497dce9253baf4c6c2a6006b3ca99cda865a70739"
+      }
+    ],
+    "releaseHasOnlyTheseTwoAssets": true,
+    "checksumSidecarContent": "<tgz sha256>  dsh-zhiku-0.14.0.tgz\n",
+    "githubDownloadVerified": {
+      "command": "gh release download v0.14.0",
+      "downloadedTgzSha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+      "downloadedSidecarSha256": "5119fd1fe1c97ae7db6579c497dce9253baf4c6c2a6006b3ca99cda865a70739",
+      "byteIdenticalToLocalReleaseAssets": true,
+      "sidecarNamesAndHashMatch": true
+    }
+  },
+  "continuousIntegration": {
+    "provider": "GitHub Actions",
+    "workflow": ".github/workflows/verify.yml",
+    "releaseCommitMain": {
+      "runId": 51642019839,
+      "jobId": 159626757300,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/luxiaosen1995/dsh-zhiku/actions/runs/51642019839",
+      "updatedAt": "2026-12-24T18:17:42Z"
+    },
+    "releaseTag": {
+      "runId": 51642024944,
+      "jobId": 159626772813,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/luxiaosen1995/dsh-zhiku/actions/runs/51642024944",
+      "updatedAt": "2026-12-24T18:17:27Z"
+    },
+    "note": "两个验证任务都针对正式发布提交 426a9d53d18eb88c29446a555b2638dc863a879a 或其注解标签；只验证测试与类型检查，不构建或上传归档。"
+  },
+  "artifact": {
+    "filename": "dsh-zhiku-0.14.0.tgz",
+    "bytes": 771277,
+    "files": 62,
+    "unpackedBytes": 3256664,
+    "sha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+    "checksumFile": "dsh-zhiku-0.14.0.tgz.sha256",
+    "checksumFileBytes": 87,
+    "checksumFileMatches": true,
+    "npmShasum": "56b04f4b0c7592d11d757b17adcf212eb2fa1fc1",
+    "npmIntegrity": "sha512-qmkjIMBjRMpDZBAyTInmmkyL1+P4Ox74gugpA7u/s0Jvg/8cNqs2aaVn9SCli49h/VMogFgZWCtBD+k1Yn7/lQ==",
+    "buildCommand": "npm pack --ignore-scripts",
+    "builtFrom": "plugin/ 的正式发布口径",
+    "unpackedFilesIdenticalToRepositoryPlugin": true,
+    "extractionDiffs": [],
+    "suspiciousNames": [],
+    "secretScanHits": [],
+    "packagedReadmeVersion": "0.14.0",
+    "packagedReadmeExplainsTeamBoundary": true
+  },
+  "finalBuildGate": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "verifySteps": "6/6",
+    "typecheck": "tsc -p tsconfig.json 通过",
+    "unitTests": {
+      "pass": 712,
+      "fail": 0,
+      "skipped": 0
+    },
+    "clientSmoke": "PASS",
+    "i18nKeys": 1510,
+    "interactionSmoke": {
+      "pass": 128,
+      "fail": 0
+    },
+    "chromeBrowserSmoke": {
+      "pass": 112,
+      "fail": 0,
+      "pageSkip": 0,
+      "keyboardOnlyStaticSkipsNotCountedAsPassed": 9,
+      "chromeVersion": "157.0.8103.38"
+    },
+    "clientBundle": {
+      "bytes": 1433719,
+      "budgetBytes": 1572864,
+      "remainingBytes": 139145,
+      "sha256": "7195e0ec5c804918578b36d2dc046896462a5f76b0a1acb8373cd6a6888df271"
+    },
+    "indexJsSha256": "9ead16d31a1db7f79877f98a281ad115456d36e8292e5b3db541277d4abfa056",
+    "note": "这是正式 README 定稿、重新打包前的最终门禁；打包后又复核了包内容与已安装文件，未改包内任何文件。"
+  },
+  "localCleanup": {
+    "host": "Windows 上的 DSH Desktop 0.3.0-rc.5",
+    "profile": "desktop",
+    "backup": {
+      "description": "清理前将旧 profile 元数据、旧插件数据、旧历史残留和旧凭据副本备份到本机 Desktop 下的私有目录；不在仓库、不在 Release、不复制进文档。备份含敏感旧凭据副本，保留用于人工回滚或恢复。",
+      "files": 46,
+      "totalBytes": 8562076,
+      "sensitive": true,
+      "published": false
+    },
+    "officialRemoval": {
+      "command": "dsh plugin --profile desktop remove dsh-zhiku",
+      "exitCode": 0,
+      "onlyUnrelatedHistoricalPeerWarning": true,
+      "profileDependenciesBefore": 21,
+      "profileDependenciesAfter": 20,
+      "pluginStillInProfileDependencies": false,
+      "profileLockPluginOccurrencesAfter": 0,
+      "installedNodeModulesZhikuPresentAfter": false,
+      "nodeModulesDepthTwoZhikuNamedEntriesAfter": 0,
+      "cordisPatchSha256BeforeAndAfter": "dc8311e21673baf2b543b49b369d2d2c89707b2091ba75112a3845d3c3fcbdca",
+      "cordisPatchUnchanged": true
+    },
+    "runtimeData": {
+      "movedOldDirectoryToBackup": true,
+      "oldFiles": 22,
+      "oldBytes": 443094,
+      "oldDataIncludedRealCollectionIndexesTemplatesAutosyncAndWatchState": true,
+      "activePluginDataDirectoryAfterMoveEmpty": true
+    },
+    "legacyResidues": {
+      "oldDshHomePluginBackupDirectoriesMoved": 6,
+      "filesInEachBackupDirectory": 3,
+      "oldProfileTarballMovedToPrivateBackup": true,
+      "finalDshHomeZhikuNamedResiduesOutsideActiveData": 0
+    },
+    "credentials": {
+      "change": "仅在 ~/.dsh/.credentials.yaml 移除插件 B 站 Cookie 引用 BILI_NOTES_BILI_COOKIE；未输出或复制任何凭据值到此记录。",
+      "refsBefore": 3,
+      "refsAfter": 2,
+      "bytesBefore": 18218,
+      "bytesAfter": 17839,
+      "pluginKeyPresentAfter": false,
+      "yamlStillValid": true,
+      "otherRecordsSemanticallyUnchanged": true,
+      "otherPluginsAndHostCredentialsPreserved": true,
+      "envFilePluginKeyPresent": false
+    },
+    "workspaceRegistry": {
+      "totalBefore": 12,
+      "pluginWorkspacesBefore": 6,
+      "removedOnlyPluginWorkspaces": true,
+      "totalAfterCleanup": 6,
+      "nonPluginEntriesSemanticallyUnchanged": true,
+      "bytesBefore": 19990,
+      "bytesAfterCleanup": 17926
+    }
+  },
+  "freshInstallation": {
+    "precondition": "旧安装已由官方 CLI 移除；旧运行数据、旧自动同步/收藏夹索引、旧凭据引用和旧工作区注册都已从活动 profile/.dsh 清除。",
+    "command": "dsh plugin --profile desktop add .\\dsh-zhiku-0.14.0.tgz",
+    "workingDirectoryLogic": "本机仓库 release/ 目录，使用已与 GitHub 下载逐字节核对的正式归档",
+    "exitCode": 0,
+    "installerReportedPackage": "+ dsh-zhiku 0.14.0",
+    "onlyUnrelatedHistoricalPeerWarning": true,
+    "installedPathLogic": "~/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedPathIsRealDirectory": true,
+    "installedPathIsSymlink": false,
+    "installedVersion": "0.14.0",
+    "installedFiles": 62,
+    "packageFiles": 62,
+    "missing": [],
+    "extra": [],
+    "mismatches": [],
+    "installedFilesByteIdenticalToRepositoryPlugin": true,
+    "installedClientSha256": "7195e0ec5c804918578b36d2dc046896462a5f76b0a1acb8373cd6a6888df271",
+    "installedIndexSha256": "9ead16d31a1db7f79877f98a281ad115456d36e8292e5b3db541277d4abfa056",
+    "profileDependenciesAfter": 21,
+    "profileDependencyLogic": "file:<workspace>/release/dsh-zhiku-0.14.0.tgz",
+    "cordisPatchUnchanged": true,
+    "postAcceptanceReverification": {
+      "installedFiles": 62,
+      "mismatches": 0,
+      "missing": 0,
+      "extra": 0,
+      "version": "0.14.0",
+      "exitCode": 0
+    }
+  },
+  "automaticFreshActivation": {
+    "observed": "实际运行中的 DSH 宿主在官方 CLI add 后自动重载插件。未另建独立宿主或删除当前会话；插件首次激活发生在清理与重新添加之后，新生成的运行数据目录只含默认骨架和内置模板。",
+    "firstActivationDataWindowLocal": "2026-12-25 02:20:03–02:20:04 +08:00",
+    "runtimeFileCount": 13,
+    "runtimeTotalBytes": 27010,
+    "runtimeTreeSha256": "5a67778d69b49fdb270845929cd7098fdb988d221636d21ddaddfd8d44dd8b97",
+    "runtimeTreeHashDefinition": "对排序后的相对文件路径与文件字节依次做 SHA-256；只计常规文件，不计空目录与时间戳。",
+    "files": {
+      "sourceManifests": [
+        "知库/B站笔记/source.json（280 字节，bilibili 可用）",
+        "知库/小红书笔记/source.json（276 字节，xhs 占位 available=false）"
+      ],
+      "watchState": "知库/B站笔记/local/watch-state.json（207 字节）",
+      "templatesAndPrompts": "知库/B站笔记/templates/ 下 cornell、opinion、recipe、review、timeline 五套模板，各一份 JSON 定义与一份 prompt.md，共 10 文件、26,247 字节"
+    },
+    "absent": [
+      "collections/ 下任何真实收藏夹索引文件",
+      "任何旧笔记、笔记库、待核或任务文件",
+      "任何 account/登录态/写入授权记录",
+      "collection-autosync.json 或其他自动同步运行状态",
+      "任何旧知库数据库或其他来源文件"
+    ],
+    "note": "插件只读打开后目录下新增的只是若干空子目录；常规文件仍为这 13 个，总字节数仍为 27,010。"
+  },
+  "nativeRuntimeAcceptance": {
+    "window": "真实 DSH Desktop 原生窗口；通过侧栏「知库」入口打开已安装插件；仅点击导航、展开/滚动查看、关闭浮层，不提交任何表单。",
+    "evidence": "原生窗口截图和可见控件文本；原始截图含宿主会话/私人侧栏，仅本机保留。",
+    "dashboard": {
+      "visible": true,
+      "title": "知库 · 工作台 · 本地优先",
+      "summary": "1 个来源；0 条收录、0 篇笔记、0 条待核、0 条冲突；待核与冲突 0 条；最近笔记为空。",
+      "sourceNavigation": "插件侧栏显示「知库」「B站笔记」「笔记库」，计数均为 0；仅默认 B站占位来源，无任何旧真实收藏夹条目。",
+      "footer": "登录状态未知；账号与设置；本地优先·数据只在这台电脑。"
+    },
+    "account": {
+      "observedText": [
+        "本次无法确认登录状态",
+        "检查登录状态",
+        "登录 B站账号"
+      ],
+      "authenticatedAccountShown": false,
+      "clickedLoginOrStatusCheck": false
+    },
+    "favoriteAutoPolling": {
+      "observedText": "自动轮询：已关闭；自动运行间隔（分钟）：0；单轮上限（篇）：2；「立即运行」灰显不可用。",
+      "noUsableFavoritesMessage": "还没有可用的收藏夹：先在账号区同步一次。",
+      "lastCycle": "还没有运行过",
+      "nextRun": "未计划",
+      "pending": "未提供",
+      "persistedWatchState": {
+        "schemaVersion": 2,
+        "folders": {},
+        "lastCycleAt": null,
+        "lastCycle": null,
+        "nextRunAt": null,
+        "lastReconcileAt": null,
+        "autoGridAt": null,
+        "autoScheduleMinutes": 0,
+        "holdUntilAt": null
+      }
+    },
+    "collectionAutoSync": {
+      "stateFilePresent": false,
+      "authenticatedAccountPresent": false,
+      "armed": false,
+      "explanation": "未登录账号时调度器没有记录、没有下一次运行时间，也不设置定时器；实际未手动点击同步或保存。源码默认间隔常量 30 不等于已经有账号在自动运行。",
+      "userActionStarted": false
+    },
+    "accountWriteAuthorization": {
+      "observedText": [
+        "账号写操作：已关闭",
+        "账号写入授权未开启",
+        "默认关闭。开启需完成两次独立确认并留下可撤销授权；有效期内覆盖的写入不再逐笔确认。",
+        "先登录 B站账号，才能写入收藏夹。",
+        "还没有可用的收藏夹，请先刷新结果。"
+      ],
+      "authorizationGranted": false,
+      "clickedAuthorizeOrWrite": false
+    },
+    "editorialDefaults": {
+      "noteGenerationObserved": "笔记生成：已开启；界面说明两个开关默认开启，判断阈值默认 60 分；当前后台模型显示 magpie / qwenwork/deepseek-flash。",
+      "assessment": {
+        "providerObserved": "跟随宿主默认 · magpie · qwenwork/deepseek-flash（下拉显示被截断）",
+        "modelObserved": "qwenwork/deepseek-flash",
+        "thinkingObserved": "跟随宿主当前等级（max）",
+        "explanationObserved": "跟随宿主时，评估沿用宿主当前思考等级；只有选择自定义模型后才能指定思考强度。"
+      },
+      "synthesis": {
+        "providerObserved": "跟随宿主默认 · magpie · qwenwork/deepseek-flash（下拉显示被截断）",
+        "modelObserved": "qwenwork/deepseek-flash",
+        "thinkingObserved": "默认：low",
+        "explanationObserved": "跟随宿主时，综合沿用服务端默认 low。"
+      },
+      "team": {
+        "checkboxEnabled": false,
+        "checked": false,
+        "observedReason": "界面黄色警示说明：当前宿主不可用，公开的 AgentRegistry 用于创建普通 Agent，插件根上下文不是 agent 作用域，无法取得安全 restrict 工具集；没有受控隔离的团队成员执行入口；开关已禁用，不能在这里开启。固定工作区权限 workspace-write；不可用时不得降级到其他执行方式。",
+        "serviceRejectCodeFromBuildGate": "EDITORIAL_TEAM_UNAVAILABLE"
+      },
+      "clickedSaveModelOrStartedGeneration": false
+    },
+    "afterAcceptance": {
+      "overlayClosed": true,
+      "returnedToOriginalHostConversation": true,
+      "businessSettingsSaved": false,
+      "promptEdited": false,
+      "togglesChanged": false,
+      "pluginFilesUnchanged": true
+    }
+  },
+  "hostBoundary": {
+    "hostProcessFullyRestarted": false,
+    "reasonNotDeleted": "按已批准范围保留宿主对话历史、日志和附件，不把宿主会话记录当作插件运行数据删除。",
+    "rendererRefreshObserved": true,
+    "sidebarAfterRefresh": "宿主侧栏不再显示四个旧真实收藏文件夹；知库工作区只剩默认根与默认 B站来源。",
+    "residualHostHistoryVisible": "默认工作区路径下仍可见宿主保留的旧对话标题。它们是宿主会话历史，不含旧插件账号、收藏夹索引或凭据引用。",
+    "workspaceAfterActivation": {
+      "bytes": 18510,
+      "sha256": "a3370ef16936a639640abe834be2c16b0bbda2f33bf0ada59b6fd8c212d1c02a",
+      "totalEntries": 8,
+      "otherPluginEntries": 6,
+      "zhikuEntries": 2,
+      "entries": [
+        {
+          "logicalPath": "知库",
+          "title": "知库",
+          "sessionCountRetainedByHost": 2,
+          "createdAt": "2026-12-24T01:03:10.022Z",
+          "updatedAt": "2026-12-24T15:01:08.838Z"
+        },
+        {
+          "logicalPath": "知库/B站笔记",
+          "title": "B站笔记",
+          "sessionCountRetainedByHost": 1,
+          "createdAt": "2026-12-24T01:03:09.970Z",
+          "updatedAt": "2026-12-24T03:52:02.963Z"
+        }
+      ],
+      "removedOldPrivateFavoriteWorkspaceEntriesRestored": 0,
+      "interpretation": "这两个允许的默认工作区条目由仍在运行的宿主重新写回，createdAt 与会话关联沿用旧宿主记录；它们只关联宿主对话历史，不是新建的插件数据，也没有复活四个已移除的私人收藏工作区。若要宿主层也达到从未运行过的状态，需要全新 DSH_HOME/独立干净宿主或接受删除宿主历史；本次没有把保留的宿主历史冒充成已清除。"
+    },
+    "postAcceptanceDiskAudit": {
+      "runtimeFiles": 13,
+      "runtimeBytes": 27010,
+      "noOldDataWrittenBack": true,
+      "credentialsPluginKeyPresent": false,
+      "credentialsRefCount": 2,
+      "credentialsFileSizeUnchangedAfterCleanup": true,
+      "installedPackageStillByteIdentical": true,
+      "auditExitCode": 0
+    }
+  },
+  "notVerifiedOrNotClaimed": [
+    "没有向真实 B 站账号发登录、同步、写入或回滚请求；真实线上写入/回滚/自动同步仍只由自动化 fake transport/fetch 覆盖，不由本次空库验收背书。",
+    "没有调用真实计费模型；只查看已安装设置页实际显示的主机目录默认项，判断/成文的真实线上生成与计费未验证。",
+    "团队协作在当前宿主仍禁用，真实团队执行未验收；服务端拒绝路径由自动化覆盖。",
+    "小红书来源仍是不可用占位。",
+    "没有为了让宿主层看起来从未运行而删除宿主对话历史或强行结束当前 DSH 进程；残余宿主历史及两个默认工作区的旧元数据已如实列出。",
+    "发布只到 GitHub Release，没有发布 npm；后续仅文档的提交不改标签、不改归档资产。"
+  ]
+}
