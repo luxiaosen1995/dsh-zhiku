@@ -2,6 +2,78 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [0.13.9] — 2026-12-24
+
+### 修复
+
+- **来源总览里可进入的来源行点不动。** 「1 个来源」汇总表的第 01 行 `B站笔记` 原来只是普通 `div`：没有点击处理器、按钮角色、键盘入口或悬停反馈，所以标题与数字看起来像入口，点整行却没有反应。现在分组模式下所有可用来源行都是原生 `<button type="button">`，并保留整行 `bn-kb-parent bn-kb-source` 网格与新增 `bn-kb-source--link`；未接入占位仍不渲染为来源行，调用方没有 `onOpenSource` 时也保持非交互行，不产生死按钮。
+- **点击落点不清。** `KbPage` 新增 `onOpenSource`，Workbench 的 `openSourceLibrary` 复用 `selectCollection(null)`，写回 `page: 'library'`、`libraryCollectionId: null`、`libraryFilter: 'all'` 与对应 `readOrigin`，同时关闭抽屉。从收藏夹 `fav_1` 的范围回到总览再点「B站笔记」，进入的是清掉旧收藏夹范围、列出全部笔记的「笔记库」，不是只给名字加下划线或另造一页。
+
+### 改进
+
+- **整行可发现、可聚焦。** 可用来源行整行显示指针光标、悬停有暖纸浅底且来源标题转酒红并加下划线，按下有即时暖灰底；原生按钮可按 Tab 聚焦，沿用既有 2px 酒红 `:focus-visible` 外环，Enter / Space 由浏览器原生触发。中英文 `title`／`aria-label` 新增 `pbiKbOpenSource`（打开「{name}」的笔记库 / Open the “{name}” note library），可见标题仍为来源名。
+- **兼容单来源回退。** 没有来源注册表数据的回退分支同样把整行做成按钮、使用 `bn-kb-src-title` 呈现标题并带上 `data-source`／`data-available`／`data-open-source`；标签使用可见的「B站笔记」，不回退成裸 id。
+- **范围只到前端导航。** 未改来源注册表、后端接口、工具作用域、设置页、读笔记数据或宿主实现；当前唯一可用来源打开现有未筛笔记库，没有新增按来源独立筛选或跨来源聚合。
+
+### 测试
+
+- `plugin/tests/client-smoke.mjs`：新增来源行的原生按钮标签／类型、中文无障碍名称与提示、整行回调 id、回退布局、无回调时静态 div、不可用来源不渲染、i18n 与 pointer／hover／active／继承 focus-visible 规则断言。
+- `plugin/tests/interaction-smoke.mjs`：新增真实 Workbench 用例，在默认回退与注入「可用 bilibili + 未接入 xhs」两种来源下点击整行，核对进入 `data-page="library"`、清掉预设 `fav_1` 收藏夹标签与清除按钮、全部夹具笔记可见、`xhs` 不显示为行、仅出现允许的只读刷新且无写调用。
+- `plugin/tests/browser-smoke/pages.mjs`：`kb-sources` 增加整行原生启用按钮、Tab 顺序、`data-open-source`、中文 aria-label／title、宽高命中区与 `cursor:pointer`／左对齐探针；新增 `kb-source-link` 场景，在 1440×900 与 900×800 两个视口真实布局下点击到未筛笔记库，核对两篇夹具笔记、无收藏夹标签／清除按钮及面包屑。
+
+### 验证
+
+- Windows 本地 `npm run verify` 退出码 0（6/6 + 类型检查）：规则 **552 pass / 0 fail / 0 skipped**；客户端文案冒烟 PASS，i18n **1,295** 项；interaction **120 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **97 pass / 0 fail / 0 page skip**（9 个既有 keyboard-only 静态项仍 SKIP，不计通过）；`tsc -p tsconfig.json` 通过。
+- `client.js` **1,296,451 / 1,300,234 B**，余量 **3,783 B**（新增 1,967 B，未扩预算），SHA-256 `cfd33991b01d2d2b80611f2f2b5109ab57dedce443678fa46e7f394389faa0a0`；`plugin/src/tools.js` 与 `plugin/index.js` 未变。
+- 最终归档 `dsh-zhiku-0.13.9.tgz` 作为 [v0.13.9 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 资产发布：**672,452 字节、54 个文件、解包 2,821,708 字节**，SHA-256 `835c6965cd13274beb69a2fb7fce60d76e44690c1ea88ff3de72a5baa7b1558c`，`.sha256` 同时上传且 `sha256sum -c` 通过；解包 54 个文件与仓库逐字节一致，前一个公开版 `0.13.7` Release 保留作回滚。包内 README 已更新为 0.13.9，SHA-256 `199252d9d4699bcca4225998132f8a5f8ca2eb1f15b69e1fb4474e744ed6d3c7`。
+- README 首图与流程图沿用原「杂志编辑 / sunset」设计重渲，仅更新版本等文案；banner 105,972 B（SHA-256 `c3e01556b4302bd962154717b434c7f230ae9155eb83e75505f6b0014bbbba8c`），flow 315,538 B（SHA-256 `92a3ed7d03520eb7d440b8b3e523e40559fae6e07c68479e2690b00578e11f73`），已逐张查看确认设计一致。
+- 发布：本版将自 v0.13.7 以来的累计改动提交到 `main`、推送 GitHub，打 `v0.13.9` 标签并创建 GitHub Release，上传 tgz 与 `.sha256`；不发布到 npm。
+
+### 本机安装与点击验收
+
+- 先备份 desktop profile 的 `package.json`、`pnpm-lock.yaml` 与 `cordis.patch.yml`（备份仅在本机、不入库），再用官方 CLI 对 `desktop` profile 执行 remove 与 add 最终 tgz，两次退出码 0。安装后的 `client.js`、`index.js`、`src/tools.js`、`README.md`、`package.json` 与仓库 SHA-256 逐一相同；`cordis.patch.yml` 与备份逐字节相同；依赖列表只改 `dsh-zhiku` 指向 0.13.9，lockfile 只改本包路径、版本、integrity。安装日志中原有的其他插件兼容告警与本包无关。
+- 安装后从运行中的 DSH Desktop 固定入口打开知库总览，宿主无障碍树读到 `Button "打开「B站笔记」的笔记库"`，边界 894×47 覆盖整行。通过该按钮的辅助功能操作激活，界面切到「笔记库 0 篇笔记」「全部 / 待核 / 冲突」「还没有笔记」，来源行消失。本机知库是空库，因此真机证明实际跳转与空态；有笔记时的完整列表由真实 Chrome 合成夹具和交互回归证明。真机原图只裁取知库插件区域（1275×945），保存为 `docs/verification/zhiku-source-row-live-before-0.13.9.png`（SHA-256 `3f96500e…`）与 `zhiku-source-row-live-after-0.13.9.png`（SHA-256 `5ecdd1c8…`），不含宿主侧栏、对话区、用量或账号区；四张 Chrome 证据在 `docs/verification/zhiku-source-row-chrome-*.png`。
+- **证据边界。** 真机按钮由无障碍 Invoke 激活，没有用系统指针或系统键盘发送输入；后台窗口消息的指针移动没有触发真实 `:hover`，故不把悬停配色伪称为真机实测。悬停／按下规则、焦点环继承、原生按钮键盘语义与整行命中区由代码、样式断言、交互回归、真实 Chrome 探针和宿主按钮角色证据支撑；没有穷举读屏器或所有分辨率。
+
+## [0.13.8] — 2026-12-24
+
+### 修复
+
+- **新装误入平铺 v2。** 0.13.7 本身没有改动工作区注册逻辑；问题来自更早版本遗留在 `profiles/desktop/node_modules/bili-notes` 的空目录骨架。旧判定只看 `notes/` 等目录是否存在，把空骨架当成待迁数据，导致首次初始化放弃 v3、落入平铺根。`plugin/src/paths.js` 新增 `legacyRootHasContent`：只有旧库根内确实存在至少一个文件才算待迁移；`plugin/index.js` 的迁移门槛、待迁移探测与迁移循环都改用它。空旧骨架不再阻断 v3，也不会被 move 成新根；有真实文件的旧库仍保留原样并报告待迁移，不自动重组或删除。
+- **宿主「知库」被来源名改成「B站笔记」。** 平铺布局里来源根等于数据根，`chatTargetsFromBootstrap` 曾把来源标题直接交给标题同步，`workspaces.rename` 于是改写了唯一根工作区。现在规范化路径相同的来源目标复用根标题；`createChatCompanion` 记录 kb 根，`syncWorkspaceTitle` 对根路径只接受 kb 标题，`prepare` 与后台 `syncTitles` 两条路径都受保护。v3 下「知库 → B站笔记」子工作区和各收藏夹标题不受影响。旧版本已被改错标题的平铺安装，在下次加载时会把根标题同步回配置的「知库」。
+- **本机遗留清理（部署动作，不在安装包内）。** 0.13.8 安装前离线备份并移走空的旧骨架目录与空的平铺数据根，删除本轮误创建的工作区和测试会话，再由插件在重启后正常生成 v3 骨架与子工作区。详细实测见本节末尾。
+- **Agent 不认识知库工作区，且 `status` 仍是全局工具。** 旧会话原始日志显示工作区模型早已拿到全部 12 个工具（PTC `tools:sdk`），缺的是用途说明：系统里没有介绍知库，模型把「你能帮我做什么？」当成通用编码助手能力问题，只列通用能力。同时旧的 `GLOBAL_TOOL_NAMES` 还把 `bili_notes.status` 提供给所有工作区的 Agent。现在 `GLOBAL_TOOL_NAMES = []`，`status` 并入 `SCOPED_TOOL_NAMES`，12 个工具全部只在知库数据根或其子目录的 Agent 作用域可见；外部 Agent 被宿主 deny 全部 12 个，服务或目录无法核实即 fail-closed 清空注册。`plugin/src/tools.js` 新增冻结文本 `WORKSPACE_GUIDANCE`（939 字符），经 `bili_notes.status` 的原生 `guidance` 挂载为 `zhiku:workspace`（order 0，与 `DEPLOYMENT_PERSONA_PREFIX` 同序，紧跟人设前缀）；宿主只在查看 Agent 实际能解析该工具时渲染，故说明与工具同生同灭。说明写明知库用途、12 个工具各做什么、账号写入边界，并要求被问能力时先介绍知库再列插件工具。未改宿主。
+- **真机调用暴露 `bili_notes.catalog` 输出 schema 不匹配。** `describeCatalog()` 的 `version` 是数值 `CATALOG_VERSION = 1`，但模板／约定／技能共用的 `agentContentOutputSchema` 只声明 `version: string | null`，DSH 的 PTC 输出校验以 `"value.version" must match exactly one oneOf branch (matched 0)` 拒绝整个结果。`plugin/src/tools.js` 给 `version` 增加 `integer` 分支（字符串版本与 null 保留），并在 `agent-runtime.test.mjs` 加回归断言：`catalog/list` 的版本等于整数 1，输出 schema 恰有一个 `integer` 分支。旧安装包首轮真实调用复现该错误；修复重装后同一会话实际调用成功返回 `ok:true`、`version:1`、6 组 19 个条目。
+
+### 改进
+
+- **设置页改为「安静的信纸账本」纸卡分层。** 保留原有酒红强调与暖纸底，不改业务顺序、文案或 `data-*` 钩子。两个顶层分组成为带边框、14px 圆角与轻投影的纸卡，展开标题与正文用 1px 实线分隔，折叠态标题与描边降低对比；8 个嵌套子组全部是有边框、圆角 12、浅底的内嵌卡片，展开头是比正文底更深一档的暖纸色头带并以实线分隔，间距统一。
+- **账号 01–04 步骤卡。** 由无边框横排改为 `repeat(auto-fit,minmax(230px,1fr))` 的等高卡片网格；独立酒红浅底编号胶囊、标题下紧跟主按钮、状态与提示留在按钮下；不可用步骤用虚线边框与淡底。窄容器与 `data-main-mini` 自动单列。
+- **收藏夹与视频写入。** 顶部说明与「查看日志 / 撤销」「刷新结果」成为独立头条并有底线；「账号写操作」开关成为浅底边框许可条；五个写操作各为独立实线卡片、固定间距，空字段时卡片仍保持实线（仅按钮呈禁用态）。每张卡的字段与按钮用显式 CSS Grid 底对齐：宽屏一行；中宽（容器 ≤900px）重命名保持一行，两个视频表单让带搜索框的视频字段占满一行，其余下拉与按钮在下一行底对齐；≤600px 单列，避免按钮孤行与窄列截字；确认区与回执仍紧跟各自操作卡。禁用按钮与下拉改为灰纸底配可读的静音字色，不再叠加整体透明度冲淡文字。步骤编号字号 12.5px，满足既有字号下限。
+
+### 测试
+
+- `host.test.mjs` 新增空旧骨架（仅空 marker 目录）不算数据、写入一个真实文件后仍视为待迁移、空 v3 目录不算数据的直接单测；`client-smoke.mjs` 新增平铺 v2 下来源标题复用「知库」、`prepare/open/syncTitles` 不发出根改名且会话仍落在根路径的回归；v3 与收藏夹既有断言全部保留。
+- `browser-smoke/pages.mjs` 新增计算样式与几何探针：两张顶层卡有边框／圆角／轻投影，8 张嵌套卡有边框／圆角／实线底，展开头底色与分隔线，步骤卡边框样式与编号胶囊，窄容器单列，写入五卡独立实线、10–16px 间距、按钮与输入底对齐、禁用标签保持不透明、许可条与展开头分层。展开头回归还用计算色亮度要求标题带确实比所在组更暗，不只比较颜色不相等。原有设置页数量、顺序、文案与钩子断言保留。
+- 作用域与引导：`agent-contract.test.mjs` 与 `host.test.mjs` 断言 `GLOBAL_TOOL_NAMES` 为空、`SCOPED_TOOL_NAMES` 与 `TOOL_NAMES` 均含 `status` 在内 12 项且并集一致、外部受限列表含全部 12 个工具、缺服务／无限制接口时 `activeToolNames` 为空；只有 `status` 带 `guidance`，section 为 `zhiku:workspace`、order 为 `DEPLOYMENT_PERSONA_PREFIX`，文本包含全部 12 个工具名以及「知库」「B站收藏夹」「证据笔记」「只在本工作区对你可见」「你能帮我做什么」。`host-security.test.mjs` 的缺服务与不挂限制断言同步为全工具移除。
+- 目录输出：`agent-runtime.test.mjs` 断言 `bili_notes.catalog({action:"list"})` 的数值版本为整数且共享输出 schema 恰有一个 `integer` 分支，防再次被宿主输出校验拒绝。
+
+### 验证
+
+- Windows 本地最终 `npm run verify` 退出码 0（6/6 + 类型检查）：插件规则 **552 pass / 0 fail / 0 skipped**（含零全局工具、全 12 工具作用域、guidance 挂载与文本、catalog 整数版本输出 schema 的断言）；`client-smoke` **PASS**（i18n 1,294 项）；interaction **119 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **95 pass / 0 fail / 0 page skip**（9 个 keyboard-only 静态项 SKIP，不计通过）；`tsc -p tsconfig.json` 通过。
+- `client.js` **1,294,484 / 1,300,234 B**，余量 **5,750 B**，SHA-256 `1c4ad24d53c29948de669ed9e76f0c62281a065e9712d47a4af710173a363669`。
+- 最终归档 `dsh-zhiku-0.13.8.tgz` 为 **673,183 字节、54 个文件**，解包 **2,822,792 字节**；SHA-256 `6c062db8a99512a3836c9fdae006c6f9fb3e499dbc901208342bfb856a77a214`，同时生成 `.sha256` 且 `sha256sum -c` 通过。解包 54 个文件与仓库逐字节一致；`plugin/src/tools.js` 为 101,128 字节、SHA-256 `ce9a37a8017e452144a7ed150032c52fcbcaef98ec622966b6526bd5d7679568`。保留 `dsh-zhiku-0.13.7.tgz` 作回滚。README 首图与流程图已重渲为 0.13.8。
+- 独立视觉评审只读查看真实 Chrome 合成截图并取色／量测，结论**无阻断项**。其指出的可改进项已处理：① 展开头实际偏亮——`--bn-sheet-deep` 被宿主别名解析为纯白，改用 `sheet-soft` 与 `paper` 混合作头带，实测 `#f2f0ec` 对比正文底 `#faf9f8`，探针改为亮度比较；② 禁用按钮／下拉文字被整体透明度冲淡——改为灰纸底 `#faf9f8` 配静音字色 `#61666b`、不透明；③ 中宽按钮掉行与标签错位——按操作重排为上述网格。Cookie 面板三种登录方式标签的既有外观与未登录态留白未改，属既有非阻断项。修正后重拍截图、重跑全量门禁并重打归档。
+- 0.13.8 是进入 0.13.9 公开发布前的累计迭代版本，未单独打标签或发布；其全部改动包含在 v0.13.9 的提交与 Release 中。设置页视觉证据来自真实 Chrome 的合成夹具，三张页面级 DSH Desktop 真机图仍来自 0.13.4 安装包，不冒充 0.13.8 设置页真机图；工作区运行态的公开证据为 `docs/verification/runtime-workspace-0.13.8.json` 的去敏摘要与两张仅保留插件主内容的局部截图，只作工作区隔离与工具调用的验收证据。
+
+### 本机安装与运行态验收
+
+- **离线修复（部署动作，仅本机）。** 先备份，再清理旧平铺空根、空骨架、误注册工作区与测试缓存；重启后由插件生成 v3 布局并重新安装。独立证据确认：重装后 `bili_notes.status` 实测 `layout:"v3"`，`workspace.path` 位于知库数据根、`title:"知库"`、`registered:true`、`sourceRoot` 指向 `知库\B站笔记`，`gates:{accountWrites:false,allowDownloads:true,noteMaking:true}`；磁盘只生成 v3 子目录（B站笔记与小红书占位、模板 10 个文件），`local/gates.json` 不存在并走默认，watch 状态为默认空。修复前备份仅留本机、不入库。
+- **最终包装入 desktop profile。** 为避免 pnpm 对同版本路径复用旧内容，先 `remove dsh-zhiku` 再 `add` 最终 tgz；两次退出码均为 0。安装目录 `src/tools.js`、`client.js`、`index.js`、`package.json`、`README.md` 与归档及仓库逐字节一致（`tools.js` SHA-256 `ce9a37a8…`，`client.js` 仍 `1c4ad24d…`）；`cordis.patch.yml` 与重装前逐字节相同（含 `dsh-zhiku` 配置），profile 依赖列表未变，lockfile 只更新本包 tarball integrity。备份仅留本机、不入库。安装日志中原有的其他插件兼容告警不是本包引入；DSH 进程保持运行并自动加载新插件，没有为验收重启或终止用户任务。
+- **原始问题的真实会话复验（最终代码安装后）。** 在运行中的 DSH Desktop，新建只属于知库数据根的真实会话，只问「你能帮我做什么？」。实时会话投影显示工作目录为知库数据根；系统段按 `harness:identity` → `deployment:persona-prefix` → `zhiku:workspace`（order 0、939 字符）排列，`tools:sdk`（130,485 字符）包含全部 12 个工具（`bili_notes.status/catalog/run/poll/folders/rule/kb_search/transcript_lookup/templates/conventions/skills` ＋ `knowledge.sources`）；顶层只有 `run_code` 是 PTC 正常封装。模型经 PTC 两轮实际调用 `bili_notes.status`、`knowledge.sources` 与 `bili_notes.catalog`；前两者成功，最终回复 1,244 字符，先说明这里是知库、替用户管理 B站收藏夹并整理可回查原片秒数的本地证据笔记，再分四类列出所有 12 个工具名、用途、写闸边界和开始方式，并汇报刚查到的 0 篇笔记／0 收藏夹／0 待核、`noteMaking:true`、`allowDownloads:true`、`accountWrites:false`、自动轮询未开启、依赖中仅缺 OCR 等实况。公开记录见 `docs/verification/runtime-workspace-0.13.8.json` 的去敏摘要与两张局部截图；原始会话投影、会话标识、本机路径、个人称呼与其他工作区信息不入库。
+- **`catalog` 真机报错与修复后复测。** 首轮 `bili_notes.catalog({action:"list"})` 被宿主输出校验拒绝为 `returned invalid output: "value.version" must match exactly one oneOf branch (matched 0)`；本轮给共享 `version` 增加 `integer` 分支并加单测后重打重装。随后在同一真实会话追问目录，模型实际调用 `bili_notes.catalog({action:"list"})`，真实工具结果 `ok:true`、`action:"list"`、`version:1`、6 组（读笔记 4、核对证据 4、配置轮询 3、账号写入与回滚 3、排障 3、归档清理 2）共 19 个条目，回复正确列出版本与各组；轨迹为第 2 轮完成，无校验报错。最终归档在通过此复测后只再更新了包内 README 并重新打包重装，`tools.js` 始终是已实测的 `ce9a37a8…`。
+- **隔离反证。** 同一时刻代码仓库会话及默认工作区的 `systemSections` 均无 `zhiku:workspace`，`tools:sdk` 中 12 个插件工具与引导文本均零命中；代码仓库 Agent 侧 `tools["bili_notes.status"]` 为 `undefined`（修复前该会话能调用全局 `status`）。真机会话位于知库数据根；`B站笔记` 等子目录的父路径继承与缺服务清空由作用域单测覆盖，本轮未另建子目录测试会话。测试只问能力并调用只读目录工具，不涉及真实账号写入或笔记生成。
+
 ## [0.13.7] — 2026-12-24
 
 ### 改进

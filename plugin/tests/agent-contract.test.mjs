@@ -5,12 +5,13 @@ import { GLOBAL_TOOL_NAMES, SCOPED_TOOL_NAMES, TOOL_NAMES } from '../src/tools.j
 import { HTTP_ACTIONS, describeSettings } from '../src/http.js'
 import { ASSESSMENT_THRESHOLD, ASSESSMENT_THRESHOLD_MAX, ASSESSMENT_THRESHOLD_MIN, EDITORIAL_TIERS, editorialSettingsOf, normaliseThreshold, validateEditorialPatch } from '../src/editorial.js'
 
-test('agent tool vocabulary: status is the only global tool and every scoped tool is named', () => {
-  assert.deepEqual([...GLOBAL_TOOL_NAMES], ['bili_notes.status'])
-  assert.equal(SCOPED_TOOL_NAMES.includes('bili_notes.status'), false)
+test('agent tool vocabulary: no global tool; every plugin tool including status is workspace-scoped', () => {
+  assert.deepEqual([...GLOBAL_TOOL_NAMES], [])
+  assert.equal(SCOPED_TOOL_NAMES.includes('bili_notes.status'), true)
   assert.equal(new Set(TOOL_NAMES).size, TOOL_NAMES.length)
   assert.deepEqual([...TOOL_NAMES].sort(), [...GLOBAL_TOOL_NAMES, ...SCOPED_TOOL_NAMES].sort())
   assert.equal(TOOL_NAMES.length, 12)
+  assert.equal(SCOPED_TOOL_NAMES.length, 12)
 })
 
 test('HTTP actions are a unique allowlist including all public editorial read/write names', () => {

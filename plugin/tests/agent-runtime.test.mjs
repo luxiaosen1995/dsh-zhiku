@@ -474,6 +474,13 @@ test('conventions / skills / catalog tools return structured results and never f
   assert.equal((await run('bili_notes.skills', { action: 'delete', id: BUILTIN_SKILL_ID, confirm: true })).error.code, 'SKILL_BUILTIN')
   const catalog = await run('bili_notes.catalog', { action: 'list' })
   assert.equal(catalog.ok, true)
+  assert.equal(catalog.version, CATALOG_VERSION)
+  assert.equal(Number.isInteger(catalog.version), true)
+  // Regression: DSH validates the output before returning it to PTC. The shared
+  // schema used to allow only string/null versions, which rejected catalog/list.
+  const catalogSchema = registered.find((row) => row.name === 'bili_notes.catalog').output.schema
+  assert.equal(catalogSchema.properties.version.oneOf.some((branch) => branch.type === 'integer'), true)
+  assert.equal(catalogSchema.properties.version.oneOf.filter((branch) => branch.type === 'integer').length, 1)
   assert.equal(catalog.entries.every((row) => !('content' in row)), true)
   const entry = await run('bili_notes.catalog', { action: 'read', id: catalog.entries[0].id })
   assert.equal(entry.ok, true)

@@ -291,13 +291,19 @@ window.__ModuleLoader__.load({
       const out = {}
       const ws = isObject(data && data.workspace) ? data.workspace : {}
       const root = toText(ws.dataRoot, '') || toText(ws.path, '')
-      if (root) out.kb = { path: root, title: toText(ws.title, ''), workspaceId: toText(ws.id, '') }
+      const rootTitle = toText(ws.title, '')
+      const rootKey = normalizeWorkspacePath(root)
+      if (root) out.kb = { path: root, title: rootTitle, workspaceId: toText(ws.id, '') }
       for (const src of asArray(data && data.sources)) {
         if (!isObject(src) || src.available === false) continue
         const id = toText(src.id, '')
         const srcRoot = toText(src.root, '')
         if (!id || !srcRoot) continue
-        out['source:' + id] = { path: srcRoot, title: toText(src.title, '') }
+        // A flat (v2) library has no per-source folder: its source root IS the
+        // data root. Reuse the root's own title so this target can never rename
+        // the 知库 workspace to B站笔记; the scope key still owns its own chat.
+        const flatRoot = Boolean(rootKey) && normalizeWorkspacePath(srcRoot) === rootKey
+        out['source:' + id] = { path: srcRoot, title: flatRoot ? rootTitle : toText(src.title, '') }
         const base = srcRoot.replace(/[\\/]+$/, '')
         for (const col of asArray(src.collections)) {
           if (!isObject(col) || !toText(col.id, '')) continue
@@ -1922,6 +1928,7 @@ window.__ModuleLoader__.load({
       pbiKbRecentTitle: '最近笔记',
       pbiKbRecentMeta: '按更新时间',
       pbiKbOpen: '打开 →',
+      pbiKbOpenSource: '打开「{name}」的笔记库',
       pbiKbKindAll: '全部笔记 · 汇总视图',
       pbiKbKindPlugin: '视频笔记 · 本地优先',
       pbiKbKindCollection: '收藏夹',
@@ -3225,6 +3232,7 @@ window.__ModuleLoader__.load({
       pbiKbRecentTitle: 'Recent notes',
       pbiKbRecentMeta: 'By update time',
       pbiKbOpen: 'Open →',
+      pbiKbOpenSource: 'Open the “{name}” note library',
       pbiKbKindAll: 'All notes · umbrella view',
       pbiKbKindPlugin: 'Video notes · local first',
       pbiKbKindCollection: 'Favourite',
@@ -7850,31 +7858,38 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-set-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin:0 0 10px}
 .bn-set-toolbar .bn-set-tool{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 11px;border:1px solid var(--bn-line);border-radius:7px;background:var(--bn-sheet);font-size:12.5px;font-weight:500;color:var(--bn-muted);white-space:nowrap}
 .bn-set-toolbar .bn-set-tool:hover{color:var(--bn-ink);border-color:var(--bn-line-strong);background:var(--bn-sheet-soft)}
-/* Groups are separated by a quiet shift in paper tone, not by a border per
-   block: folded groups sit closer to the page, the open one is a clean sheet. */
-.bn-root.bn-root--paper .bn-set-sec{position:relative;container-type:inline-size;container-name:bn-settings;margin:0 0 10px;padding:0;background:color-mix(in srgb,var(--bn-sheet) 48%,var(--bn-paper));border:0;border-radius:14px;overflow:visible;transition:background-color .14s ease}
-.bn-root.bn-root--paper .bn-set-sec.is-open{background:var(--bn-sheet)}
-.bn-root.bn-root--paper .bn-set-sec.is-nested{background:color-mix(in srgb,var(--bn-sheet) 40%,transparent);border-radius:11px;margin-bottom:8px}
-.bn-root.bn-root--paper .bn-set-sec.is-nested.is-open{background:color-mix(in srgb,var(--bn-sheet) 58%,transparent)}
-.bn-root.bn-root--paper .bn-set-sec:not(.is-open):hover{background:color-mix(in srgb,var(--bn-sheet) 66%,var(--bn-paper))}
+/* Quiet paper ledger: each top-level group is a sheet card and each nested
+   group an inset card with its own border, tint and open header separator. */
+.bn-root.bn-root--paper .bn-set-sec{position:relative;container-type:inline-size;container-name:bn-settings;margin:0 0 12px;padding:0;background:color-mix(in srgb,var(--bn-sheet) 82%,var(--bn-paper));border:1px solid color-mix(in srgb,var(--bn-line) 86%,var(--bn-ink) 14%);border-radius:14px;overflow:visible;box-shadow:0 1px 2px rgba(35,25,15,.05);transition:background-color .14s ease,border-color .14s ease}
+.bn-root.bn-root--paper .bn-set-sec.is-open{background:var(--bn-sheet);border-color:color-mix(in srgb,var(--bn-line) 68%,var(--bn-line-strong))}
+.bn-root.bn-root--paper .bn-set-sec.is-nested{margin:12px 0 0;background:var(--bn-sheet-soft);border:1px solid var(--bn-line);border-radius:12px;box-shadow:none}
+.bn-root.bn-root--paper .bn-set-sec.is-nested.is-open{background:var(--bn-sheet-soft);border-color:color-mix(in srgb,var(--bn-line) 74%,var(--bn-line-strong))}
+.bn-root.bn-root--paper .bn-set-sec.is-nested:not(.is-open){background:color-mix(in srgb,var(--bn-sheet-soft) 58%,var(--bn-paper));border-color:color-mix(in srgb,var(--bn-line) 88%,var(--bn-paper))}
+.bn-root.bn-root--paper .bn-set-sec:not(.is-open):hover{border-color:var(--bn-line-strong);background:color-mix(in srgb,var(--bn-sheet-soft) 72%,var(--bn-sheet))}
+.bn-root.bn-root--paper .bn-set-sec:not(.is-open) .bn-set-sec-title{color:color-mix(in srgb,var(--bn-ink) 74%,var(--bn-muted))}
 .bn-root.bn-root--paper .bn-set-sec > h2.bn-set-sec-h{margin:0;padding:0;border:0;font:inherit;color:inherit;letter-spacing:0;display:block}
 .bn-root.bn-root--paper .bn-set-sec-toggle{display:flex;align-items:center;gap:16px;width:100%;min-height:58px;padding:12px 20px;border-radius:13px;text-align:left;color:var(--bn-ink);transition:background-color .14s ease}
-.bn-root.bn-root--paper .bn-set-sec-toggle:hover{background:color-mix(in srgb,var(--bn-sheet) 58%,transparent)}
+.bn-root.bn-root--paper .bn-set-sec-toggle:hover{background:color-mix(in srgb,var(--bn-sheet-soft) 62%,transparent)}
 .bn-root.bn-root--paper .bn-set-sec.is-open > .bn-set-sec-h > .bn-set-sec-toggle{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .bn-set-sec-toggle .bn-set-sec-heading{display:flex;align-items:baseline;gap:4px 14px;flex-wrap:wrap;flex:1;min-width:0}
 .bn-set-sec-title{font-family:var(--bn-doc);font-size:18px;font-weight:700;line-height:1.35;letter-spacing:.01em;color:var(--bn-ink)}
 .bn-set-sec-summary{font-size:13px;font-weight:400;line-height:1.55;color:var(--bn-muted);font-family:var(--bn-sans)}
 .bn-set-sec-chev{display:inline-grid;place-items:center;width:28px;height:28px;flex:none;color:var(--bn-muted);transition:transform .16s ease}
 .bn-root.bn-root--paper .bn-set-sec-toggle[aria-expanded="false"] .bn-set-sec-chev{transform:rotate(-90deg)}
-.bn-root.bn-root--paper .bn-set-sec-body{padding:2px 22px 16px;border-top:1px solid color-mix(in srgb,var(--bn-line) 60%,transparent)}
+.bn-root.bn-root--paper .bn-set-sec-body{padding:4px 22px 18px;border-top:1px solid var(--bn-line)}
 .bn-root.bn-root--paper .bn-set-sec-body[hidden]{display:none}
-.bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-h > .bn-set-sec-toggle{min-height:48px;padding:10px 18px;border-radius:10px}
+.bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-h > .bn-set-sec-toggle{min-height:48px;padding:10px 18px;border-radius:11px}
+.bn-root.bn-root--paper .bn-set-sec.is-nested.is-open > .bn-set-sec-h > .bn-set-sec-toggle{background:color-mix(in srgb,var(--bn-sheet-soft) 50%,var(--bn-paper));border-radius:11px 11px 0 0}
+.bn-root.bn-root--paper .bn-set-sec.is-nested.is-open > .bn-set-sec-h > .bn-set-sec-toggle:hover{background:color-mix(in srgb,var(--bn-sheet-soft) 30%,var(--bn-paper))}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account > .bn-set-sec.is-nested{margin-top:0}
 .bn-set-sec.is-nested .bn-set-sec-title{font-family:var(--bn-sans);font-size:15px;font-weight:600;letter-spacing:0}
-.bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-body{padding:0 18px 12px}
+.bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-body{padding:0 16px 16px;border-top:1px solid var(--bn-line)}
+.bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-body > .bn-settings-embedded{margin-top:12px}
+.bn-root.bn-root--paper .bn-set-sec.is-nested > .bn-set-sec-body > .bn-settings-watch{padding-top:12px}
 .bn-root.bn-root--paper .bn-set-lead{margin:12px 0 2px;padding:0;font-size:13.5px;line-height:1.7;color:var(--bn-muted);max-width:80ch}
 .bn-root.bn-root--paper .bn-set-live-note{margin:6px 0 0;padding:0;border:0;background:transparent;font-size:12.5px;line-height:1.6;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-set-sec .bn-set-live-note{color:var(--bn-muted)}
-.bn-root.bn-root--paper .bn-set-row{display:flex;align-items:flex-start;gap:12px 20px;padding:14px 0;border-bottom:1px solid color-mix(in srgb,var(--bn-line) 70%,transparent);min-width:0}
+.bn-root.bn-root--paper .bn-set-row{display:flex;align-items:flex-start;gap:12px 20px;padding:14px 0;border-bottom:1px solid var(--bn-line);min-width:0}
 .bn-root.bn-root--paper .bn-set-row:last-child{border-bottom:0;padding-bottom:4px}
 .bn-root.bn-root--paper .bn-set-txt{flex:1 1 260px;min-width:0;max-width:82ch}
 .bn-root.bn-root--paper .bn-set-txt b{display:block;font-size:14px;font-weight:650;line-height:1.55;letter-spacing:0;color:var(--bn-ink)}
@@ -8022,19 +8037,39 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-warn{font-size:13px;line-height:1.65;color:var(--bn-red)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-notice[data-kind="ok"]{color:var(--bn-green)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-notice[data-kind="error"]{color:var(--bn-red)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps{gap:0}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize{gap:0 28px}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-step{gap:9px;padding:12px 0;border:0;border-radius:0;background:transparent}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-step[data-disabled="true"]{background:transparent}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-step-head{align-items:baseline;gap:8px;font-size:14px;font-weight:650;color:var(--bn-ink)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-step-no{font-family:var(--bn-mono);font-size:12.5px;font-weight:500;color:var(--bn-muted);letter-spacing:.02em}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-step-actions{gap:10px}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-write{gap:12px;margin-top:2px;padding-top:14px;border-top:1px solid var(--bn-line)}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head{align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px 14px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps{gap:12px}
+/* 01-04 are equal-height step cards: number pill, title, action, then status. */
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;align-items:stretch}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize > .bn-account-step{display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px;border:1px solid var(--bn-line);border-radius:10px;background:var(--bn-paper);box-shadow:none}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize > .bn-account-step[data-disabled="true"]{border-style:dashed;border-color:color-mix(in srgb,var(--bn-line-strong) 52%,var(--bn-line));background:color-mix(in srgb,var(--bn-sheet-soft) 66%,var(--bn-paper))}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize > .bn-account-step > .bn-account-step-head{align-items:center;gap:9px;font-size:14.5px;font-weight:650;line-height:1.45;color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize > .bn-account-step[data-disabled="true"] > .bn-account-step-head{color:var(--bn-muted)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-step-head{align-items:center;gap:9px;font-size:14.5px;font-weight:650;color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-step-no{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:30px;height:24px;padding:0 7px;border:1px solid color-mix(in srgb,var(--bn-red) 30%,var(--bn-line));border-radius:999px;background:color-mix(in srgb,var(--bn-red) 9%,var(--bn-sheet));font-family:var(--bn-mono);font-size:12.5px;font-weight:600;line-height:1;letter-spacing:.03em;color:var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-step[data-disabled="true"] .bn-account-step-no{color:var(--bn-muted);border-color:var(--bn-line);background:var(--bn-sheet-soft)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-step-actions{gap:8px;align-items:center}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize > .bn-account-step > .bn-account-step-actions{justify-content:flex-start}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write{gap:10px;margin-top:2px;padding-top:14px;border-top:1px solid var(--bn-line)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head{align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px 14px;padding-bottom:14px;border-bottom:1px solid var(--bn-line)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head h3{margin:0 0 4px;font-family:var(--bn-sans);font-size:15px;font-weight:650;color:var(--bn-ink)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head p{margin:0;max-width:88ch;font-size:13px;line-height:1.65;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-write > .bn-account-head .bn-account-actions{flex:0 0 auto}
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-write-grid{gap:14px 16px}
+/* each action card keeps its fields and submit button on one bottom-aligned grid row */
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;min-width:0}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="fav-add"] .bn-account-write-grid,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="folder-rename"] .bn-account-write-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="fav-move"] .bn-account-write-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr) auto}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write-grid > .bn-btn{justify-self:start;min-width:104px;align-self:end}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-account-steps{gap:12px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-account-step{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--bn-line);border-radius:12px;background:var(--bn-sheet);box-shadow:none}
+/* a write card stays solid while its fields are empty; only its action button shows the disabled state */
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-account-step[data-disabled="true"]{border-style:solid;border-color:var(--bn-line);background:var(--bn-sheet)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-account-step > .bn-account-step-head{padding:0 0 2px}
+/* disabled actions keep the grey sheet but readable muted labels (opacity would wash them out) */
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-btn:disabled{opacity:1;color:var(--bn-muted);background:var(--bn-sheet-soft);border-color:var(--bn-line)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-account-field input:disabled,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-account-field select:disabled,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-account-vpick input[type="search"]:disabled{opacity:1;color:var(--bn-muted);background:var(--bn-sheet-soft);border-color:var(--bn-line)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-field{min-width:0;flex:1 1 190px;gap:6px;font-size:12.5px;font-weight:500;color:var(--bn-muted)}.bn-root.bn-root--paper .bn-pg-settings .bn-account-field input:disabled,.bn-root.bn-root--paper .bn-pg-settings .bn-account-field select:disabled,.bn-root.bn-root--paper .bn-pg-settings .bn-account-vpick input[type="search"]:disabled{background:var(--bn-sheet-soft);border-color:var(--bn-line);color:var(--bn-muted);opacity:.58}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-login .bn-account-field{flex:0 0 auto}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-field input,
@@ -8056,6 +8091,28 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-login-tab[aria-selected="true"]{border-color:var(--bn-line-strong);background:var(--bn-sheet);color:var(--bn-ink)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-login-tab[data-unsupported="true"]:not([aria-selected="true"]){border-style:dashed;border-color:var(--bn-line);color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-qr-status{font-size:12.5px;line-height:1.6;color:var(--bn-muted)}
+/* write permission lives in a pale licence strip above the five action cards */
+.bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"]{padding:11px 14px;border:1px solid var(--bn-line);border-radius:10px;background:color-mix(in srgb,var(--bn-red-wash) 46%,var(--bn-sheet-soft))}
+.bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"] .bn-settings-list{border-top:0}
+.bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"] .bn-setting-row{padding:0;border-bottom:0;gap:12px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"] .bn-setting-name{font-size:13.5px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"] .bn-setting-desc{font-size:13px;line-height:1.6}
+@container bn-settings (max-width: 620px){
+  .bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize{grid-template-columns:1fr}
+}
+.bn-root.bn-root--paper[data-main-mini="true"] .bn-pg-settings .bn-account-steps--organize{grid-template-columns:1fr}
+@container bn-settings (max-width: 900px){
+  .bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="folder-rename"] .bn-account-write-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+  /* video has search + select, so give it a full row and keep the remaining controls on one aligned row */
+  .bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="fav-add"] .bn-account-write-grid{grid-template-columns:minmax(0,1fr) auto}
+  .bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="fav-add"] .bn-account-write-grid > .bn-account-field:first-child{grid-column:1/-1}
+  .bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="fav-move"] .bn-account-write-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+  .bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action="fav-move"] .bn-account-write-grid > .bn-account-field:nth-child(2){grid-column:1/-1;grid-row:1}
+}
+@container bn-settings (max-width: 600px){
+  .bn-root.bn-root--paper .bn-pg-settings .bn-account-write [data-write-action] .bn-account-write-grid{grid-template-columns:minmax(0,1fr)}
+}
+.bn-root.bn-root--paper[data-main-mini="true"] .bn-pg-settings .bn-account-write [data-write-action] .bn-account-write-grid{grid-template-columns:minmax(0,1fr)}
 /* editorial: threshold and tier are quiet ledger blocks, not nested cards */
 .bn-root.bn-root--paper .bn-set-editorial-block{margin:0;padding:16px 0 0;border:0;border-top:1px solid var(--bn-line);border-radius:0;background:transparent}
 .bn-root.bn-root--paper .bn-set-editorial-block > b{display:block;margin-bottom:8px;font-size:13.5px;font-weight:500;line-height:1.65;color:var(--bn-muted)}
@@ -8173,6 +8230,10 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-kb-child{min-height:36px;border-bottom-color:color-mix(in srgb,var(--bn-line) 62%,transparent)}
 .bn-root.bn-root--paper .bn-kb-name{display:inline-flex;align-items:center;min-height:28px;width:fit-content;max-width:100%;padding:2px 7px;margin-left:-7px;border-radius:6px;font-family:var(--bn-sans);font-size:13.5px;color:var(--bn-ink);text-align:left}
 .bn-root.bn-root--paper .bn-kb-name:hover{color:var(--bn-red);background:color-mix(in srgb,var(--bn-paper) 55%,transparent)}
+.bn-root.bn-root--paper button.bn-kb-source--link{width:100%;cursor:pointer;text-align:left;border-radius:6px;transition:background-color .12s ease}
+.bn-root.bn-root--paper button.bn-kb-source--link:hover{background:color-mix(in srgb,var(--bn-paper) 55%,transparent)}
+.bn-root.bn-root--paper button.bn-kb-source--link:hover .bn-kb-src-title b{color:var(--bn-red);text-decoration:underline;text-underline-offset:3px}
+.bn-root.bn-root--paper button.bn-kb-source--link:active{background:color-mix(in srgb,var(--bn-line) 40%,transparent)}
 .bn-root.bn-root--paper .bn-kb-kind{font-family:var(--bn-sans);font-size:12.5px;color:var(--bn-muted)}
 .bn-root.bn-root--paper .bn-kb-num{font-family:var(--bn-mono);font-size:12.5px;color:var(--bn-muted);font-weight:400}
 .bn-root.bn-root--paper .bn-kb-num:first-of-type{color:var(--bn-ink)}
@@ -9524,6 +9585,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       let opSeq = 0
       let preparedSignature = ''
       let preparedPromise = null
+      let kbRoot = null
       const dead = new Set()
 
       function svc(name) {
@@ -9620,12 +9682,24 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           return Boolean(document.querySelector('.bn-root[data-surface="main"]'))
         } catch (error) { return true }
       }
+      function rememberRootTitle(targets) {
+        kbRoot = targets && targets.kb && targets.kb.path
+          ? { key: normalizeWorkspacePath(targets.kb.path), title: targets.kb.title || '' }
+          : null
+      }
       async function syncWorkspaceTitle(target) {
         if (!target || !target.title) return
+        let title = target.title
+        // Belt and braces for flat v2 roots: a source/favourite target that
+        // happens to share the data root path must never overwrite its title.
+        if (kbRoot && kbRoot.key && normalizeWorkspacePath(target.path) === kbRoot.key) {
+          if (!kbRoot.title) return
+          title = kbRoot.title
+        }
         const row = workspaceItems().find((item) => samePath(item.path, target.path))
         const workspaces = svc('workspaces')
-        if (row && row.title !== target.title && workspaces && typeof workspaces.rename === 'function') {
-          try { await workspaces.rename(row.workspaceId, target.title) } catch (error) { /* duplicate title or offline: keep current title */ }
+        if (row && row.title !== title && workspaces && typeof workspaces.rename === 'function') {
+          try { await workspaces.rename(row.workspaceId, title) } catch (error) { /* duplicate title or offline: keep current title */ }
         }
       }
       async function ensureWorkspace(target) {
@@ -9753,6 +9827,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       }
       async function prepare(data) {
         const targets = chatTargetsFromBootstrap(data)
+        rememberRootTitle(targets)
         const keys = Object.keys(targets).sort()
         if (!keys.length) return { ok: false, error: 'NO_TARGET' }
         const signature = keys.map((key) => key + '=' + targets[key].path + '#' + targets[key].title).join('|')
@@ -9841,6 +9916,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       function suppressNextEntry() { suppressed = true }
       async function syncTitles(data) {
         const targets = chatTargetsFromBootstrap(data)
+        rememberRootTitle(targets)
         const keys = Object.keys(targets).filter((key) => key !== 'kb')
         await Promise.all(keys.map((key) => syncWorkspaceTitle(targets[key])))
       }
@@ -16535,6 +16611,21 @@ h(WatchSettings, { t, api, embedded: true })
         return sum + (count === null ? toNumber(item.noteCount, 0) : count)
       }, 0))
       const toggleArchived = (id) => setArchivedOpen((prev) => Object.assign({}, prev, { [id]: !(prev && prev[id]) }))
+      // Available sources open the note library; unavailable placeholders stay
+      // plain rows, and callers that provide no navigation keep the old static row.
+      const sourceLink = (group, ungrouped) => {
+        const className = 'bn-kb-tr bn-kb-parent' + (ungrouped ? '' : ' bn-kb-source')
+        if (!group || group.available !== true || typeof props.onOpenSource !== 'function') {
+          return { tag: 'div', props: { className, 'data-source': group ? group.id : 'bilibili', 'data-available': group && group.available === false ? 'false' : 'true' } }
+        }
+        const label = t('pbiKbOpenSource').replace('{name}', group.title || (ungrouped ? t('pbiSourceBili') : group.id))
+        return { tag: 'button', props: {
+          type: 'button', className: className + ' bn-kb-source--link', title: label, 'aria-label': label,
+          'data-source': group.id, 'data-available': 'true', 'data-open-source': group.id,
+          onClick: () => props.onOpenSource(group.id)
+        } }
+      }
+      const primarySourceRow = sourceLink(sourceGroups[0], true)
       return h('section', { className: 'bn-page bn-pg-kb', 'data-page': 'kb' },
         h('div', { className: 'bn-pg-head' },
           h('h1', null, t('kbSourcesTitle').replace('{n}', String(liveSources.length))),
@@ -16558,9 +16649,9 @@ h(WatchSettings, { t, api, embedded: true })
           ),
           groupedSources
             ? null
-            : h('div', { className: 'bn-kb-tr bn-kb-parent' },
+            : h(primarySourceRow.tag, primarySourceRow.props,
                 h('span', { className: 'bn-kb-idx' }, '01'),
-                h('b', null, (sourceGroups[0] && sourceGroups[0].title) || t('pbiSourceBili')),
+                h('span', { className: 'bn-kb-src-title' }, h('b', null, (sourceGroups[0] && sourceGroups[0].title) || t('pbiSourceBili'))),
                 h('span', { className: 'bn-kb-kind' }, t('pbiKbKindPlugin')),
                 h('span', { className: 'bn-kb-num' }, String(totalEntries)),
                 h('span', { className: 'bn-kb-num' }, String(totalNotes)),
@@ -16570,6 +16661,7 @@ h(WatchSettings, { t, api, embedded: true })
             const activeList = group.collections.filter((item) => !item.archived)
             const archivedList = group.collections.filter((item) => item.archived)
             const isOpen = archivedOpen[group.id] === true
+            const sourceRow = sourceLink(group)
             const collectionRow = (item) => h('div', {
               key: group.id + ':' + item.id,
               className: 'bn-kb-tr bn-kb-child' + (item.archived ? ' bn-kb-child--archived' : '')
@@ -16587,10 +16679,7 @@ h(WatchSettings, { t, api, embedded: true })
             )
             return h(React.Fragment, { key: 'src-' + group.id },
               groupedSources
-                ? h('div', {
-                    className: 'bn-kb-tr bn-kb-parent bn-kb-source',
-                    'data-source': group.id, 'data-available': group.available ? 'true' : 'false'
-                  },
+                ? h(sourceRow.tag, sourceRow.props,
                     h('span', { className: 'bn-kb-idx' }, pad2(groupIndex + 1)),
                     h('span', { className: 'bn-kb-src-title' },
                       h('b', null, group.title || group.id),
@@ -19197,6 +19286,10 @@ function pbiState(props) {
         setDrawerOpen(false)
       }, [patchUi])
 
+      // The source row opens the unfiltered note library (the sidebar's 笔记库),
+      // not a favourite filter. Reuse the same navigation path as clearing one.
+      const openSourceLibrary = useCallback(() => { selectCollection(null) }, [selectCollection])
+
       const openLibraryTrash = useCallback(() => {
         patchUi({ page: 'library', libraryCollectionId: null, libraryFilter: 'all', readOrigin: { page: 'library', libraryCollectionId: null, libraryFilter: 'all' } })
         setLibraryTrashOpen(true)
@@ -19777,6 +19870,7 @@ function pbiState(props) {
           return h(KbPage, {
             t, notes, collections, projects,
             sources: boot.data && Array.isArray(boot.data.sources) ? boot.data.sources : [],
+            onOpenSource: openSourceLibrary,
             onOpenCollection: selectCollection,
             onOpenNote: openNote
           })

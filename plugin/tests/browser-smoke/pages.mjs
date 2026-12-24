@@ -382,6 +382,18 @@ const PROBE_KB_SOURCES = P('var out=[];' + PROBE_SHELL +
   'var arch=$$(\'[data-kb-archived="bilibili"]\');out.push(ok(!!arch&&arch.getAttribute("aria-expanded")==="false"&&arch.textContent.indexOf("已归档 1")>=0,"archived favourites show a collapsed subtotal"));' +
   'out.push(ok($$all(\'.bn-kb-table [data-collection="fav_old"]\').length===0,"archived favourites stay out of the common list"));' +
   'out.push(ok(!!$$(\'.bn-kb-table [data-collection="fav_1"]\'),"active favourites still render"));' +
+  'var row=heads[0];out.push(ok(row.tagName==="BUTTON"&&row.type==="button"&&!row.disabled&&row.tabIndex===0,"live source row is an enabled native button in the tab order"));' +
+  'out.push(ok(row.getAttribute("data-open-source")==="bilibili"&&row.getAttribute("aria-label")==="打开「B站笔记」的笔记库"&&row.getAttribute("title")==="打开「B站笔记」的笔记库","source row names the note library it opens"));' +
+  'var rowBox=row.getBoundingClientRect(),tableBox=$$(".bn-kb-table").getBoundingClientRect();out.push(ok(rowBox.width>=tableBox.width-2&&rowBox.height>=44,"the whole source row is the hit target: "+rowBox.width+"x"+rowBox.height+" vs table "+tableBox.width));' +
+  'out.push(ok(getComputedStyle(row).cursor==="pointer"&&getComputedStyle(row).textAlign==="left","source row shows a pointer cursor and keeps its left-aligned label"));' +
+  'return out;')
+
+const PROBE_KB_SOURCE_LINK = P('var out=[];' + PROBE_SHELL +
+  'out.push(ok(!!$$(".bn-pg-lib")&&!$$(".bn-pg-kb"),"clicking the source row leaves the overview for the library"));' +
+  'out.push(ok($$all(".bn-lib-row").length===2,"unfiltered library lists both fixture notes, got "+$$all(".bn-lib-row").length));' +
+  'out.push(ok(!$$(\'[data-lib-clear="true"]\')&&!$$(".bn-lib-folder-note"),"source navigation carries no favourite scope or clear button"));' +
+  'var links=$$all(".bn-top-crumb-link");out.push(ok(links.length===2&&links[0].getAttribute("data-crumb")==="kb"&&links[1].getAttribute("data-crumb-node")==="source","source lands on the same unfiltered library as the sidebar entry"));' +
+  'out.push(ok(!$$("[data-open-source]")&&!$$(".bn-kb-table"),"source overview rows are replaced by the library rows"));' +
   'return out;')
 
 const KB_SOURCES_COLLECTIONS = [
@@ -446,7 +458,7 @@ const PROBE_SETTINGS = P('var out=[];' + PROBE_SHELL +
   "var nt=$$(\"[data-settings-toggle=\\\"notes\\\"]\");out.push(ok(!!nt&&nt.getAttribute(\"aria-expanded\")===\"true\"&&!!rd&&rd.getAttribute(\"aria-expanded\")===\"false\"&&!!sn&&sn.getAttribute(\"aria-expanded\")===\"false\",\"notes outer block starts open while nested reading and snapshot start folded\"));" +
   "var tools=$$('[data-account-tools=\"true\"]'),s1=tools?tools.querySelector('[data-step=\"01\"]'):null,s2=tools?tools.querySelector('[data-step=\"02\"]'):null;out.push(ok(!!tools&&tools.tagName===\"DIV\"&&!!s1&&inView(s1)&&!!s2,\"sync and duplicate-check steps are directly visible without a disclosure\"));" +
   'var ident=acc?acc.querySelector(".bn-account > .bn-account-ident"):null;var who=ident?ident.querySelector(".bn-account-state"):null;out.push(ok(!!ident&&inView(ident)&&h(ident)>=44&&!!who&&inView(who),"the sign-in status card is directly visible at the top of the page"));' +
-  "out.push(ok(!!ident&&ident.classList.contains(\"is-compact\")&&getComputedStyle(ident).boxShadow===\"none\"&&getComputedStyle(acc).boxShadow===\"none\"&&who.getAttribute(\"data-on\")===\"true\",\"steady sign-in identity is compact on a neutral surface with green status pill and no red rail\"));" +
+  "out.push(ok(!!ident&&ident.classList.contains(\"is-compact\")&&getComputedStyle(ident).boxShadow===\"none\"&&getComputedStyle(acc).boxShadow.indexOf(\"inset\")<0&&who.getAttribute(\"data-on\")===\"true\",\"steady sign-in identity is compact on a neutral surface with green status pill and no red rail\"));" +
   'var meta=ident?ident.querySelector(".bn-account-meta"):null;var acts=ident?ident.querySelector(".bn-account-actions"):null;' +
   'if(meta&&acts&&ident){var ir=ident.getBoundingClientRect(),ar=acts.getBoundingClientRect();out.push(ok(meta.getBoundingClientRect().width>=70&&ar.right<=ir.right+1&&ar.bottom<=ir.bottom+1,"identity meta and actions stay readable inside their surface: meta="+Math.round(meta.getBoundingClientRect().width)+" actionsRight="+Math.round(ar.right)+" identRight="+Math.round(ir.right)));}' +
   'var sb=$$("#bn-set-body-snapshot");out.push(ok(!!sb&&sb.hasAttribute("hidden")&&!!sb.querySelector(\'[data-setting="videoBackup"]\'),"a folded body is hidden yet keeps its controls mounted"));' +
@@ -460,6 +472,12 @@ const PROBE_SETTINGS = P('var out=[];' + PROBE_SHELL +
   'out.push(ok(document.body.textContent.indexOf("打开笔记时的默认视图")<0,"obsolete default-view row is removed"));' +
   'var wrap=$$(".bn-set-wrap");out.push(ok(!!wrap&&wrap.scrollWidth<=wrap.clientWidth+1,"settings wrap does not overflow"));' +
   "var tb=$$(\".bn-set-toolbar\");var bts=tb?tb.querySelectorAll(\".bn-set-tool\"):[];out.push(ok(bts.length===2&&bts[0].getBoundingClientRect().left<0?false:(bts[1].getBoundingClientRect().left-bts[0].getBoundingClientRect().right)>=8&&px(bts[0],\"paddingLeft\")>=8,\"expand/collapse all buttons are separated with clear hit padding\"));" +
+  'var tops=$$all(".bn-set-sec:not(.is-nested)");var topOk=tops.length===2&&tops.every(function(s){var cs=getComputedStyle(s);return cs.borderTopStyle==="solid"&&parseFloat(cs.borderTopWidth)>=1&&parseFloat(cs.borderRadius)>=12&&cs.boxShadow!=="none";});out.push(ok(topOk,"both top-level groups are paper cards with border, rounded corners and a soft shadow"));' +
+  'var nests=$$all(".bn-set-sec.is-nested");var nestOk=nests.length===8&&nests.every(function(s){var cs=getComputedStyle(s);return cs.borderTopStyle==="solid"&&parseFloat(cs.borderTopWidth)>=1&&parseFloat(cs.borderRadius)>=11&&cs.backgroundColor!=="rgba(0, 0, 0, 0)";});out.push(ok(nestOk,"all eight nested groups are inset cards with border, radius and a tinted surface"));' +
+  'var openBody=$$("#bn-set-body-account");out.push(ok(!!openBody&&parseFloat(getComputedStyle(openBody).borderTopWidth)>=1,"the open top card separates its header with a real divider"));' +
+  'var stepCards=tools?tools.querySelectorAll(":scope > .bn-account-step"):[];var stepOk=stepCards.length>=2&&Array.prototype.every.call(stepCards,function(c){var cs=getComputedStyle(c);var dis=c.getAttribute("data-disabled")==="true";return cs.borderTopStyle===(dis?"dashed":"solid")&&parseFloat(cs.borderTopWidth)>=1&&parseFloat(cs.borderRadius)>=8&&cs.backgroundColor!=="rgba(0, 0, 0, 0)";});out.push(ok(stepOk,"steps 01-04 are bordered cards, dashed only when unavailable"));' +
+  'var no1=s1?s1.querySelector(".bn-account-step-no"):null;var noCs=no1?getComputedStyle(no1):null;out.push(ok(!!noCs&&noCs.display.indexOf("flex")>=0&&no1.getBoundingClientRect().height>=20&&parseFloat(noCs.borderRadius)>=10,"step number is a compact rounded pill beside its title"));' +
+  'if(tools&&s1&&s2){var gridCs=getComputedStyle(tools);var cols=gridCs.gridTemplateColumns.split(" ").filter(Boolean);if(tools.clientWidth<=620){out.push(ok(gridCs.display==="grid"&&cols.length===1&&s2.getBoundingClientRect().top>=s1.getBoundingClientRect().bottom,"narrow settings stack numbered steps in one column (width="+Math.round(tools.clientWidth)+")"));}else{out.push(ok(gridCs.display==="grid"&&cols.length>=2,"wide settings keep numbered steps in a responsive grid (width="+Math.round(tools.clientWidth)+", columns="+cols.length+")"));}}' +
   'return out;')
 
 const PROBE_SETTINGS_OFF = P('var out=[];' +
@@ -476,7 +494,7 @@ const PROBE_ACCOUNT_SIGNED_OUT = P('var out=[];' + PROBE_SHELL +
   'out.push(ok(!!sign&&inView(sign)&&sign.textContent.trim()==="登录 B站账号","primary sign-in button is directly visible"));' +
   'out.push(ok(!!$$(".bn-account-state")&&$$(".bn-account-state").textContent.indexOf("未连接")>=0,"status chip honestly says not connected"));' +
   "out.push(ok(!tools,\"sync CTA and folder count stay hidden until signed in, avoiding conflicting account state\"));" +
-  "out.push(ok(!!ident&&!ident.classList.contains(\"is-compact\")&&getComputedStyle(ident).boxShadow===\"none\"&&getComputedStyle(acc).boxShadow===\"none\",\"signed-out identity uses a neutral surface without red rail\"));" +
+  "out.push(ok(!!ident&&!ident.classList.contains(\"is-compact\")&&getComputedStyle(ident).boxShadow===\"none\"&&getComputedStyle(acc).boxShadow.indexOf(\"inset\")<0,\"signed-out identity uses a neutral surface without red rail\"));" +
   'out.push(ok(!!acc&&acc.scrollWidth<=acc.clientWidth+1,"account hero does not overflow"));' +
   'return out;')
 
@@ -505,6 +523,11 @@ const PROBE_ACCOUNT_WRITES = P('var out=[];' + PROBE_SHELL +
   'var searches=$$all(".bn-account-write input[type=search]");out.push(ok(searches.length===2,"both video pickers carry a search input, got "+searches.length));' +
   'var buttons=$$all(".bn-account-write button");out.push(ok(buttons.length===7&&buttons.every(inView),"journal entry, refresh and five write buttons fit horizontally, got "+buttons.length));' +
   "var ident=$$(\".bn-account-ident\");out.push(ok(!!ident&&ident.classList.contains(\"is-compact\")&&h(ident)<=64&&getComputedStyle(ident).boxShadow===\"none\",\"expanded write group leaves identity compact on neutral surface without red rail: height=\"+h(ident)+\"px\"));" +
+  'var cards=$$all(".bn-account-write .bn-account-step");var cardBg=cards&&cards.length?getComputedStyle(cards[0].closest(".bn-set-sec")).backgroundColor:"";var cardOk=cards.length===5&&cards.every(function(c){var cs=getComputedStyle(c);return cs.borderTopStyle==="solid"&&parseFloat(cs.borderTopWidth)>=1&&parseFloat(cs.borderRadius)>=10&&cs.backgroundColor!=="rgba(0, 0, 0, 0)"&&cs.backgroundColor!==cardBg&&Array.prototype.every.call(c.querySelectorAll("button:disabled,input:disabled,select:disabled,textarea:disabled"),function(el){return parseFloat(getComputedStyle(el).opacity)>=0.99;});});out.push(ok(cardOk,"five write actions are distinct solid cards on the tinted group surface with full-opacity readable disabled labels"));' +
+  'var gapOk=true;for(var ci=1;ci<cards.length;ci++){var pg=cards[ci].getBoundingClientRect().top-cards[ci-1].getBoundingClientRect().bottom;if(pg<10||pg>16)gapOk=false;}out.push(ok(gapOk,"write cards are separated by a steady 10-16px gap"));' +
+  'var alignOk=cards.every(function(c){var grid=c.querySelector(".bn-account-write-grid");if(!grid)return true;var btn=grid.querySelector(".bn-btn");var fields=grid.querySelectorAll("input,select");if(!btn||!fields.length)return true;var b=btn.getBoundingClientRect();var mb=0;for(var fi=0;fi<fields.length;fi++){mb=Math.max(mb,fields[fi].getBoundingClientRect().bottom);}return b.top>=mb-1||Math.abs(b.bottom-mb)<=2;});out.push(ok(alignOk,"each submit button shares the bottom baseline of its card inputs"));' +
+  'var aw=null;var allN=$$all(".bn-set-sec.is-nested");for(var ni=0;ni<allN.length;ni++){if(allN[ni].getAttribute("data-settings-section")==="account.write")aw=allN[ni];}var awT=aw?aw.querySelector(":scope > .bn-set-sec-h .bn-set-sec-toggle"):null;var awB=aw?aw.querySelector(":scope > .bn-set-sec-body"):null;var lumOf=function(el){var s=getComputedStyle(el).backgroundColor;var m=s.replace(/[^0-9.,]/g," ").trim().split(/[ ,]+/).map(Number);var r=m[0],g=m[1],b=m[2];if(s.indexOf("color(srgb")<0){r/=255;g/=255;b/=255;}return 0.2126*r+0.7152*g+0.0722*b;};var headLum=awT?lumOf(awT):1,secLum=aw?lumOf(aw):0;out.push(ok(!!aw&&aw.classList.contains("is-open")&&!!awT&&headLum<secLum-0.01&&parseFloat(getComputedStyle(awB).borderTopWidth)>=1,"the open write group header is a visibly darker warm band than its body and divided by a real line: headerLum="+headLum.toFixed(3)+" sectionLum="+secLum.toFixed(3)));' +
+  'var bar=null;var embs=$$all(".bn-settings-embedded");for(var bi=0;bi<embs.length;bi++){if(embs[bi].getAttribute("data-part")==="accountWrites")bar=embs[bi];}var barCs=bar?getComputedStyle(bar):null;out.push(ok(!!barCs&&barCs.borderTopStyle==="solid"&&parseFloat(barCs.borderTopWidth)>=1&&parseFloat(barCs.borderRadius)>=8&&barCs.backgroundColor!=="rgba(0, 0, 0, 0)","account writes permission sits in a bordered pale licence strip"));' +
   'return out;')
 
 const PROBE_ACCOUNT_WRITE_GATE = P('var out=[];' + PROBE_SHELL +
@@ -1342,6 +1365,18 @@ export const PAGES = [
     probe: PROBE_KB_SOURCES
   },
   {
+    name: 'kb-source-link',
+    label: '知识库页：点击可用来源行进入未筛范围的笔记库',
+    theme: 'light',
+    viewports: ['1440x900', '900x800'],
+    scenario: { sources: KB_SOURCES, collections: KB_SOURCES_COLLECTIONS },
+    steps: ['openKb', 'chooseSource'],
+    expect: ['bn-pg-lib', 'data-page="library"', 'bn-lib-row'],
+    expectText: ['笔记库', '辣子鸡', '全部'],
+    expectAbsent: ['bn-pg-kb', 'data-open-source="bilibili"', 'bn-kb-table'],
+    probe: PROBE_KB_SOURCE_LINK
+  },
+  {
     name: 'palette',
     label: '命令面板（左栏搜索入口）',
     theme: 'light',
@@ -2078,6 +2113,7 @@ const STEPS = {
   openRailDrawer: function (runtime) { return runtime.click(byProp('data-fold', 'true')) },
   refreshWeb: function (runtime) { return runtime.click(byProp('data-web-action', 'refresh')) },
   chooseCollection: function (runtime) { return runtime.click(byProp('data-collection', 'fav_1')) },
+  chooseSource: function (runtime) { return runtime.click(byProp('data-open-source', 'bilibili')) },
   toggleRail: function (runtime) { return runtime.click(byProp('data-rail-toggle', 'bilibili')) },
   filterWait: function (runtime) { return runtime.click(byProp('data-lib-filter', 'wait')) },
   filterConf: function (runtime) { return runtime.click(byProp('data-lib-filter', 'conf')) },

@@ -1,0 +1,170 @@
+{
+  "version": "0.13.9",
+  "change": "知库来源总览：可用来源行整行点击进入未筛选笔记库",
+  "source": {
+    "client": {
+      "path": "plugin/client.js",
+      "bytes": 1296451,
+      "budgetBytes": 1300234,
+      "remainingBytes": 3783,
+      "sha256": "cfd33991b01d2d2b80611f2f2b5109ab57dedce443678fa46e7f394389faa0a0"
+    },
+    "unchanged": {
+      "plugin/src/tools.js": "ce9a37a8017e452144a7ed150032c52fcbcaef98ec622966b6526bd5d7679568",
+      "plugin/index.js": "5920e90eaef53af6f3a1223018b3c019fc9a2a4234bfc2f8f70334479c32ef47"
+    },
+    "behavior": [
+      "可用来源行（分组与单来源回退）是原生 button[type=button]，带 data-open-source；整行 onOpenSource -> openSourceLibrary -> selectCollection(null) -> library 根视图",
+      "写回 page:library、libraryCollectionId:null、libraryFilter:all、对应 readOrigin；清旧收藏夹范围",
+      "未接入来源不渲染；无 onOpenSource 时保持非交互行",
+      "i18n pbiKbOpenSource：打开「{name}」的笔记库 / Open the “{name}” note library"
+    ]
+  },
+  "tests": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "log": "本机 verify 日志仅留在临时目录，不随仓库发布",
+    "rules": {
+      "pass": 552,
+      "fail": 0,
+      "skipped": 0
+    },
+    "contracts": {
+      "pass": 6,
+      "total": 6
+    },
+    "clientSmoke": "PASS",
+    "i18nKeys": 1295,
+    "interaction": {
+      "pass": 120,
+      "fail": 0
+    },
+    "typecheck": "pass",
+    "chrome": {
+      "version": "157.0.8103.38",
+      "browserSmoke": {
+        "pass": 97,
+        "fail": 0,
+        "pageSkip": 0,
+        "keyboardOnlySkip": 9
+      },
+      "newScenario": "kb-source-link @ 1440x900 and 900x800",
+      "expandedProbe": "kb-sources (+4 probes)"
+    }
+  },
+  "archive": {
+    "path": "release/dsh-zhiku-0.13.9.tgz",
+    "bytes": 672452,
+    "files": 54,
+    "unpackedBytes": 2821708,
+    "sha256": "835c6965cd13274beb69a2fb7fce60d76e44690c1ea88ff3de72a5baa7b1558c",
+    "sha256File": "release/dsh-zhiku-0.13.9.tgz.sha256",
+    "checksumVerified": true,
+    "byteParity": "54/54 files identical to repository",
+    "rollbackRetained": "前一个公开版 v0.13.7 Release；本机另保留 0.13.8 归档仅用于回退测试",
+    "packagedReadmeSha256": "199252d9d4699bcca4225998132f8a5f8ca2eb1f15b69e1fb4474e744ed6d3c7"
+  },
+  "installed": {
+    "profile": "desktop",
+    "cli": "官方 CLI：dsh plugin --profile desktop remove dsh-zhiku，再 add 本版 tgz（仓库内 release/dsh-zhiku-0.13.9.tgz 的绝对路径）",
+    "exitCode": 0,
+    "backup": "安装前已备份 desktop profile 的 package.json、pnpm-lock.yaml、cordis.patch.yml（仅本机，不入库）",
+    "matchingRepository": [
+      "client.js",
+      "index.js",
+      "src/tools.js",
+      "README.md",
+      "package.json"
+    ],
+    "cordisPatchIdenticalToBackup": true,
+    "dependencyListOnlyDshZhikuVersionChanged": true,
+    "lockfileOnlyDshZhikuPathVersionIntegrityChanged": true,
+    "installNote": "安装与验收使用本机 DSH Desktop 0.3.0-rc.5；第三方插件的独立兼容告警不属于本包。"
+  },
+  "liveDesktop": {
+    "app": "DSH Desktop 0.3.0-rc.5",
+    "libraryState": "本机知库为空库",
+    "method": "读取 cua 无障碍树后，通过辅助功能 Invoke 激活知库总览的原生来源行按钮；未使用系统指针或系统键盘输入",
+    "before": {
+      "visibleHeading": "1 个来源",
+      "controlRole": "Button",
+      "name": "打开「B站笔记」的笔记库",
+      "dataOpenSource": "bilibili",
+      "bounds": {
+        "x": 629,
+        "y": 266,
+        "width": 894,
+        "height": 47
+      }
+    },
+    "after": {
+      "heading": "笔记库 0 篇笔记",
+      "filters": [
+        "全部 0 篇",
+        "待核 0 篇",
+        "冲突 0 篇"
+      ],
+      "emptyState": "还没有笔记",
+      "sourceRowStillPresent": false
+    },
+    "hoverObservedInLiveWindow": false,
+    "hoverNote": "后台 window-message 指针移动未触发真实 :hover；不把悬停样式声称为真机视觉实测。pointer/hover/active/focus 规则由样式断言和 Chrome 探针覆盖。",
+    "screenshotsNote": "两张真机截图只裁取知库插件区域（原窗口1920x1032，裁剪 x=280..1554,y=0..944，输出1275x945），已去掉宿主侧栏、对话区、用量与账号区。"
+  },
+  "evidence": [
+    {
+      "path": "docs/verification/zhiku-source-row-live-before-0.13.9.png",
+      "kind": "真实 DSH Desktop：点击前的来源总览",
+      "bytes": 54011,
+      "sha256": "3f96500eb795262612df9220eb4030969bfef0c45031efe9ad0232e37504c967"
+    },
+    {
+      "path": "docs/verification/zhiku-source-row-live-after-0.13.9.png",
+      "kind": "真实 DSH Desktop：辅助功能激活来源按钮后的空笔记库",
+      "bytes": 45998,
+      "sha256": "5ecdd1c85b78afa749091bc7094657707f4dddb7d9423ef984443bf6c7ee5dc1"
+    },
+    {
+      "path": "docs/verification/zhiku-source-row-chrome-overview-0.13.9.png",
+      "kind": "真实 Chrome 157 合成夹具：可用来源行 1440x900",
+      "bytes": 86913,
+      "sha256": "5317f26f37468ba12474ef956e3632904f4263be2abb8f1fc8b5f798f0ce8f5f"
+    },
+    {
+      "path": "docs/verification/zhiku-source-row-chrome-after-click-0.13.9.png",
+      "kind": "真实 Chrome 157 合成夹具：点击后未筛笔记库 1440x900",
+      "bytes": 75012,
+      "sha256": "af4752a5607cac03ce781d89784e58bae40e89e413cc3e981e054fc4d1b1ddf5"
+    },
+    {
+      "path": "docs/verification/zhiku-source-row-chrome-overview-compact-0.13.9.png",
+      "kind": "真实 Chrome 157 合成夹具：可用来源行 900x800",
+      "bytes": 76469,
+      "sha256": "3bfc504ff1e01efc1c524c32ec55b1865132f17491de454ea34a09ee3fe13e11"
+    },
+    {
+      "path": "docs/verification/zhiku-source-row-chrome-after-click-compact-0.13.9.png",
+      "kind": "真实 Chrome 157 合成夹具：点击后未筛笔记库 900x800",
+      "bytes": 52243,
+      "sha256": "c19ae77184e2bbc4431f4e75b78558cee2013670e8b7e84d8ef05ff4b818440c"
+    }
+  ],
+  "assets": {
+    "banner": {
+      "path": "assets/readme/banner.png",
+      "bytes": 105972,
+      "sha256": "c3e01556b4302bd962154717b434c7f230ae9155eb83e75505f6b0014bbbba8c"
+    },
+    "flow": {
+      "path": "assets/readme/flow.png",
+      "bytes": 315538,
+      "sha256": "92a3ed7d03520eb7d440b8b3e523e40559fae6e07c68479e2690b00578e11f73"
+    },
+    "note": "沿用 editorial/sunset 设计重渲，仅更新版本等文案"
+  },
+  "sanitization": "本清单只记录相对仓库路径、软件版本与哈希；不含本机用户名、绝对用户目录、凭据、会话或账号信息。",
+  "release": {
+    "npmPublish": false,
+    "githubReleaseTag": "v0.13.9"
+  }
+}

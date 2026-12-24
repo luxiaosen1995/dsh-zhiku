@@ -364,6 +364,44 @@ export function detectDataLayout(dataRoot) {
   }
 }
 
+
+/**
+ * True only when a legacy library root holds at least one real file.
+ *
+ * Old builds left empty flat skeletons (notes/, sources/, ...) inside
+ * node_modules or beside the checkout. Those directories still match
+ * detectDataLayout().hasData because it probes marker directories, but they
+ * are not a library waiting to be migrated. Treating them as pending data on a
+ * genuinely empty install blocked the v3 skeleton and produced a flat v2 root.
+ * Real legacy data (any file under a recognised library root) still counts and
+ * keeps the existing conservative migration-pending behaviour.
+ */
+export function legacyRootHasContent(root) {
+  const base = String(root ?? '')
+  if (!base) return false
+  try {
+    if (!fs.statSync(base).isDirectory()) return false
+  } catch {
+    return false
+  }
+  if (!detectDataLayout(base).hasData) return false
+  const stack = [base]
+  while (stack.length) {
+    const dir = stack.pop()
+    let entries = []
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (entry.isFile()) return true
+      if (entry.isDirectory() && !entry.isSymbolicLink()) stack.push(path.join(dir, entry.name))
+    }
+  }
+  return false
+}
+
 function isDirectory(candidate) {
   try {
     return fs.statSync(candidate).isDirectory()

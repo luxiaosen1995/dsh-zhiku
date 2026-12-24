@@ -1038,7 +1038,7 @@ test('SEC-02: a not-yet-bound host suspends scoped tools until services appear',
   const services = new Map()
   const scope = makeScopeContext({ services })
   const tools = scopeTools(scope, dataRoot)
-  assert.deepEqual(scope.activeNames(), ['bili_notes.status'])
+  assert.deepEqual(scope.activeNames(), [])
 
   const inside = fakeAgentAt(dataRoot)
   const outside = fakeAgentAt(path.join(path.dirname(dataRoot), 'outside'))
@@ -1066,7 +1066,7 @@ test('SEC-02: a not-yet-bound host suspends scoped tools until services appear',
   assert.equal(typeof tools.applyAgentToolScope, 'function')
 })
 
-test('SEC-02: an Agent scope without restrict() removes the heavy tools', (t) => {
+test('SEC-02: an Agent scope without restrict() removes every plugin tool', (t) => {
   const dataRoot = path.join(tempDir(t), 'B站笔记')
   const unRestrictable = fakeAgentAt(path.join(path.dirname(dataRoot), 'outside'), {
     restrictable: false,
@@ -1076,7 +1076,7 @@ test('SEC-02: an Agent scope without restrict() removes the heavy tools', (t) =>
   services.set('workingDirectory', { get: (session) => session.cwd })
   const scope = makeScopeContext({ services, enableInject: false })
   scopeTools(scope, dataRoot)
-  assert.deepEqual(scope.activeNames(), ['bili_notes.status'])
+  assert.deepEqual(scope.activeNames(), [])
 })
 
 test('SEC-02: disposing an Agent releases its deny; disposal lifts everything', (t) => {

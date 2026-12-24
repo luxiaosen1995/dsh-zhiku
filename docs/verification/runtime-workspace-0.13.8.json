@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.13.8",
+  "evidenceKind": "public-deidentified-summary",
+  "recordedOn": "2026-12-24",
+  "source": "重装后的真实 DSH Desktop 工作区运行态；原始会话投影与原始截图仅留本机，不入库。",
+  "sanitization": [
+    "删除会话 ID、工作区 ID、本机用户名与本机绝对路径、原始日志路径",
+    "不收录宿主侧栏、其他工作区与会话标题、用量计数、账号区域",
+    "将个人称呼改为中性表述；截图只保留当前插件状态与目录回执的局部内容"
+  ],
+  "workspaceRun": {
+    "location": "知库数据根内新建的独立测试会话",
+    "question": "你能帮我做什么？",
+    "modelFacing": {
+      "topLevelTools": [
+        "run_code"
+      ],
+      "note": "PTC 封装，插件工具位于 tools:sdk；全部 12 个插件工具对知库工作区 Agent 可见。",
+      "pluginTools": [
+        "bili_notes.status",
+        "bili_notes.catalog",
+        "bili_notes.run",
+        "bili_notes.poll",
+        "bili_notes.folders",
+        "bili_notes.rule",
+        "bili_notes.kb_search",
+        "bili_notes.transcript_lookup",
+        "bili_notes.templates",
+        "bili_notes.conventions",
+        "bili_notes.skills",
+        "knowledge.sources"
+      ]
+    },
+    "systemSections": {
+      "order": [
+        "harness:identity",
+        "deployment:persona-prefix",
+        "zhiku:workspace"
+      ],
+      "zhikuWorkspace": {
+        "orderRelative": 0,
+        "chars": 939
+      },
+      "toolsSdkChars": 130485
+    },
+    "observedAnswer": {
+      "locale": "zh-CN",
+      "chars": 1244,
+      "behavior": "先说明当前是知库，再分四类列出插件工具、写闸边界和开始方式，而不是只列通用编码或办公能力。",
+      "reportedState": {
+        "notes": 0,
+        "collections": 0,
+        "pendingReview": 0,
+        "noteMaking": true,
+        "allowDownloads": true,
+        "accountWrites": false,
+        "autoPolling": "disabled",
+        "missingDependencies": [
+          "OCR"
+        ]
+      }
+    }
+  },
+  "catalogRetest": {
+    "firstAttempt": {
+      "action": "list",
+      "ok": false,
+      "reason": "结果被宿主输出校验拒绝：value.version 未命中 oneOf 分支；schema 当时只允许 string 或 null，实际 CATALOG_VERSION 为整数 1。"
+    },
+    "afterFix": {
+      "action": "list",
+      "ok": true,
+      "version": 1,
+      "groups": [
+        {
+          "id": "g1",
+          "title": "读笔记",
+          "count": 4
+        },
+        {
+          "id": "g2",
+          "title": "核对证据",
+          "count": 4
+        },
+        {
+          "id": "g3",
+          "title": "配置轮询",
+          "count": 3
+        },
+        {
+          "id": "g4",
+          "title": "账号写入与回滚",
+          "count": 3
+        },
+        {
+          "id": "g5",
+          "title": "排障",
+          "count": 3
+        },
+        {
+          "id": "g6",
+          "title": "归档清理",
+          "count": 2
+        }
+      ],
+      "entryCount": 19
+    },
+    "outcome": "同一真实会话第 2 轮实际调用返回整数版本与六组目录；插件 src/tools.js 修复后哈希 ce9a37a8017e452144a7ed150032c52fcbcaef98ec622966b6526bd5d7679568，0.13.9 保持同一份工具实现。"
+  },
+  "screenshots": [
+    {
+      "file": "zhiku-workspace-status-live-0.13.8.png",
+      "width": 920,
+      "height": 236,
+      "bytes": 37952,
+      "sha256": "523007840b1f2e16f3c92cc65ed91d542da4ea186f270617ae970d0ff5210623",
+      "scope": "真实桌面局部：回答中的「当前工作区实况」，只显示来源、写闸、轮询与依赖状态。裁剪后未保留宿主栏、称呼、用量或账号。"
+    },
+    {
+      "file": "zhiku-workspace-catalog-live-0.13.8.png",
+      "width": 1030,
+      "height": 700,
+      "bytes": 39068,
+      "sha256": "f1d3dcdb650b269787c0e3ba006562e0f2e05ecb2766384c3f0b6a76893ca256",
+      "scope": "真实桌面局部：询问目录的测试消息、整数版本 1、六组名称与条目数、成功返回结论。裁剪后未保留宿主栏、用量或账号。"
+    }
+  ],
+  "notPublished": [
+    "原始会话 ID 与会话投影",
+    "含个人工作区列表、用量或账号区域的原始截图",
+    "本机用户名路径、原始日志与安装备份路径"
+  ]
+}

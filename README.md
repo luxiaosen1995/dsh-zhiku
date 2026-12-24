@@ -1,7 +1,7 @@
 <p align="center"><img src="./assets/readme/banner.png" width="100%" alt="知库 dsh-zhiku —— 把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记"></p>
 
 <p align="center">
-  <img alt="Version 0.13.7" src="https://img.shields.io/badge/version-0.13.7-C86432?style=flat-square">
+  <img alt="Version 0.13.9" src="https://img.shields.io/badge/version-0.13.9-C86432?style=flat-square">
   <img alt="DeepSeek Harness ^0.3.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1-4D6BFE?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/data-local--first-47725E?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-2F855A?style=flat-square">
@@ -17,7 +17,7 @@
 
 只有一处来源的说法不会冒充多方证实；互相矛盾的说法分开保留各自出处，不揉成一段确定答案。
 
-> **0.13.7 设置页收为两大块，侧栏名字跟随收藏夹。** 外层只保留「账号登录与操作」（置顶）与「笔记操作」两张主卡，账号写操作、笔记生成、允许下载开关直接放在对应操作组顶部；已登录身份条改为中性浅色面与墨绿胶囊，未登录稳态不再露出同步黑按钮。收藏夹对应的本机工作区显示名自动同步为中文名，磁盘目录 `fav_<id>` 不变。
+> **0.13.9：来源总览里的「B站笔记」整行可点，直接进笔记库。** 鼠标点编号、标题、类型或计数都算，不用再找小箭头；从收藏夹筛选回到总览后再点，进入的是清掉收藏夹范围的「笔记库」，与从侧栏进入相同。悬停有纸底与酒红下划线，Tab 聚焦后有清楚的焦点环，Enter / Space 由原生按钮直接触发；未接入的来源仍不显示为来源行，也不可点。0.13.8 的分来源目录、设置页纸卡分层与知库工作区工具隔离继续保留。
 
 ## 2. 能做什么
 
@@ -34,7 +34,7 @@
 
 ## 3. 真机截图
 
-下面三张真机图展示总览、阅读证据与模板库，均拍自 **Windows 上的 DSH Desktop 浅色界面，最终安装的 0.13.4 包**；所展示的三个页面自 0.13.4 起未改动。0.13.5 至 0.13.7 改版的是设置页，它由真实 Chrome 的合成回归在桌面、紧凑与极窄主区下验证，不冒充 DSH Desktop 真机截图。画面里的「辣子鸡：复炸、糍粑辣椒与一撮糖」是随包分发的**合成演示数据**（`fixtures/demo-lajizi.json`，`demo: true`，来源标注「演示来源（未绑定 UP 主）」），不是真实 UP 主视频的证据，也不是真实 B 站账号的数据。真机图只裁取知库插件区域，已去掉宿主侧栏、对话区与底部账号区，未做内容重绘。
+下面三张真机图展示总览、阅读证据与模板库，均拍自 **Windows 上的 DSH Desktop 浅色界面，最终安装的 0.13.4 包**，它们作为当时的产品外观留档。0.13.5 至 0.13.8 改版的是设置页，它由真实 Chrome 的合成回归在桌面、紧凑与极窄主区下验证，不冒充 DSH Desktop 真机截图。0.13.9 把总览的可用来源行从静态 `div` 改为原生按钮并增加悬停／按下反馈，默认静态排版保持；相关真机与真实 Chrome 验证见下文与第 9 节。画面里的「辣子鸡：复炸、糍粑辣椒与一撮糖」是随包分发的**合成演示数据**（`fixtures/demo-lajizi.json`，`demo: true`，来源标注「演示来源（未绑定 UP 主）」），不是真实 UP 主视频的证据，也不是真实 B 站账号的数据。真机图只裁取知库插件区域，已去掉宿主侧栏、对话区与底部账号区，未做内容重绘。另有经去敏处理的 **0.13.8 运行态验收局部截图**与[脱敏摘要](./docs/verification/runtime-workspace-0.13.8.json)保存在 [docs/verification](./docs/verification/)：只保留[工作区状态](./docs/verification/zhiku-workspace-status-live-0.13.8.png)与修复后 `bili_notes.catalog` 的[目录回执](./docs/verification/zhiku-workspace-catalog-live-0.13.8.png)两段真实桌面主内容，已去掉宿主侧栏、个人称呼、其他工作区、用量与账户区域；原始截图与会话投影不入库。它们只证明当时的工作区提示与目录运行态，不用作设置页视觉证据。本次 0.13.9 还在安装后的真实 DSH Desktop 中打开知库总览，用辅助功能激活那一行按钮：点击前宿主可读到整行的 `Button "打开「B站笔记」的笔记库"`，激活后界面从「1 个来源」切到「笔记库 0 篇笔记」，筛选条为「全部 / 待核 / 冲突」；库为空所以正文显示「还没有笔记」，不是跳转失败。两张只裁取知库插件区域的图见 [点击前的来源总览](./docs/verification/zhiku-source-row-live-before-0.13.9.png) 与 [点击后的笔记库](./docs/verification/zhiku-source-row-live-after-0.13.9.png)，已去掉宿主侧栏、对话区、用量计数与底部账号区。
 
 **总览：来源、待核/冲突与最近笔记在同一页。**
 
@@ -50,33 +50,35 @@
 
 ## 4. 快速开始
 
-插件只通过 GitHub Release 分发，不发布到 npm。到 [v0.13.7 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.7) 下载 `dsh-zhiku-0.13.7.tgz`，在 PowerShell 里把它加到 DSH 的 `desktop` profile：
+插件只通过 GitHub Release 分发，不发布到 npm。到 [v0.13.9 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 下载 `dsh-zhiku-0.13.9.tgz` 与校验文件，在 PowerShell 里把它加到 DSH 的 `desktop` profile：
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.9.tgz
 ```
 
-安装完**完全退出并重新打开 DSH Desktop**，侧栏会出现「知库」。第一次启动是空库，不包含任何真实账号的收藏或笔记。升级旧安装时先移除再添加：
+安装完**完全退出并重新打开 DSH Desktop**，侧栏会出现「知库」。第一次启动是空库，插件直接生成 `知库/B站笔记` 等 v3 分来源目录，不包含任何真实账号的收藏或笔记。升级旧安装时先移除再添加（保留旧包即可回滚）：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.9.tgz
 ```
 
 | 安装项 | 说明 |
 |---|---|
 | DSH 版本 | `^0.3.0-rc.1` |
-| 发布包 | `dsh-zhiku-0.13.7.tgz`，666,869 字节，54 个文件，解包约 2.8 MB（2,803,648 字节） |
-| SHA-256 | `8337ca07a55f928f250fd88a28b41dbd9d5d4bb394b7958db3a81e20b490c76a` |
-| 校验文件 | Release 同时附 `dsh-zhiku-0.13.7.tgz.sha256`；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.13.7.tgz -Algorithm SHA256).Hash` 对照 |
+| 发布包 | `dsh-zhiku-0.13.9.tgz`，672,452 字节，54 个文件，解包约 2.8 MB（2,821,708 字节） |
+| SHA-256 | `835c6965cd13274beb69a2fb7fce60d76e44690c1ea88ff3de72a5baa7b1558c` |
+| 校验文件 | 同时附 `dsh-zhiku-0.13.9.tgz.sha256`；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.13.9.tgz -Algorithm SHA256).Hash` 对照 |
+| 回滚 | 前一个公开版 [v0.13.7 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.7) 保留；需要时下载旧包，先 remove 再用同一 `dsh plugin add` 命令装回 |
 | 包内内容 | 运行所需的服务端模块、`client.js`、图标、模板配置、迁移辅助脚本、合成 demo fixture、README 与 MIT LICENSE；不含测试、开发文档、截图或日志 |
 
 ## 5. 怎么用
 
-1. **打开知库。** 从 DSH 侧栏进入，首次是空库。中间的「模板」可以看五套结构；「设置」页顶部先处理账号登录，再按阅读、判断与信源、无字幕转写、证据与备份、画面与版本、更多逐组调整。开关即时生效，数值项点「保存」后生效，数据位置在「更多」里。
+1. **打开知库。** 从 DSH 侧栏进入，首次是空库。中间的「模板」可以看五套结构；「设置」页默认展开「账号登录与操作」与「笔记操作」两张主卡：账号卡先处理登录、同步与重复检查，收藏夹与视频写入、收藏夹轮询各收在内层子组；笔记卡内按判断与信源、阅读、无字幕转写、证据、画面与版本、知库文件夹分组。内层默认收起，可单组或全部展开；开关即时生效，数值项点「保存」后生效，数据位置在「知库文件夹」。
 2. **接入 B 站收藏夹。** 在「设置」页「账号登录与操作」卡点登录或「切换账号」，选择扫码或导入 Cookie。登录后「01 同步收藏夹」「02 检查重复收藏」直接可见；需要写入或轮询时，展开内层「收藏夹与视频写入」或「收藏夹轮询」。账号写操作默认关闭；点提示上的「去开启」会展开该组并聚焦真实开关（只导航，不代你启用，也不绕过确认）。开启后，新建、重命名、移动或取消收藏仍会先给出预览，由人确认。查看日志、撤销与刷新在「收藏夹与视频写入」组内直接可用。收藏夹对应的本机工作区显示名也会自动同步为收藏夹中文名（磁盘目录 `fav_<id>` 保持不变，不影响会话绑定）。
-3. **在知库里让 DSH 干活。** 知识库数据根或其子目录对应的对话里，模型通过知库注册的工具取材、写作、修改与检索。例如：「把这条收藏做成做法型笔记，步骤要带原声时间码；只有一条来源的单独标待核。」换到别的目录，写入类工具会拒绝。
+3. **在知库里让 DSH 干活。** 知库数据根或其子目录对应的对话里，Agent 会看到一段知库工作区说明和全部 12 个插件工具，模型通过它们取材、写作、修改与检索。直接问「你能帮我做什么？」，它应先说明这里是知库、能管理 B站收藏夹并做可回查原片秒数的证据笔记，再列出 `bili_notes.run`、`folders`、`rule`、`kb_search`、`transcript_lookup` 等插件能力，而不是只报通用编码／办公能力。例如：「把这条收藏做成做法型笔记，步骤要带原声时间码；只有一条来源的单独标待核。」换到其他目录的对话，宿主会隐藏并拒绝全部 12 个插件工具（连只读的 `status` 也一样），也不会注入这段工作区说明；涉及账号的原子写入始终只在设置页预览并由人确认。
 4. **阅读并追问。** 正文按模板排版，句末时间码和右侧证据栏指向同一条证据卡。导出时可带出处；也可以点「在对话里追问」，把这一段证据带回 DSH。
+5. **从来源总览进入笔记库。** 「知库」总览的来源表里，点可用来源「B站笔记」的任意一列（编号、标题、类型、计数都算）都能进入笔记库；整行是原生按钮，也可用 Tab 聚焦后按 Enter 或 Space。若点前带着某个收藏夹筛选，跳转会清掉收藏夹范围，只保留来源和全部笔记。未接入的来源不显示为行，也不会出现可点占位。
 
 ## 6. 从收藏到可回查的笔记
 
@@ -121,11 +123,13 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 | 康奈尔式 | 课程、讲座、阅读类视频 | 线索问题、右侧笔记、底部摘要；摘录与自己的话分开 |
 | 时间轴型 | 访谈、圆桌、播客切片 | 按人或话题整理时间轴节点，只留关键金句并带秒数，末尾给行动点 |
 
-插件注册 12 个 DSH 工具。`bili_notes.status` 全局可查状态；其余工具只在知库数据根或其子目录工作区可用，数据根之外按 fail-closed 处理。模型的常规入口是任务与查询，原子账号写操作不直接暴露给模型。
+插件注册 12 个 DSH 工具，**没有任何全局可见的插件工具**。包括只读的 `bili_notes.status`、`bili_notes.catalog`、`bili_notes.kb_search`、`bili_notes.transcript_lookup` 与 `knowledge.sources` 在内，全部只在知库数据根或其子目录工作区对 Agent 可见；数据根之外的 Agent 会被宿主按作用域拒绝并隐藏全部 12 个工具，服务或目录无法核实时按 fail-closed 处理。
+
+`plugin/src/tools.js` 的 `WORKSPACE_GUIDANCE` 通过宿主原生 `guidance` 挂在 `bili_notes.status` 上（系统段 `zhiku:workspace`，order 0，与部署人设前缀同序）：它只在查看的 Agent 能实际解析该工具时渲染，与工具同生同灭。说明明确当前目录是知库而不是普通代码仓库，介绍其管理 B站收藏夹、整理可回查原片秒数证据笔记的用途，逐项列出 12 个工具能做什么，并要求回答「你能帮我做什么？」时先介绍知库、再列出插件工具，具体任务先调用合适工具。原子账号写操作仍不直接暴露给模型。
 
 | 工具 | 用途 |
 |---|---|
-| `bili_notes.status` | 查看依赖、工作区、写闸、服务状态与最近任务 |
+| `bili_notes.status` | 在知库工作区内查看依赖、工作区、写闸、服务状态与最近任务；同时承载工作区说明的挂载 |
 | `bili_notes.run` / `bili_notes.poll` | 创建并轮询取材、生成笔记或管理任务 |
 | `bili_notes.kb_search` | 在本地知识库中检索笔记与证据 |
 | `bili_notes.transcript_lookup` | 按视频与时间段查原话与转写 |
@@ -139,7 +143,7 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 | 项目 | 默认位置或取值 |
 |---|---|
 | 插件数据父目录 | `~/.dsh/plugin-data/dsh-zhiku`，遵循 `DSH_HOME` |
-| 知库数据根 | `~/.dsh/plugin-data/dsh-zhiku/知库`，可在设置里迁移；下面按来源分目录，B 站笔记在 `B站笔记` 下 |
+| 知库数据根 | `~/.dsh/plugin-data/dsh-zhiku/知库`，可在设置里迁移；新装直接生成 v3 分来源目录：B 站笔记在 `B站笔记/` 下，`小红书笔记/` 目前是占位；只有空目录的旧版残留不算旧数据、不阻断 v3，也不自动删除 |
 | 可编辑数据 | `templates/` 内置模板与提示词、`notes/` 笔记 JSON 与 Markdown、`sources/` 来源快照、`collections/` 收藏夹索引；另有版本、回收站、任务与写闸状态 |
 | 凭据 | B 站 Cookie 与登录态由 DSH 宿主凭据服务保存；知库目录只存非敏感状态，拒绝写入凭据形态的文件 |
 | 来源注册表 | `bilibili` 可用；`xhs` 目前只是占位，调用返回 `SOURCE_UNAVAILABLE` |
@@ -148,24 +152,25 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
 
 ## 9. 本次变更与验证
 
-**两大块布局与开关跟随操作。** 设置页外层收为「账号登录与操作」（置顶）与「笔记操作」两张默认展开的主卡，内层子组默认收起、带单行摘要，右上角「全部展开 / 全部收起」记忆偏好。撤掉独立的「写入许可」筐：「账号写操作」放在「收藏夹与视频写入」顶部，「笔记生成」放在「判断与信源」顶部，「允许下载」放在「网页存档」顶部。已登录时同步收藏夹、检查重复收藏直接可见；未登录稳态只显示登录引导。
+**行本身是入口，不再只有行内某个名字可点。** 来源总览里可进入的「B站笔记」原先只是普通 `div`：没有点击处理器、按钮角色或键盘入口，所以尽管它列在来源表里，点整行没有反应。0.13.9 把所有可用来源行改成原生 `<button type="button">`，分组模式（可用来源与未接入占位共存）和仅一个来源时的回退行都覆盖。整行保留原来的网格与换行边界，编号、标题、类型和三个计数都属于同一个命中区，不需要瞄准文字或另找箭头。
 
-**身份条去红与写入禁用态统一。** 已登录身份条改为浅色中性面与墨绿「已连接」胶囊，酒红只保留给账号写入门控警示与二次确认。账号写操作关闭时，写表单的输入框、下拉与写按钮统一浅灰禁用样式；「查看日志 / 撤销」与刷新照常可用。「去开启」只展开并聚焦真实开关，不发送 `set_gate`，也不绕过确认。
+**点击进入未筛选的笔记库，并清掉旧收藏夹范围。** `KbPage` 新增 `onOpenSource`；Workbench 的 `openSourceLibrary` 复用 `selectCollection(null)`，写回 `page: 'library'`、`libraryCollectionId: null`、`libraryFilter: 'all'` 与对应 `readOrigin`，同时关闭抽屉。这不是新造一页或增加按来源过滤：从收藏夹筛选 `fav_1` 回到总览再点来源，旧的收藏夹范围会被清掉，未归入该收藏夹的笔记也重新可见。来源注册表、后端接口、工具作用域、设置页与 `src/tools.js` 均未改；目前只打开了现有唯一可用来源对应的笔记库根视图，没有新增多来源独立列表。
 
-**收藏夹工作区显示中文名。** 插件在启动和读取数据后把本机收藏夹工作区的显示名同步为收藏夹标题（如「默认收藏夹」「餐饮」），并随数据刷新补齐；磁盘目录仍是 `fav_<id>`，不影响会话目录绑定。重名冲突等宿主拒绝情况静默跳过。
+**可发现、可聚焦，未接入仍不可点。** 可用行新增 `bn-kb-source--link`：整行显示 `cursor:pointer`，悬停时铺暖纸浅底，来源标题转酒红并加下划线，按下有即时的暖灰底；原生按钮在 Tab 顺序内，沿用既有 2px 酒红 `:focus-visible` 外环，Enter / Space 由浏览器原生触发点击。鼠标提示与无障碍名称在中英文分别是「打开「B站笔记」的笔记库」与 `Open the “B站笔记” note library`（i18n 新增 `pbiKbOpenSource`，共 1,295 项）。未接入来源（如 `xhs`）继续不渲染为行，不出现可点占位；调用方不提供 `onOpenSource` 时保留非交互行，不会生成死按钮。
 
-| 验证项 | 结果 |
+| 验证项 | 0.13.9 实测 |
 |---|---|
-| 客户端字节预算 | `client.js` 1,286,058 / 1,300,234 B，余量 14,176 B；SHA-256 `b55428561e8ebbf6e754da1e0058f143819992c76aaa679cd7cbc67bc80e5a3b` |
-| 插件包与契约测试 | 6 / 6 通过 |
-| Node 规则测试 | 551 pass，0 fail，0 skipped |
-| 客户端文案冒烟 | PASS，i18n 1,294 项 |
-| 交互回归 | 119 pass，0 fail；覆盖两大块默认展开与内层摘要、开关在对应子组可见、写表单禁用态、日志可用与门控文案 |
-| 真实 Chrome browser-smoke | Chrome 157.0.8103.38：95 pass，0 fail，0 page skip；新增「笔记生成」「允许下载」开关位置场景，另有 9 个 keyboard-only 静态项 SKIP，不计为通过 |
-| 工作区标题同步 | 真实 DSH Desktop 客户端经热替换加载后自动调用 `workspaces.rename`，宿主 `workspace.json` 中 4 个 `fav_*` 标题实测改为「餐饮 / 笔记软件 / NAS相关 / 默认收藏夹」，磁盘目录与会话绑定未变 |
-| 类型检查 | `npm run typecheck` 通过 |
+| 客户端字节预算 | `client.js` 1,296,451 / 1,300,234 B，余量 3,783 B（较 0.13.8 增加 1,967 B，预算未扩）；SHA-256 `cfd33991b01d2d2b80611f2f2b5109ab57dedce443678fa46e7f394389faa0a0` |
+| 插件包与契约测试 | 插件契约 6 / 6 通过；`npm run typecheck` 通过；`plugin/src/tools.js`、`plugin/index.js` 内容与 0.13.8 相同 |
+| Node 规则测试 | 552 pass，0 fail，0 skipped |
+| 客户端文案冒烟 | PASS，i18n 1,295 项；新增可用来源行原生按钮、`type="button"`、键盘可达标记、完整标签、整行回调、分组／回退两种布局、无回调静态回退、中英文提示与 pointer／hover／active／focus 规则断言 |
+| 交互回归 | 120 pass，0 fail；新增真实 Workbench 用例：默认回退与注入分组两种来源都从整行点击进入 `data-page="library"`，旧 `fav_1` 收藏夹标签及清除按钮消失，全部笔记可见；只出现允许的只读刷新，无写入调用 |
+| 真实 Chrome browser-smoke | Chrome 157.0.8103.38：97 pass，0 fail，0 page skip；既有 `kb-sources` 新增 4 个探针，检查原生启用按钮、Tab 顺序、`data-open-source`、中文 aria-label／title、整行命中区宽高、`cursor:pointer` 与左对齐；新增 `kb-source-link` 场景在 1440×900 和 900×800 从总览点击到笔记库，核对两篇夹具笔记、无收藏夹范围标签／清除按钮、面包屑回到未筛笔记库；9 个既有 keyboard-only 静态项仍 SKIP，不计为通过。Chrome 桌面与紧凑的前后截图见 [总览 1440×900](./docs/verification/zhiku-source-row-chrome-overview-0.13.9.png)、[点击后的笔记库 1440×900](./docs/verification/zhiku-source-row-chrome-after-click-0.13.9.png)、[总览 900×800](./docs/verification/zhiku-source-row-chrome-overview-compact-0.13.9.png)、[点击后的笔记库 900×800](./docs/verification/zhiku-source-row-chrome-after-click-compact-0.13.9.png)；均为合成夹具，不是真实账号数据 |
+| 归档包 | [v0.13.9 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 的 `dsh-zhiku-0.13.9.tgz`：672,452 字节、54 个文件、解包 2,821,708 字节；SHA-256 `835c6965cd13274beb69a2fb7fce60d76e44690c1ea88ff3de72a5baa7b1558c`；同时附 `.sha256`，`sha256sum -c` 通过；解包后的 54 个文件与仓库逐字节一致（0 差异），前一个公开版 `0.13.7` 保留作回滚 |
+| 安装与运行态 | Windows 本机 DSH Desktop 0.3.0-rc.5：安装前备份 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`（备份仅留本机、不入库）；用官方 CLI 对 `desktop` profile 先 remove 再 add 本版 tgz，退出码 0。安装后的 `client.js`、`index.js`、`src/tools.js`、`README.md`、`package.json` 与仓库 SHA-256 逐一相同；`cordis.patch.yml` 与备份逐字节相同，依赖列表只把 `dsh-zhiku` 从 0.13.8 指向 0.13.9，lockfile 只改本包的路径、版本和 integrity。运行中的 DSH Desktop 从固定入口打开知库总览，宿主无障碍树实际出现 `Button "打开「B站笔记」的笔记库"`，边界 894×47 覆盖整行；通过该按钮的辅助功能操作激活后，界面显示「笔记库 0 篇笔记」「全部 / 待核 / 冲突」「还没有笔记」，来源行从树中消失。裁去宿主区域的点击前／后真机图见第 3 节。安装日志中原有的其他插件兼容告警与本包无关 |
+| 发布范围 | 自 v0.13.7 以来的累计改动随 v0.13.9 提交、推送并发布到 GitHub Release；不发布到 npm，归档只通过 Release 分发。真机验收由无障碍按钮操作触发，没有用系统指针做真实鼠标移动，因此悬停／按下和读屏器的完整实测不作宣称；真实点击路径、命中区和指针光标由真实 Chrome 合成回归、Node 交互回归与样式断言覆盖。0.13.9 的本机库为空，真机证明的是实际导航与空态，有笔记时的完整列表由 Chrome 合成夹具与交互回归证明 |
 
-完整变更见 [CHANGELOG.md](./CHANGELOG.md)。插件包内也有独立的 [包说明](./plugin/README.md)。
+完整变更另见 [CHANGELOG.md](./CHANGELOG.md)，插件包内也有独立的 [包说明](./plugin/README.md)。此前 0.13.8 的分来源目录、设置页分层与知库工作区工具隔离说明归档在同文件的历史记录中。
 
 ## 10. 从源码开发与边界
 
@@ -183,17 +188,17 @@ npm run verify
 ```powershell
 cd .\plugin
 npm pack --ignore-scripts
-dsh plugin --profile desktop add .\dsh-zhiku-0.13.7.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.13.9.tgz
 ```
 
 | 边界 | 说明 |
 |---|---|
-| 真机覆盖 | 上面的三张截图来自 Windows DSH Desktop 浅色主题的 0.13.4 安装包，所展示的总览、证据与模板页自 0.13.4 未改；0.13.5 至 0.13.7 的设置页改版由真实 Chrome 的合成回归覆盖，没有新增 0.13.7 真机截图，不冒充 DSH Desktop 真机验收。暗色与冷色宿主样式同样由 Chrome 合成回归覆盖，不冒充实机暗色验收。 |
-| 自动化范围 | 9 个 keyboard-only 静态项目前 SKIP，未算通过；真实 Chrome 的 95 项是浏览器冒烟与定向检查，不等同于所有分辨率、系统或真实宿主里的键盘穷举。 |
+| 真机覆盖 | 新功能的两张 DSH Desktop 真机图拍自最终安装的 0.13.9：真实点击路径由宿主无障碍树中的整行原生按钮激活前后记录，只裁取知库插件区域，不含宿主侧栏、对话区、用量与账号区，库为空所以目标页显示「还没有笔记」。上面的三张总览、证据与模板产品图仍来自 0.13.4；0.13.5 至 0.13.8 的设置页改版由真实 Chrome 合成回归覆盖，不冒充这版的 DSH 真机截图。另有 `docs/verification/` 中 0.13.8 的去敏运行态摘要与两张局部真机图、0.13.9 的两张真机图、四张 Chrome 合成夹具图，按各自来源使用，不互相替代；未用系统鼠标或读屏器穷举悬停、按下与实际键盘输入。 |
+| 自动化范围 | 9 个 keyboard-only 静态项目前 SKIP，未算通过；真实 Chrome 的 97 项是浏览器冒烟与定向检查，不等同于所有分辨率、系统或真实宿主里的输入穷举。0.13.9 新增真实安装 DSH 的空库点击验收；有笔记时的两行夹具、清收藏夹范围和不同宽度由自动化覆盖。 |
 | 多信源范围 | 一篇笔记围绕一个视频任务整合允许的材料；不会自动合并多个独立视频。联网档依赖默认模型自带搜索，外部网页引用是未逐页核验的模型报告、不计作独立佐证；分级标注不替代人工事实核查。 |
 | 真实账号写入 | 线上收藏夹与账号操作取决于 B 站接口、登录态和宿主注入的凭据。离线演示、合成数据和干跑成功不能证明某个真实账号此刻可以写入。 |
 | 未接入的能力 | 小红书来源仍是注册表占位；OCR 帧识别暂未接入；没有可靠字幕且未启用转写时，不保证能生成带时间码的完整笔记。 |
-| 合成演示不等于真实证据 | `demo: true` 的辣子鸡笔记用于展示界面、模板与证据结构。它不是任何真实视频的笔记，不能拿来佐证真实做菜结论。真机截图中的账号区已裁去，复现安装后看到的是你自己的本地空库。 |
+| 合成演示不等于真实证据 | `demo: true` 的辣子鸡笔记用于展示界面、模板与证据结构。它不是任何真实视频的笔记，不能拿来佐证真实做菜结论。上面三张 0.13.4 产品真机图中的账号区已裁去，复现安装后看到的是你自己的本地空库；公开的 0.13.8 运行态局部截图只保留插件工作区状态与目录回执，不含原始会话信息、个人称呼、其他工作区、用量或账号区域。 |
 
 ## 11. License
 

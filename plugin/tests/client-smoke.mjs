@@ -6021,6 +6021,75 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   storage.delete('bili-notes.hostView.v2')
 }
 
+// A flat (v2) library shares its data root as the source root. The source
+// target must reuse the root workspace title so it never renames 知库 to
+// B站笔记; the source scope still owns its own chat session.
+{
+  const C1 = statefulModule.__test
+  storage.delete('bili-notes.sessions.v2')
+  const rootPath = 'C:/data/知库'
+  const flatData = {
+    workspace: { dataRoot: rootPath, path: rootPath, title: '知库', id: 'ws-flat' },
+    sources: [{ id: 'bilibili', title: 'B站笔记', available: true, root: rootPath, collections: [{ id: 'fav_food', title: '餐饮', dir: '餐饮' }] }]
+  }
+  const flatTargets = C1.chatTargetsFromBootstrap(flatData)
+  assert.equal(flatTargets.kb.title, '知库')
+  assert.equal(flatTargets['source:bilibili'].path, rootPath, 'flat v2 source shares the data root path')
+  assert.equal(flatTargets['source:bilibili'].title, '知库', 'flat v2 source reuses the root workspace title')
+  assert.equal(flatTargets['collection:fav_food'].path, rootPath + '/收藏夹/餐饮', 'favourites still get their own folder target')
+
+  const norm = (value) => String(value || '').toLowerCase()
+  const flatItems = [{ workspaceId: 'ws-flat', path: rootPath, title: '知库', sessionIds: [] }]
+  const flatRenamed = []
+  const flatRows = {}
+  let flatCurrent = ''
+  let flatSeq = 0
+  let flatWsSeq = 0
+  const flatWorkspaces = {
+    list: { getSnapshot: () => ({ items: flatItems, archivedSessionIds: [] }) },
+    create: async ({ path }) => {
+      const hit = flatItems.find((item) => norm(item.path) === norm(path))
+      if (hit) return hit
+      const record = { workspaceId: 'ws-fav-' + (++flatWsSeq), path, title: String(path).split('/').pop(), sessionIds: [] }
+      flatItems.push(record)
+      return record
+    },
+    rename: async (workspaceId, title) => {
+      const ws = flatItems.find((item) => item.workspaceId === workspaceId)
+      ws.title = title
+      flatRenamed.push({ workspaceId, title })
+      return ws
+    }
+  }
+  const flatSessions = { list: { getSnapshot: () => ({ ids: Object.keys(flatRows), byId: flatRows, current: flatCurrent }) } }
+  const flatUi = {
+    selection: { getSnapshot: () => ({ sessionId: flatCurrent }) },
+    openSession: async (id) => { flatCurrent = id; return { ok: true } },
+    connectWorkspace: async (workspaceId) => {
+      const ws = flatItems.find((item) => item.workspaceId === workspaceId)
+      const id = 's-flat-' + (++flatSeq)
+      flatRows[id] = { id, cwd: ws.path, title: '', updatedAt: new Date().toISOString() }
+      ws.sessionIds.push(id)
+      return id
+    },
+    view: { setGroupBy() {}, setGroupExpanded() {} }
+  }
+  const flatCtx = { get: (name) => ({ sessions: flatSessions, uiWorkspace: flatUi, workspaces: flatWorkspaces }[name]) }
+  const flatCompanion = C1.createChatCompanion(flatCtx, { split: { open: async () => ({ ok: true, active: true }) }, selectHostPanel: () => {}, waitReady: async () => true })
+  const preparedFlat = await flatCompanion.prepare(flatData)
+  assert.equal(preparedFlat.ok, true)
+  assert.equal(flatItems[0].title, '知库', 'prepare never renames the flat data root to B站笔记')
+  assert.equal(flatRenamed.length, 0, 'no rename is issued for the shared root path')
+  const flatOpened = await flatCompanion.open('source:bilibili', flatData)
+  assert.equal(flatOpened.ok, true, JSON.stringify(flatOpened))
+  assert.equal(flatRows[flatOpened.id].cwd, rootPath, 'the flat source chat stays in the root workspace')
+  assert.equal(flatItems[0].title, '知库', 'opening the source chat keeps the root workspace title')
+  await flatCompanion.syncTitles(flatData)
+  assert.equal(flatItems[0].title, '知库', 'background title sync also leaves the root title alone')
+  assert.equal(flatRenamed.some((row) => row.workspaceId === 'ws-flat'), false)
+  storage.delete('bili-notes.sessions.v2')
+}
+
 // The top-right button reflects whether the chat is open, and clicking it from
 // the full-width shell asks the companion to open the current scope.
 {
@@ -6100,6 +6169,56 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   assert.equal(arrowButtons.length, 2, 'the trailing 打开 → buttons stay as a second affordance')
   assert.ok(css.includes('.bn-root--paper .bn-kb-item-link:hover b{color:var(--bn-red);text-decoration:underline'), 'title links get a visible hover affordance')
   assert.ok(css.includes('.bn-root--paper .bn-kb-item-link:focus-visible{outline:2px solid var(--bn-red)'), 'title links keep a keyboard focus ring')
+}
+
+// Source overview rows: every available source is a real button that asks the
+// workbench to open its note library; unavailable placeholders never render.
+{
+  const H4 = statefulModule.__test
+  const harness = createHarness()
+  activeHarness = harness
+  const openedSources = []
+  const sources = [
+    { id: 'bilibili', title: 'B站笔记', available: true, collections: [] },
+    { id: 'xhs', title: '小红书笔记', available: false, collections: [] }
+  ]
+  const grouped = harness.render(harness.React.createElement(H4.components.KbPage, {
+    t, notes: [], collections: [], projects: [], sources,
+    onOpenSource: (id) => openedSources.push(id), onOpenCollection: () => {}
+  }))
+  const groupedButtons = findElements(grouped, (node) => node.type === 'button' && node.props['data-open-source'] === 'bilibili')
+  assert.equal(groupedButtons.length, 1, 'the live grouped source row is one native button')
+  assert.equal(groupedButtons[0].props.type, 'button', 'source opening never submits or toggles anything')
+  assert.equal(groupedButtons[0].props['aria-label'], '打开「B站笔记」的笔记库', 'the source button names its destination')
+  assert.equal(groupedButtons[0].props.title, groupedButtons[0].props['aria-label'], 'pointer users get the same explanation')
+  assert.ok(groupedButtons[0].props.className.includes('bn-kb-source--link'), 'the available row carries the interactive style hook')
+  assert.equal(groupedButtons[0].props['data-available'], 'true', 'available state is kept for styles and probes')
+  assert.ok(renderNode(groupedButtons[0]).text.includes('B站笔记'), 'the visible title is still the source name')
+  groupedButtons[0].props.onClick()
+  assert.deepEqual(openedSources, ['bilibili'], 'clicking the source row requests that source')
+  assert.equal(findElements(grouped, (node) => node.props['data-source'] === 'xhs').length, 0, 'unavailable sources are not rendered as clickable rows')
+  const fallbackOpened = []
+  const fallback = harness.render(harness.React.createElement(H4.components.KbPage, {
+    t, notes: [], collections: [], projects: [], sources: [],
+    onOpenSource: (id) => fallbackOpened.push(id), onOpenCollection: () => {}
+  }))
+  const fallbackButtons = findElements(fallback, (node) => node.type === 'button' && node.props['data-open-source'] === 'bilibili')
+  assert.equal(fallbackButtons.length, 1, 'the legacy ungrouped single-source fallback row is clickable too')
+  assert.equal(fallbackButtons[0].props.title, '打开「B站笔记」的笔记库', 'fallback uses the same localized label')
+  fallbackButtons[0].props.onClick()
+  assert.deepEqual(fallbackOpened, ['bilibili'], 'fallback click requests the live source id')
+  assert.deepEqual(findElements(fallback, (node) => node.props['data-open-source'] !== undefined).map((node) => node.props['data-open-source']), ['bilibili'], 'fallback keeps a single link for the one source')
+  const staticTree = harness.render(harness.React.createElement(H4.components.KbPage, {
+    t, notes: [], collections: [], projects: [], sources, onOpenCollection: () => {}
+  }))
+  assert.equal(findElements(staticTree, (node) => node.type === 'button' && node.props['data-source'] === 'bilibili').length, 0, 'a host without an onOpenSource callback gets no dead button')
+  assert.equal(findElements(staticTree, (node) => node.type === 'div' && node.props['data-source'] === 'bilibili').length, 1, 'the row stays a static div when navigation is unavailable')
+  assert.ok(css.includes('.bn-root.bn-root--paper button.bn-kb-source--link{width:100%;cursor:pointer;text-align:left;border-radius:6px'), 'the whole source row shows a pointer cursor')
+  assert.ok(css.includes('button.bn-kb-source--link:hover .bn-kb-src-title b{color:var(--bn-red);text-decoration:underline'), 'hover tints and underlines the source title')
+  assert.ok(css.includes('button.bn-kb-source--link:active{background:color-mix(in srgb,var(--bn-line) 40%,transparent)}'), 'press gives immediate feedback')
+  assert.ok(css.includes('.bn-root.bn-root--paper :is(button,input,select,textarea,a,[tabindex]):focus-visible') && css.includes('outline:2px solid var(--bn-red) !important;outline-offset:2px !important'), 'the native source button inherits the visible keyboard focus ring')
+  assert.ok(t('pbiKbOpenSource').includes('{name}') && t('pbiKbOpenSource').includes('笔记库'), 'the new tooltip is localized and keeps its source-name slot')
+  storage.delete('bili-notes.ui.v1')
 }
 
 // ---------------------------------------------------------------------------

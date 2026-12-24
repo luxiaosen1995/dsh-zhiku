@@ -16,6 +16,7 @@ import path from 'node:path'
 import {
   DEFAULT_DATA_PARENT,
   detectDataLayout,
+  legacyRootHasContent,
   resolvePaths,
   validateDataDirName,
 } from './src/paths.js'
@@ -233,13 +234,16 @@ function migrateLegacyDataRoot(paths, settings) {
   // `bili-notes/` copy is a stale snapshot ("运行时不再读取"), so dragging it
   // into the new root would publish old notes and hide the real library.
   const pending = (Array.isArray(paths.legacyRetireRoots) ? paths.legacyRetireRoots : []).find(
-    (root) => typeof root === 'string' && root && fs.existsSync(root),
+    (root) => legacyRootHasContent(root),
   )
   if (pending) return null
   const target = paths.dataRoot
   const roots = Array.isArray(paths.legacyDataRoots) ? paths.legacyDataRoots : []
   for (const legacy of roots) {
     if (!legacy || path.resolve(legacy) === path.resolve(target)) continue
+    // Empty skeletons left inside node_modules are not a library. Moving them
+    // into the new root would publish a flat v2 directory on a fresh install.
+    if (!legacyRootHasContent(legacy)) continue
     try {
       if (!fs.existsSync(legacy)) continue
       if (fs.existsSync(target)) {
@@ -310,7 +314,7 @@ function ensureZhikuLayout(paths) {
   }
   for (const legacy of Array.isArray(paths.legacyRetireRoots) ? paths.legacyRetireRoots : []) {
     if (typeof legacy !== 'string' || !legacy) continue
-    if (!detectDataLayout(legacy).hasData) continue
+    if (!legacyRootHasContent(legacy)) continue
     return {
       created: false,
       layout: 'v2',

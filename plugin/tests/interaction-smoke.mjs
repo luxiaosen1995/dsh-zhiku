@@ -706,6 +706,45 @@ await test('知识库: 收藏夹名可进入；接入新来源按钮展开三步
   includes(html, 'data-page="kb"', 'back to kb')
 })
 
+await test('知识库: 可用来源行整行可点并进入未筛范围的笔记库；未接入占位不渲染', async () => {
+  let x = await fresh({ ui: { page: 'kb' } })
+  let html = await x.runtime.settle(x.root)
+  const fallback = find(x, by('data-open-source', 'bilibili'), 'fallback source row')
+  eq(fallback.tag, 'button', 'legacy single-source row is a native button')
+  eq(fallback.props.type, 'button', 'source row does not submit')
+  eq(fallback.props['aria-label'], '打开「B站笔记」的笔记库', 'fallback announces its destination')
+  eq(fallback.props.title, fallback.props['aria-label'], 'fallback hover hint matches the announced action')
+  const callsBefore = x.api.calls.length
+  html = await click(x, by('data-open-source', 'bilibili'), 'open Bilibili library from fallback row')
+  includes(html, 'data-page="library"', 'source row lands on the library page')
+  includes(html, 'data-page="library"', 'library page replaces the source overview')
+  includes(html, '辣子鸡：复炸', 'unfiltered library lists the first note')
+  includes(html, '红油：香料下锅顺序的四种说法', 'unfiltered library lists the second note')
+  excludes(html, 'data-lib-clear="true"', 'source navigation never keeps a favourite filter')
+  excludes(html, x.D.pbiLibCollectionOn.replace('{name}', '餐饮'), 'no favourite scope label after opening a source')
+  const navigationCalls = x.api.calls.slice(callsBefore).map((call) => call.action)
+  assert(navigationCalls.every((action) => /^(bootstrap|account_status|get_collection|get_watch_rules|get_template|list_templates|list_note_trash)$/.test(action)), 'opening the source only issues read calls, got: ' + navigationCalls.join(', '))
+
+  const sources = [
+    { id: 'bilibili', title: 'B站笔记', available: true, collections: [] },
+    { id: 'xhs', title: '小红书笔记', available: false, collections: [] }
+  ]
+  x = await fresh({ ui: { page: 'kb', libraryCollectionId: 'fav_1' }, sources })
+  html = await x.runtime.settle(x.root)
+  includes(html, 'data-page="kb"', 'injected real source registry shows the knowledge-base overview')
+  const links = x.runtime.elements().filter((el) => el.tag === 'button' && el.props['data-open-source'] !== undefined)
+  eq(links.length, 1, 'only the available source renders a navigation button')
+  eq(links[0].props['data-open-source'], 'bilibili', 'the live Bilibili source is the link')
+  eq(links[0].props['aria-label'], '打开「B站笔记」的笔记库', 'grouped live source uses its visible registry title')
+  excludes(html, 'data-source="xhs"', 'unavailable placeholder is not rendered as a row')
+  excludes(html, '小红书笔记', 'unavailable placeholder title is not shown')
+  html = await click(x, by('data-open-source', 'bilibili'), 'open Bilibili library from grouped row')
+  includes(html, 'data-page="library"', 'grouped source row lands on the library page')
+  excludes(html, 'data-lib-clear="true"', 'an earlier favourite scope is cleared by source navigation')
+  excludes(html, x.D.pbiLibCollectionOn.replace('{name}', '餐饮'), 'source navigation drops the restricted favourite label')
+  includes(html, '红油：香料下锅顺序的四种说法', 'notes outside the old favourite are visible again')
+})
+
 await test('知识库: 待核/最近区域的标题和「打开」按钮都进入同一篇笔记', async () => {
   let x = await fresh({ ui: { page: 'kb' } })
   await x.runtime.settle(x.root)

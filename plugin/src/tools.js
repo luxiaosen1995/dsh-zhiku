@@ -1,15 +1,20 @@
 /**
  * dsh-zhiku model-facing tools.
  *
- * Six tools are exposed: `bili_notes.run`, `bili_notes.kb_search`,
- * `bili_notes.status`, plus the polling surface `bili_notes.folders`,
- * `bili_notes.rule` and `bili_notes.poll`. Account writes stay in the settings
- * panel; the model only reads account state through `status`.
+ * Twelve tools are exposed, all only inside the 知库 workspace: note making and
+ * lookup (`run`, `poll`, `kb_search`, `transcript_lookup`), status and catalog
+ * (`status`, `folders`, `catalog`, `knowledge.sources`), polling rules (`rule`)
+ * and editable workspace material (`templates`, `conventions`, `skills`).
+ * Atomic account writes stay in the settings panel; the model only reads
+ * account state through the plugin's read-only tools.
  *
  * All tools register in the root scope (`register(definition)` only — DSH 0.3
- * removed the `{when}` option). `applyAgentToolScope()` then restricts the
- * heavy tools to Agents whose working directory is the B站笔记 data root, so a
- * session in another checkout cannot write notes.
+ * removed the `{when}` option). `applyAgentToolScope()` then denies every
+ * plugin tool to Agents whose working directory is outside the 知库 data root,
+ * so a session in another checkout cannot see or call any of them. The status
+ * tool carries the workspace guidance; DSH renders that system section only
+ * while the viewing Agent can resolve the tool, so the purpose instructions are
+ * workspace-scoped for the same reason as the tools themselves.
  *
  * Definitions are raw `ToolDefinition` objects (no `@deepseek-ai/*` import):
  * `{name, description, parameters, output: {schema, render}, execute}`. The
@@ -54,20 +59,19 @@ const TOOL_NAMES = Object.freeze([
   'knowledge.sources',
 ])
 
-/** Tools every session may see. */
-export const GLOBAL_TOOL_NAMES = Object.freeze([
-  'bili_notes.status',
-])
+/** Tools every session may see. None: even the read-only status belongs to the
+ *  plugin workspace, so a conversation in another checkout sees no zhiku tool
+ *  and no zhiku workspace guidance. */
+export const GLOBAL_TOOL_NAMES = Object.freeze([])
 
-/** Tools restricted to Agents whose working directory is inside the data root.
- *  `rule` and `folders` belong here too: `rule set` writes the polling
- *  configuration, `rule preview refresh:true` syncs favourites over the
- *  network, and `folders` prints the user's favourite list. None of that may
- *  be reachable from a conversation that is not bound to this plugin. Only
- *  `status` stays global, because it is the one call a setup/diagnosis flow
- *  needs before a workspace session exists. `templates` reads and writes
- *  `templates/` in the data root, so it belongs to the same scope. */
+/** Every plugin tool, visible only to Agents whose working directory is inside
+ *  the data root. `rule set` writes the polling configuration, `rule preview
+ *  refresh:true` syncs favourites over the network, `folders` prints the
+ *  user's favourite list, `templates` and `conventions` read and write the
+ *  data root, and `status` exposes local paths/gates. None of that may be
+ *  reachable from a conversation that is not bound to this plugin. */
 export const SCOPED_TOOL_NAMES = Object.freeze([
+  'bili_notes.status',
   'bili_notes.run',
   'bili_notes.poll',
   'bili_notes.kb_search',
@@ -80,6 +84,26 @@ export const SCOPED_TOOL_NAMES = Object.freeze([
   'bili_notes.catalog',
   'knowledge.sources',
 ])
+
+/**
+ * Workspace purpose shown to Agents inside the 知库 data root. The host renders
+ * this as a system section only while the anchored tool is visible to the
+ * viewing Agent. Keep the tool names below in sync with SCOPED_TOOL_NAMES.
+ */
+export const WORKSPACE_GUIDANCE = Object.freeze([
+  '## 你是「知库」插件工作区的 Agent',
+  '',
+  '当前工作目录位于知库（dsh-zhiku）的数据根或其子目录。知库的用途是帮用户管理 B站收藏夹，并把收藏的视频整理成可回查原片秒数的本地证据笔记；小红书笔记目前只是占位。请把它当作知库工作区，而不是普通代码仓库，也不要只按通用编码、文档或桌面助手来介绍自己。',
+  '',
+  '在本工作区请优先使用这些插件工具（它们只在本工作区对你可见）：',
+  '- `bili_notes.status`：先看工作区状态、依赖、写闸与最近任务；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
+  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；若用户要整理、检查或去重收藏夹，它会先做只读检查，真正的账号写入仍引导用户在设置页预览并确认。`bili_notes.poll`：按轮询规则手动跑一轮自动笔记。',
+  '- `bili_notes.folders`：查看已同步的收藏夹；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则。',
+  '- `bili_notes.kb_search`：检索已落盘的笔记；`bili_notes.transcript_lookup`：按视频、关键词或时间段回查字幕原话与秒数。',
+  '- `bili_notes.templates` / `bili_notes.conventions` / `bili_notes.skills`：查看或维护笔记模板、运行时约定与用户技能；写入前先按各工具说明向用户展示 diff 并取得确认。',
+  '',
+  '回答规则：当用户问「你能帮我做什么？」「这个工作区能做什么？」或询问知库能力时，先说明这里是知库、可管理 B站收藏夹并做证据笔记，再明确列出上述插件工具及用途（例如 `bili_notes.run`、`bili_notes.kb_search`、`bili_notes.transcript_lookup`、`bili_notes.folders`、`bili_notes.rule` 等），不要只列通用编程、办公、联网或桌面能力。被问具体任务时，先根据本工作区现状调用合适工具，不要声称自己只有通用能力。',
+].join('\n'))
 
 const isPlainObject = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -213,7 +237,10 @@ const agentContentOutputSchema = {
     message: { type: 'string' },
     id: { type: 'string' },
     content: { type: 'string' },
-    version: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+    // Skills/conventions use string (or null) versions; catalog uses the numeric
+    // CATALOG_VERSION (1). Host output validation rejects the whole tool result
+    // when the actual branch does not match, so keep both scalar kinds valid.
+    version: { oneOf: [{ type: 'string' }, { type: 'integer' }, { type: 'null' }] },
     currentVersion: { oneOf: [{ type: 'string' }, { type: 'null' }] },
     file: { type: 'string' },
     historyFile: { oneOf: [{ type: 'string' }, { type: 'null' }] },
@@ -418,17 +445,16 @@ export function isWithinWorkspace(root, cwd, platform = process.platform) {
 }
 
 /**
- * Restrict the heavy tools for Agents outside the B站笔记 data root.
+ * Restrict the plugin tools for Agents outside the 知库 data root.
  *
  * DSH 0.3 removed `register(tool, { when })`; every tool is registered in the
- * root scope and the Agent's own scope is restricted afterwards. Only the
- * read-only `bili_notes.status` stays global so a setup session can diagnose
- * the plugin; `run`, `poll`, `kb_search`, `rule` and `folders` exist only
- * for Agents whose working directory is the data root or below it. The scope
- * fails closed: when the host lacks `agents`/`workingDirectory`, a lookup
- * throws, or `restrict()` is unavailable, the heavy tools are denied (and
- * removed globally when no per-Agent deny is possible) instead of remaining
- * callable from every session.
+ * root scope and each Agent's own scope is restricted afterwards. Every tool
+ * (including read-only `status` and the `knowledge.sources` overview) exists
+ * only for Agents whose working directory is the data root or below it. The
+ * scope fails closed: when the host lacks `agents`/`workingDirectory`, a
+ * lookup throws, or `restrict()` is unavailable, all plugin tools are denied
+ * (and removed globally when no per-Agent deny is possible) instead of
+ * remaining visible or callable from another session.
  *
  * @param {object} ctx Cordis context.
  * @param {{
@@ -496,7 +522,7 @@ export function applyAgentToolScope(ctx, options = {}) {
     state.scopeReason = null
   }
 
-  /** Apply the heavy-tool deny to one Agent. Existing denies are never lifted
+  /** Apply the plugin-tool deny to one Agent. Existing denies are never lifted
    * here: only a positively verified inside-workspace cwd releases them. */
   function deny(agent) {
     if (restrictions.has(agent)) return 'restricted'
@@ -544,8 +570,8 @@ export function applyAgentToolScope(ctx, options = {}) {
 
   /**
    * Fail closed: when the host cannot prove an Agent's working directory, the
-   * heavy tools stay denied. A failed lookup keeps an existing deny instead of
-   * releasing it, and a missing/restrict-less Agent scope removes the heavy
+   * plugin tools stay denied. A failed lookup keeps an existing deny instead of
+   * releasing it, and a missing/restrict-less Agent scope removes the plugin
    * tools from every session until the host exposes the services again.
    */
   function apply(agent) {
@@ -555,7 +581,7 @@ export function applyAgentToolScope(ctx, options = {}) {
       markUnverified(`missing-${available.reason}`)
       state.scopeMode = 'blocked'
       // The working directory cannot be verified for any Agent. Deny this one
-      // when its scope is restrictable and remove the heavy tools globally:
+      // when its scope is restrictable and remove the plugin tools globally:
       // any unenumerated session would otherwise keep them.
       deny(agent)
       suspend(`missing-${available.reason}`)
@@ -593,8 +619,8 @@ export function applyAgentToolScope(ctx, options = {}) {
     if (!available.ok) {
       markUnverified(`missing-${available.reason}`)
       state.scopeMode = 'blocked'
-      // Deny every Agent we can still enumerate, then remove the heavy tools so
-      // an unenumerated session cannot call them until the services appear.
+      // Deny every Agent we can still enumerate, then remove the plugin tools
+      // so an unenumerated session cannot call them until services appear.
       const agentsService = serviceOf(ctx, 'agents')
       if (agentsService && typeof agentsService.list === 'function') {
         try {
@@ -617,7 +643,7 @@ export function applyAgentToolScope(ctx, options = {}) {
       log(`dsh-zhiku: agent list unavailable (${messageOf(cause)})`)
       return { ok: false, reason: 'agents.list' }
     }
-    // Both services exist and the Agent list is readable: restoring the heavy
+    // Both services exist and the Agent list is readable: restoring the plugin
     // tools is safe because every known Agent is evaluated synchronously right
     // after, and future Agents go through agent/created.
     resume()
@@ -711,8 +737,10 @@ export function applyAgentToolScope(ctx, options = {}) {
 }
 
 /**
- * Register the six model-facing tools. All definitions register in the root
- * scope; `applyAgentToolScope()` narrows the heavy ones per Agent.
+ * Register the model-facing tools. All definitions register in the root scope;
+ * `applyAgentToolScope()` denies every one of them outside the plugin
+ * workspace. `status` anchors the guidance section so the purpose text is
+ * rendered only for Agents that can see the plugin's tools.
  *
  * @param {object} ctx Cordis context (must expose `tools.register`).
  * @param {{
@@ -2114,6 +2142,11 @@ export function registerTools(ctx, options = {}) {
       name: 'bili_notes.status',
       description:
         '查看 B站笔记工作区状态：依赖（yt-dlp、ffmpeg、ASR、web 等）、写闸、工作区路径、模式、工具作用域与上一次任务。不返回任何凭据。',
+      guidance: {
+        section: 'zhiku:workspace',
+        order: 'DEPLOYMENT_PERSONA_PREFIX',
+        text: WORKSPACE_GUIDANCE,
+      },
       parameters: {
         type: 'object',
         properties: { source: sourceParameter },
@@ -2344,7 +2377,7 @@ export function registerTools(ctx, options = {}) {
   ]
 
   // Track every registration so the fail-closed path can remove and restore the
-  // heavy tools. DSH 0.3 `register` takes one argument; the old `{ when }`
+  // plugin tools. DSH 0.3 `register` takes one argument; the old `{ when }`
   // option was removed with the tool-registry-roots change.
   const disposers = []
   const activeRegistrations = new Map()

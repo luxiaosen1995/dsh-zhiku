@@ -23,10 +23,12 @@ import { WRITE_ACTIONS } from '../src/gates.js'
 import { checkBodyPurity, projectPending, validateNote } from '../src/contracts.js'
 import { createStore } from '../src/store.js'
 import { createOrchestrator, DEMO_BODY_PREFIX } from '../src/orchestrator.js'
-import { DEFAULT_DATA_DIR_NAME, resolvePaths } from '../src/paths.js'
+import { DEFAULT_DATA_DIR_NAME, legacyRootHasContent, resolvePaths } from '../src/paths.js'
 import {
   GLOBAL_TOOL_NAMES,
   SCOPED_TOOL_NAMES,
+  TOOL_NAMES,
+  WORKSPACE_GUIDANCE,
   registerTools,
 } from '../src/tools.js'
 import { detectDependencies, detectExecutable } from '../src/deps.js'
@@ -294,7 +296,7 @@ function activeToolNames(rows) {
 // Registration and visibility
 // ---------------------------------------------------------------------------
 
-test('apply registers exactly the seven tools, the exact route and the workspace', async (t) => {
+test('apply registers exactly the twelve tools, the exact route and the workspace', async (t) => {
   const workspacePath = tempDir(t)
   const notesRoot = path.join(workspacePath, DEFAULT_DATA_DIR_NAME)
   const repoAgent = makeFakeAgent({
@@ -362,10 +364,7 @@ test('apply registers exactly the seven tools, the exact route and the workspace
   // DSH 0.3 `register` takes one argument; the removed `{when}` option must
   // not be passed again.
   for (const row of fake.registered) assert.equal(row.options, undefined)
-  assert.deepEqual(
-    [...GLOBAL_TOOL_NAMES].sort(),
-    ['bili_notes.status'],
-  )
+  assert.deepEqual([...GLOBAL_TOOL_NAMES], [])
   assert.deepEqual(
     [...SCOPED_TOOL_NAMES].sort(),
     [
@@ -377,11 +376,30 @@ test('apply registers exactly the seven tools, the exact route and the workspace
       'bili_notes.rule',
       'bili_notes.run',
       'bili_notes.skills',
+      'bili_notes.status',
       'bili_notes.templates',
       'bili_notes.transcript_lookup',
       'knowledge.sources',
     ],
   )
+
+  // The purpose text is attached to one tool the plugin workspace can see.
+  // DSH renders a tool's guidance only while the viewing Agent resolves that
+  // tool, so outside Agents get neither the tools nor this instruction block.
+  const anchored = definitions.filter((definition) => definition.guidance !== undefined)
+  assert.equal(anchored.length, 1)
+  assert.equal(anchored[0].name, 'bili_notes.status')
+  assert.equal(anchored[0].guidance.section, 'zhiku:workspace')
+  assert.equal(anchored[0].guidance.order, 'DEPLOYMENT_PERSONA_PREFIX')
+  assert.equal(anchored[0].guidance.text, WORKSPACE_GUIDANCE)
+  for (const name of TOOL_NAMES) {
+    assert.equal(WORKSPACE_GUIDANCE.includes('`' + name + '`'), true, name + ' must be named in workspace guidance')
+  }
+  assert.match(WORKSPACE_GUIDANCE, /知库/)
+  assert.match(WORKSPACE_GUIDANCE, /B站收藏夹/)
+  assert.match(WORKSPACE_GUIDANCE, /证据笔记/)
+  assert.match(WORKSPACE_GUIDANCE, /只在本工作区对你可见/)
+  assert.match(WORKSPACE_GUIDANCE, /你能帮我做什么/)
 
   // An existing Agent whose cwd is the code checkout is restricted; one in
   // the data root keeps every tool.
@@ -448,7 +466,7 @@ test('a stale node_modules “B站笔记” registration is retired before regis
   assert.equal(plugin.state.workspace.path, path.join(workspacePath, DEFAULT_DATA_DIR_NAME))
 })
 
-test('a missing workingDirectory service fails closed: only status stays registered', async (t) => {
+test('a missing workingDirectory service fails closed: every tool is removed, including status', async (t) => {
   const workspacePath = tempDir(t)
   const agent = makeFakeAgent({ id: 'agent_nodir', cwd: workspacePath })
   const fake = makeFakeContext(t, {
@@ -459,9 +477,10 @@ test('a missing workingDirectory service fails closed: only status stays registe
   await apply(fake.ctx, { workspacePath, demoFallback: true })
   const plugin = getLastState()
 
-  // The heavy tools are unreachable from every session instead of staying in
-  // the root scope; the Agent still gets a best-effort deny.
-  assert.deepEqual(activeToolNames(fake.registered), ['bili_notes.status'])
+  // Every tool is unreachable from every session instead of staying in the
+  // root scope; the Agent still gets a best-effort deny (which names status
+  // too). The anchored guidance disappears with the registration.
+  assert.deepEqual(activeToolNames(fake.registered), [])
   assert.equal(agent.restrictions.length, 1)
   assert.equal(plugin.state.scopeUnverified, true)
   assert.equal(plugin.state.scopeMode, 'blocked')
@@ -479,14 +498,14 @@ test('a missing workingDirectory service fails closed: only status stays registe
   assert.deepEqual(response.body.data.notes, [])
 })
 
-test('a missing agents service fails closed and keeps only the global status tool', async (t) => {
+test('a missing agents service fails closed and keeps no tool registered', async (t) => {
   const workspacePath = tempDir(t)
   const fake = makeFakeContext(t, { workspacePath, agents: null })
   await apply(fake.ctx, { workspacePath })
   const plugin = getLastState()
 
   assert.equal(fake.registered.length, 12, 'every definition is attempted once')
-  assert.deepEqual(activeToolNames(fake.registered), ['bili_notes.status'])
+  assert.deepEqual(activeToolNames(fake.registered), [])
   assert.equal(plugin.state.scopeUnverified, true)
   assert.equal(plugin.state.scopeMode, 'blocked')
   assert.equal(fake.listeners.get('agent/created')?.length ?? 0, 1)
@@ -503,6 +522,28 @@ test('an empty workspacePath uses the plugin data directory', () => {
   assert.equal(paths.dataRoot, path.join(paths.workspaceRoot, DEFAULT_DATA_DIR_NAME))
   assert.ok(paths.legacyDataRoots.includes(path.join(projectRoot, 'bili-notes')))
   assert.ok(paths.legacyDataRoots.includes(path.join(path.dirname(projectRoot), 'bili-notes')))
+})
+
+test('an empty legacy skeleton never counts as pending library data', (t) => {
+  const home = tempDir(t)
+  const legacy = path.join(home, 'bili-notes')
+  for (const name of ['notes', 'sources', 'snapshots', 'bundles', 'local/conflicts']) {
+    fs.mkdirSync(path.join(legacy, name), { recursive: true })
+  }
+  assert.equal(legacyRootHasContent(legacy), false, 'empty marker directories are not library data')
+  assert.equal(legacyRootHasContent(home), false, 'a directory without library markers is ignored')
+  assert.equal(legacyRootHasContent(path.join(home, 'missing')), false)
+
+  // One real file is enough to keep the conservative migration-pending path.
+  fs.mkdirSync(path.join(legacy, 'sources', 'B站笔记'), { recursive: true })
+  fs.writeFileSync(path.join(legacy, 'sources', 'B站笔记', 'source.json'), '{}')
+  assert.equal(legacyRootHasContent(legacy), true)
+
+  const v3 = path.join(home, 'v3-legacy')
+  fs.mkdirSync(path.join(v3, 'B站笔记', 'notes'), { recursive: true })
+  assert.equal(legacyRootHasContent(v3), false, 'empty v3 source folders are still empty')
+  fs.writeFileSync(path.join(v3, 'B站笔记', 'notes', 'note_keep1.json'), '{}')
+  assert.equal(legacyRootHasContent(v3), true)
 })
 
 test('a fresh install builds the 知库 v3 skeleton before the workspace is registered', async (t) => {
