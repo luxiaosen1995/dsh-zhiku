@@ -13,7 +13,7 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（0.14.0 本机验收候选）：** 本版已打包并通过官方 DSH CLI 解包安装到本机 `desktop` profile 验收，尚未推送 GitHub 或创建 Release；GitHub 上公开下载的最新版仍是 `0.13.9`。候选包与校验文件在维护者本机发布输出目录（不入库），大小、哈希与实测见第 4、9 节；去敏安装验收记录见 [docs/verification/local-install-0.14.0.json](./docs/verification/local-install-0.14.0.json)。
+> **版本说明（0.14.0 正式版）：** 当前版本为 0.14.0，已通过 [GitHub v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 分发，不发布到 npm。正式归档为 `dsh-zhiku-0.14.0.tgz` 与同名 `.sha256`，大小、校验与实测见第 4、9 节；前一个公开版 [v0.13.9](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 保留作回滚。
 
 **一篇笔记可以整合多个信源。**「判断与信源」默认开启：同一支视频的结论可以对照有时间的字幕或语音转写、弹幕和评论；联网档还会纳入默认模型通过自带网络搜索返回的公开网页引用。每条结论至少绑定一条本次允许的证据，保留原话、原片时间码或外部来源结构。档位是允许使用的材料上限，不凑数；具体档位与边界见第 6 节。
 
@@ -39,7 +39,7 @@
 
 下面三张真机图展示总览、阅读证据与模板库，均拍自 **Windows 上的 DSH Desktop 浅色界面，最终安装的 0.13.4 包**，作为当时的产品外观留档。画面里的「辣子鸡：复炸、糍粑辣椒与一撮糖」是随包分发的**合成演示数据**（`fixtures/demo-lajizi.json`，`demo: true`，来源标注「演示来源（未绑定 UP 主）」），不是真实 UP 主视频的证据，也不是真实 B 站账号的数据。真机图只裁取知库插件区域，已去掉宿主侧栏、对话区与底部账号区，未做内容重绘。0.13.5 至 0.13.9 的设置页或来源行改版由真实 Chrome 合成回归与 Node 交互回归留档，不冒充 0.14.0 的界面截图。
 
-另有经去敏处理的历史运行态记录保存在 [docs/verification](./docs/verification/)：0.13.9 的两张来源行点击前后真机局部图只证明当时从总览到空笔记库的导航。0.14.0 本次验收在运行中的 DSH Desktop 打开刚安装的插件，通过无障碍树与截屏读取实际界面；未保存业务设置、未执行写入或模型生成。原始截图含有真实账号与收藏夹内容，只留本机、不入库，公开的去敏事实见 [local-install-0.14.0.json](./docs/verification/local-install-0.14.0.json)。
+另有经去敏处理的历史运行态记录保存在 [docs/verification](./docs/verification/)：0.13.9 的两张来源行点击前后真机局部图只证明当时从总览到空笔记库的导航。0.14.0 正式发布前曾对旧候选归档在运行中的 DSH Desktop 做只读界面验收；原始截图含有真实账号与收藏夹内容，只留本机、不入库。旧候选后来因包内说明改为正式发布口径而重新打包，历史事实归档在 [pre-release-candidate-0.14.0.json](./docs/verification/pre-release-candidate-0.14.0.json)，其中的旧候选哈希与字节数不能用于校验正式归档。
 
 **总览：来源、待核/冲突与最近笔记在同一页。**
 
@@ -55,27 +55,28 @@
 
 ## 4. 快速开始
 
-0.14.0 目前是**本机验收候选**：已在 Windows 本机完成打包和安装验收，但**尚未推送到 GitHub；没有 v0.14.0 公开 Release**。GitHub 上公开可下载的最新版仍是 [v0.13.9 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9)。候选 tgz 与 `.sha256` 在维护者本机的发布输出目录（被仓库忽略，不随提交入库）；拿到候选包后，在 PowerShell 里把它加到 DSH 的 `desktop` profile（路径按实际位置替换）：
+0.14.0 已正式发布。从 [GitHub v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 下载 `dsh-zhiku-0.14.0.tgz` 与同名 `.sha256` 到同一目录，在 PowerShell 里把它加到 DSH 的 `desktop` profile（路径按实际位置替换）：
 
 ```powershell
 dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 ```
 
-安装完**完全退出并重新打开 DSH Desktop**，侧栏会出现「知库」。本机验收时已安装的 `desktop` profile 由旧版升级而来，保留了原有本地数据；新库第一次启动仍会直接生成 `知库/B站笔记` 等 v3 分来源目录，不包含真实账号的收藏或笔记。升级旧安装时先移除再添加，旧包保留在本机可回滚：
+安装后**完全退出并重新打开 DSH Desktop**，侧栏会出现「知库」。全新安装第一次启动会生成空的 v3 分来源目录（`知库/B站笔记`、`知库/小红书笔记`）和默认模板，不包含任何真实账号、收藏夹或笔记。升级已有旧版时先移除再添加；前一个公开版 [v0.13.9](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 的旧包保留可用作回滚：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
 dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 ```
 
-| 安装项 | 0.14.0 本机候选实测 |
+| 安装项 | 0.14.0 正式发布实测 |
 |---|---|
 | DSH 版本 | `^0.3.0-rc.1`；本机验收宿主为 DSH Desktop `0.3.0-rc.5` |
-| 候选包 | `dsh-zhiku-0.14.0.tgz`，**771,313 字节，62 个文件，解包 3,256,604 字节** |
-| SHA-256 | `8dcd89e4462d4891db57b3360b5b0f0161a58d1679ca500d6eaf772bdcdae831` |
-| 校验文件 | 同目录 `dsh-zhiku-0.14.0.tgz.sha256`，已与 tgz 实际摘要、文件名核对一致；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.14.0.tgz -Algorithm SHA256).Hash` 对照 |
-| 回滚 | 本机保留了 0.13.9 旧包，可先 `remove` 再用同一 `add <旧tgz>` 装回；公开发布维持前一个 [v0.13.9 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 不变 |
-| 包内内容 | 运行所需的服务端模块（含新增模型配置、授权、批量、回滚与自动同步模块）、`client.js`、图标、模板配置、迁移辅助脚本、合成 demo fixture、README 与 MIT LICENSE；不含测试、开发文档、截图、日志或凭据 |
+| 正式归档 | [dsh-zhiku-0.14.0.tgz](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.0/dsh-zhiku-0.14.0.tgz)，**771,277 字节，62 个文件，解包 3,256,664 字节** |
+| SHA-256 | `697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7` |
+| 校验文件 | [dsh-zhiku-0.14.0.tgz.sha256](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.0/dsh-zhiku-0.14.0.tgz.sha256)，已与正式归档实际摘要核对一致；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.14.0.tgz -Algorithm SHA256).Hash` 对照 |
+| npm 归档元数据 | shasum `56b04f4b0c7592d11d757b17adcf212eb2fa1fc1`；integrity `sha512-qmkjIMBjRMpDZBAyTInmmkyL1+P4Ox74gugpA7u/s0Jvg/8cNqs2aaVn9SCli49h/VMogFgZWCtBD+k1Yn7/lQ==` |
+| 回滚 | 前一个公开版 [v0.13.9 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 仍可下载；本机用官方 CLI 先 `remove` 再 `add <旧tgz>` 即可装回 |
+| 包内内容 | 运行所需服务端模块（含模型配置、授权、批量、回滚与自动同步）、`client.js`、图标、默认模板配置、迁移辅助脚本、合成 demo fixture、正式包 README 与 MIT LICENSE；不含测试、开发文档、截图、日志或凭据 |
 
 ## 5. 怎么用
 
@@ -168,7 +169,7 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 
 **分功能模型、授权批量与自动运行。** 0.14.0 把走宿主 LLM 的「判断」「成文」拆成独立配置：模型提供方、模型、思考等级、团队协作开关、系统/用户提示词。判断默认继承宿主当前等级，成文默认 `low`；保存和调用前核实目录，不支持即报错不降级。提示词默认全文只读，点编辑后才可改；修改进入配置指纹，避免复用旧缓存。账号写入从逐笔确认改为默认关闭的两步授权；覆盖内 13 类动作有序执行，新增同类多对象批量、幂等、限流熔断、只读核对和有边界回滚。收藏夹自动同步与自动轮询各自独立间隔、状态和退避；轮询默认全选，手动运行不消费自动基线也不改自动下次时间。详细规则见 [CHANGELOG.md](./CHANGELOG.md) 与 [插件说明](./plugin/README.md)。
 
-**团队协作是唯一未实际启用的运行能力。** 插件有开关、保存校验、能力探测与拒绝路径；安装后的真实宿主显示团队勾选框禁用，并说明公开的 AgentRegistry 只能创建普通 Agent、插件根上下文不是 Agent 作用域，无法取得可安全 restrict 工具集的 `agent.ctx`，也没有受控隔离的团队成员执行入口。插件不直连冒充团队，也不创建继承宿主全部工具的普通 Agent；服务端报 `EDITORIAL_TEAM_UNAVAILABLE`，真实团队执行未上线。
+**团队协作是唯一未实际启用的运行能力。** 插件有开关、保存校验、能力探测与拒绝路径；宿主显示团队勾选框禁用，并说明公开的 AgentRegistry 只能创建普通 Agent、插件根上下文不是 Agent 作用域，无法取得可安全 restrict 工具集的 `agent.ctx`，也没有受控隔离的团队成员执行入口。插件不直连冒充团队，也不创建继承宿主全部工具的普通 Agent；服务端报 `EDITORIAL_TEAM_UNAVAILABLE`，真实团队执行未上线。
 
 | 验证项 | 0.14.0 实测 |
 |---|---|
@@ -177,12 +178,8 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 | 客户端文案与交互 | client-smoke PASS，i18n **1,510** 项；interaction-smoke **128 pass / 0 fail**，覆盖两步授权、13 动作、三类批量、只读核对、自动同步、轮询、分功能模型/团队禁用/提示词编辑保存与取消 |
 | 真实 Chrome browser-smoke | Chrome **157.0.8103.38**：**112 pass / 0 fail / 0 page skip**；另有 9 个 keyboard-only 静态项 SKIP，不计为通过。回归实际抓到并复测三处界面缺陷：批量目标/账号下拉命中高度不足、团队协作标签仅 20px 高、未授权或撤销后四个分组下拉仍可操作；均在最终包内修复 |
 | 客户端字节预算 | `client.js` **1,433,719 / 1,572,864 B**（1.367 / 1.5 MiB），余量 **139,145 B**，已用 91.2%；SHA-256 `7195e0ec5c804918578b36d2dc046896462a5f76b0a1acb8373cd6a6888df271`。预算由 1.24 MiB 明确提高至 1.5 MiB 以容纳分功能编辑器、两步授权与设置扩展，未删除旧功能 |
-| 候选归档包 | 用 `npm pack --ignore-scripts` 从 `plugin/` 打包到本机忽略目录：**771,313 字节、62 个文件、解包 3,256,604 字节**；SHA-256 `8dcd89e4462d4891db57b3360b5b0f0161a58d1679ca500d6eaf772bdcdae831`，`.sha256` 与包实际摘要一致；解压出的 62 个文件与仓库逐字节一致（0 差异），无测试、开发文档、日志或截图，文件名与凭据/本机用户路径扫描零命中 |
-| 本机解包安装 | 先备份 `desktop` profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`（备份仅留本机系统临时目录，不入库），用官方 CLI 先 `remove dsh-zhiku` 再 `add` 候选 tgz，最终退出码均为 0。安装后的 `node_modules/dsh-zhiku` 是真实解包目录而非软链；62 个文件与归档及仓库逐字节一致，版本 `0.14.0`，`client.js` 摘要与上表相同。profile 依赖只把 `dsh-zhiku` 从本地 0.13.9 换成本地 0.14.0，其余 20 个依赖不变，`cordis.patch.yml` 与备份相同，manifest 与 lockfile 只含本次正确的新包引用 |
-| 安装后的真实界面 | 在运行中的 DSH Desktop 打开刚安装的知库并读现有本地库（只读）。界面实际显示独立自动同步间隔与下次时间、收藏夹自动轮询每夹列表、「批量写入（多个对象）」以及关闭状态的授权与两步确认说明；展开「判断与信源」后从已安装后端懒加载到宿主真实模型目录，「判断」显示继承宿主当前等级 `max`，「成文」显示默认 `low`，两者各有模型、思考强度、团队协作与提示词。团队勾选框禁用并显示宿主能力原因。系统提示词全文显示在只读文本框，点「编辑」后出现保存/取消与“保存成功后才替换服务端模板”的提示；未输入文字就取消，恢复只读默认全文。未点击任何保存、授权、执行、手动同步或模型生成按钮，业务设置无变更。原始截图含真实账号与收藏夹内容，仅留本机不入库；去敏事实见 [本机安装验收摘要](./docs/verification/local-install-0.14.0.json) |
-| 发布范围 | 本版只完成本地提交、打包与安装验收；**没有推送 GitHub、没有创建 v0.14.0 标签或 Release、没有发布到 npm**。GitHub 上公开可下载的仍是 0.13.9；候选 tgz 与 `.sha256` 不入库，提交后工作树保持干净 |
-
-完整变更另见 [CHANGELOG.md](./CHANGELOG.md)，插件包内也有独立的 [包说明](./plugin/README.md)。此前 0.13.9 的来源行跳转、0.13.8 的目录隔离与设置页重构记录保留在 CHANGELOG 与 `docs/verification/` 历史证据中。
+| 正式归档包 | 用 `npm pack --ignore-scripts` 从 `plugin/` 构建：**771,277 字节、62 个文件、解包 3,256,664 字节**；SHA-256 `697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7`，同名 `.sha256` 与包实际摘要及文件名一致；解压出的 62 个文件与仓库 `plugin/` 逐字节一致（0 差异），README 为正式发布口径且写明团队边界，无测试、开发文档、日志或截图，文件名与凭据/本机用户路径扫描零命中 |
+| 源码与发布范围 | 版本号、根与包 README、`CHANGELOG.md` 与正式归档同步；归档只通过 GitHub Release 分发，不发布到 npm。GitHub Actions 的验证任务只跑测试与类型检查，不构建或上传归档；归档由本机构建并与公开资产逐字节核对 |
 
 ## 10. 从源码开发与边界
 
@@ -205,14 +202,14 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 
 | 边界 | 说明 |
 |---|---|
-| 真机与截图来源 | 三张总览/证据/模板产品图仍拍自 0.13.4 安装包；0.13.8 的去敏运行态摘要与局部图、0.13.9 的来源行点击前后真机图保留为历史证据，各按当时范围使用。0.14.0 的安装验收在真实 DSH Desktop 只读查看已安装界面与现有本地数据，原始截图含真实账号与收藏夹，不入库；去敏记录见 [local-install-0.14.0.json](./docs/verification/local-install-0.14.0.json)，它不是界面截图。0.14.0 新增设置面板的视觉与交互由真实 Chrome 合成夹具回归和 Node 交互回归覆盖；未用系统鼠标、读屏器或自动同步的下次触发做穷举实测 |
+| 真机与截图来源 | 三张总览/证据/模板产品图仍拍自 0.13.4 安装包；0.13.8 的去敏运行态摘要与局部图、0.13.9 的来源行点击前后真机图保留为历史证据，各按当时范围使用。0.14.0 正式发布前对旧候选的只读验收原始截图含真实账号与收藏夹，只留本机不入库；去敏历史见 [pre-release-candidate-0.14.0.json](./docs/verification/pre-release-candidate-0.14.0.json)，旧候选哈希不能校验正式归档。0.14.0 新增设置面板的视觉与交互由真实 Chrome 合成夹具回归和 Node 交互回归覆盖；未用系统鼠标、读屏器或自动同步的下次触发做穷举实测 |
 | 自动化范围 | 9 个 keyboard-only 静态项 SKIP，未算通过；真实 Chrome 的 112 项是浏览器冒烟与定向检查，不等同于所有分辨率、系统或真实宿主里的输入穷举。真实 Chrome 用的是合成夹具，与安装后的真实账号/本地库隔离 |
 | 多信源范围 | 一篇笔记围绕一个视频任务整合允许的材料；不会自动合并多个独立视频。联网档依赖默认模型自带搜索，外部网页引用是未逐页核验的模型报告、不计作独立佐证；分级标注不替代人工事实核查 |
 | 真实账号写入 | 线上收藏夹、关注、关注分组与稍后再看操作取决于 B 站接口、登录态、宿主注入的凭据与当前写入授权。授权、批量、幂等、限流、核对与回滚只用离线单元、fake fetch 或 fake transport、合成夹具验证；本次安装验收未发任何真实写请求，离线与本地界面不能证明某个真实账号此刻的写入或回滚成功。删除关注分组等有损操作明确不承诺可回滚 |
 | 模型与团队 | 「判断」「成文」的分功能配置用真实宿主模型目录验证加载，用注入的假模型流验证运行路径；本次没有真实计费调用，不证明某个模型此刻可用或输出质量。团队协作在当前宿主没有受控隔离入口，界面禁用、服务端拒绝；真实团队执行未验收 |
 | 自动同步与轮询 | 自动同步收藏夹是只读刷新；自动轮询才会按规则生成笔记。两者使用独立间隔与状态，手动触发不重置自动计划。模型调用会产生真实用量，单轮 99 篇可能耗时并产生较多用量。本次安装验收只读现有计划显示，未手动触发同步或轮询，也未等待下次自动触发 |
 | 未接入的能力 | 小红书来源仍是注册表占位；OCR 帧识别暂未接入；无字幕转写沿用既有本地/云端语音提供方，不属于这两条 LLM 编辑阶段的模型、思考等级或团队配置；材料不足时不生成虚构证据 |
-| 合成演示不等于真实证据 | `demo: true` 的辣子鸡笔记用于展示界面、模板与证据结构，不是任何真实视频的笔记，也不能拿来佐证真实做菜结论。候选版 0.14.0 尚未公开发布，公开安装与 Release 资产仍以 0.13.9 为准 |
+| 合成演示不等于真实证据 | `demo: true` 的辣子鸡笔记用于展示界面、模板与证据结构，不是任何真实视频的笔记，也不能拿来佐证真实做菜结论。公开安装与 Release 资产以正式 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 为准；历史版本的截图与记录按各自来源使用 |
 
 ## 11. License
 

@@ -2,26 +2,26 @@
 
 把 B 站收藏夹里的视频变成**可回查原片秒数的本地证据笔记**，也在 DeepSeek Harness（DSH）里整理你的收藏夹。一篇笔记可以整合同一视频的字幕或转写、弹幕、评论，以及联网档由模型自带搜索返回的外部网页引用。
 
-当前版本：**0.14.0 本机验收候选** · [MIT License](./LICENSE) · 仅从 GitHub Release 分发，不发布到 npm。0.14.0 已在本机打包并安装验收，尚未推送到 GitHub 或创建 Release；公开可下载的 GitHub Releases 仍是 0.13.9。
+当前版本：**0.14.0** · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 分发，不发布到 npm。
 
 完整介绍、真机截图、开发与验证说明见[项目主页](https://github.com/luxiaosen1995/dsh-zhiku#readme)。
 
 ## 1. 安装
 
-0.14.0 候选包为 `dsh-zhiku-0.14.0.tgz` 与同名 `.sha256`；在本机发布输出目录取得 tgz 后，在 PowerShell 中执行（路径按实际位置替换）：
+从 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 下载 `dsh-zhiku-0.14.0.tgz` 与同名 `.sha256` 到同一目录，在 PowerShell 中执行（路径按实际位置替换）：
 
 ```powershell
 dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 ```
 
-已公开的 0.13.9 仍可从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/latest) 下载。升级本机已有旧版时先移除旧安装，再添加候选包：
+升级本机已有旧版时先移除旧安装，再添加新包；前一个公开版 [v0.13.9](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 保留作回滚：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
 dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 ```
 
-安装后完全退出并重新打开 DSH Desktop。从候选源码构建（产物不入库）：
+安装后完全退出并重新打开 DSH Desktop。全新安装首次启动会生成空的知库数据目录与默认模板，不包含任何真实账号、收藏夹或笔记。从源码构建（产物不入库）：
 
 ```powershell
 git clone https://github.com/luxiaosen1995/dsh-zhiku.git
@@ -31,7 +31,7 @@ Pop-Location
 dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 ```
 
-候选包的字节数、文件数与 SHA-256 记录在项目主页的 0.14.0 实测表；后续正式发布时以所上传的 Release 资产和 `.sha256` 为准。
+包的字节数、文件数与 SHA-256 记录在项目主页的 0.14.0 实测表与 Release 说明；请以所下载 Release 资产及 `.sha256` 的实测校验为准。
 
 ## 2. 使用
 
@@ -95,7 +95,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 - 默认提示词全文在只读框展示，点「编辑」后才可修改；保存、取消、恢复默认都按功能生效。模型、思考等级、团队协作或提示词变化会产生新配置指纹，不沿用旧缓存。
 - 团队协作固定要求工作区写入权限与隔离执行入口；当前宿主没有该公开安全入口时后端拒绝并显示不可用，不回退成直连、不冒称团队。
 
-## 7. 本版（0.14.0 本机验收候选）变更与验证
+## 7. 本版（0.14.0）变更与验证
 
 - **分功能模型、思考与提示词。** 「判断」「成文」各自选择模型提供方、模型、思考等级、团队协作开关和系统/用户提示词。未单独选择模型时跟随宿主；判断继承宿主思考等级，成文默认 `low`。保存与调用前向宿主目录核实，不支持的能力明确报错，不静默降级。模型、思考等级、团队开关或模板变化会改变配置指纹，不复用旧的笔记缓存。
 - **安全边界内的团队开关。** 团队协作固定要求工作区写入权限与隔离执行入口。当前宿主没有可供插件使用的受控隔离 worker 入口，界面禁用团队开关并显示原因，服务端也拒绝启用，报 `EDITORIAL_TEAM_UNAVAILABLE`；不会降级为单模型调用冒充团队，也不会自行创建带完整宿主工具的普通 Agent。
@@ -105,8 +105,8 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 ### 7.1 验证与边界
 
 - Windows 本地最终 `npm run verify` 通过：单元/契约 **712 pass / 0 fail / 0 skipped**；client-smoke PASS、i18n **1,510** 项；interaction **128 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **112 pass / 0 fail / 0 page skip**（另有 9 个 keyboard-only 静态项 SKIP，不计通过）；类型检查通过。`client.js` **1,433,719 B / 1,572,864 B**，单项预算由 1.24 MiB 明确提高至 1.5 MiB，未删除既有功能。
-- 以上自动化使用离线单元、fake fetch、fake transport 与注入的假模型流；真实 Chrome 用于合成夹具和真实布局交互，不等同于真实 B 站账号或真实计费模型验收。0.14.0 的本机安装验收记录以项目主页及根目录 `CHANGELOG.md` 为准。真实 B 站写入、关注/分组/稍后再看回滚、自动同步线上行为及真实宿主团队执行均未作线上验收。
-- 团队协作入口在当前宿主明确不可用，不能把本候选版描述为已具备可执行的团队协作。
+- 以上自动化使用离线单元、fake fetch、fake transport 与注入的假模型流；真实 Chrome 用于合成夹具和真实布局交互，不等同于真实 B 站账号或真实计费模型验收。0.14.0 的验证与安装记录以 GitHub Release、项目主页及根目录 `CHANGELOG.md` 为准。真实 B 站写入、关注/分组/稍后再看回滚、自动同步线上行为及真实宿主团队执行均未作线上验收。
+- 团队协作入口在当前宿主明确不可用，不能把本版描述为已具备可执行的团队协作。
 
 ## 8. 其他边界
 
@@ -114,7 +114,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 - 当前来源注册表里只有 `bilibili` 可用；点击可用来源行打开的是现有笔记库的未筛选根视图，不新增按来源筛选或来源专属列表。未接入来源保持占位语义，不显示可点行。
 - 小红书来源目前未接入；OCR 帧识别未接入；无法获得足够可靠材料时保留待核或说明材料不足，不生成虚构证据。
 - 线上收藏夹/账号写入取决于 B站实时可用性、登录态与宿主注入的凭据；离线演示、合成夹具、真实 Chrome 夹具与本地安装验收都不证明某个真实账号的写入或回滚成功。
-- 模型服务、计费与团队运行由宿主和所选提供方决定；本候选版只覆盖走宿主 LLM 的「判断」「成文」两阶段。无字幕转写沿用既有本地/云端语音提供方设置，不纳入这两个编辑阶段的模型、思考等级或团队配置。
+- 模型服务、计费与团队运行由宿主和所选提供方决定；本版只覆盖走宿主 LLM 的「判断」「成文」两阶段。无字幕转写沿用既有本地/云端语音提供方设置，不纳入这两个编辑阶段的模型、思考等级或团队配置。
 
 ## 9. License
 

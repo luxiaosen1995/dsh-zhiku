@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "pluginVersion": "0.14.0",
-  "evidenceKind": "public-deidentified-summary",
+  "evidenceKind": "public-deidentified-historical-pre-release-acceptance",
   "recordedOn": "2026-12-25",
-  "source": "本机正式 0.14.0 候选包提交前验收：官方 DSH CLI 解包安装到 desktop profile，在本机真实 DSH Desktop 的已安装插件中读取运行态。原始截图只留本机，不入库；本文件仅收录去敏事实。",
+  "source": "0.14.0 正式发布前的内部本机候选验收留档：官方 DSH CLI 解包安装旧候选归档到 desktop profile，并在真实 DSH Desktop 的已安装插件中读取运行态。旧候选归档后来因包内 README 改为正式发布口径而重新打包，其哈希与字节数已被正式 Release 资产取代；此文件仅保留历史验收事实。原始截图只留本机，不入库。",
   "artifact": {
     "filename": "dsh-zhiku-0.14.0.tgz",
     "sha256": "8dcd89e4462d4891db57b3360b5b0f0161a58d1679ca500d6eaf772bdcdae831",
@@ -166,6 +166,8 @@
     "未向真实 B 站账号发起写入、回滚或手动同步；真实写动作、批量、核对与回滚仍仅由离线 fake transport/fetch 覆盖。",
     "未执行真实计费模型判断或成文调用；只验证真实宿主模型目录的加载与设置界面。",
     "团队协作实际执行未验证且当前宿主不可用：安装后界面禁用开关并解释缺少受控隔离入口，服务端拒绝路径由自动化覆盖。",
-    "未推送 Git 远程、未创建 GitHub Release、未上传任何新资产；0.14.0 是本机验收候选。"
-  ]
+    "在旧候选构建的这次验收当时尚未推送 Git 远程、未创建 GitHub Release、未上传任何新资产；后续正式发布与全新安装验收另见 supersededBy，不改变本文件的历史范围。"
+  ],
+  "supersededBy": "docs/verification/fresh-install-0.14.0.json",
+  "supersededNote": "正式发布归档以 GitHub v0.14.0 Release 资产和项目主页的最终实测表为准；本记录的 artifact 字段仅指旧候选，不能用于校验正式下载。"
 }
