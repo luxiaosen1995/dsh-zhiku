@@ -43,6 +43,7 @@ import {
 } from './skills.js'
 import { describeCatalog, getCatalogEntry } from './catalog.js'
 import { lookupTranscript } from './transcript-lookup.js'
+import { WATCH_MAX_PER_RUN } from './watch.js'
 
 const TOOL_NAMES = Object.freeze([
   'bili_notes.run',
@@ -97,7 +98,7 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '',
   '在本工作区请优先使用这些插件工具（它们只在本工作区对你可见）：',
   '- `bili_notes.status`：先看工作区状态、依赖、写闸与最近任务；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
-  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；若用户要整理、检查或去重收藏夹，它会先做只读检查，真正的账号写入仍引导用户在设置页预览并确认。`bili_notes.poll`：按轮询规则手动跑一轮自动笔记。',
+  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；模型与思考强度按设置页中各功能的配置运行。若用户要整理、检查或去重收藏夹，它会先做只读检查；账号写入只能由用户在设置页查看明细、完成两步授权并确认执行。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
   '- `bili_notes.folders`：查看已同步的收藏夹；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则。',
   '- `bili_notes.kb_search`：检索已落盘的笔记；`bili_notes.transcript_lookup`：按视频、关键词或时间段回查字幕原话与秒数。',
   '- `bili_notes.templates` / `bili_notes.conventions` / `bili_notes.skills`：查看或维护笔记模板、运行时约定与用户技能；写入前先按各工具说明向用户展示 diff 并取得确认。',
@@ -1462,7 +1463,7 @@ export function registerTools(ctx, options = {}) {
     return { ok: true, value: ids }
   }
 
-  function normalizeToolLimit(value, { max = 20 } = {}) {
+  function normalizeToolLimit(value, { max = WATCH_MAX_PER_RUN } = {}) {
     if (value === undefined) return { ok: true, value: undefined }
     if (!Number.isInteger(value) || value < 1 || value > max) {
       return {
@@ -1636,11 +1637,15 @@ export function registerTools(ctx, options = {}) {
       if (args?.mode !== undefined && args.mode !== 'auto' && args.mode !== 'backfill') {
         return failure('INVALID_MODE', "mode 只接受 'auto' 或 'backfill'。")
       }
+      if (args?.manual !== undefined && typeof args.manual !== 'boolean') {
+        return failure('INVALID_MANUAL', 'manual 必须是布尔值。')
+      }
       const previewOptions = {
         ...(folderIds.value === undefined ? {} : { folderIds: folderIds.value }),
         ...(limit.value === undefined ? {} : { limit: limit.value }),
         refresh: args?.refresh === true,
         ...(args?.mode === undefined ? {} : { mode: args.mode }),
+        ...(args?.manual === true ? { manual: true } : {}),
       }
       const result = await watch.preview(previewOptions)
       if (!isPlainObject(result) || result.ok === false) {
@@ -2035,7 +2040,7 @@ export function registerTools(ctx, options = {}) {
       name: 'bili_notes.run',
       description:
         '把一句中文请求（例如「关于辣子鸡的教程」）跑成一篇可校勘的 B站笔记。' +
-        '【重要】默认“成文前先判断”和“多信源”都开启（默认阈值 60 分、多信源 basic）。任一开关打开时直接调用 run({request})，由服务端后台调用当前默认 DeepSeek 模型按档位取证、判断是否值得并写作；不要先 brief，也不要传 title/overview/claims/templateData（会被 EDITORIAL_CALLER_CONTENT_REJECTED 拒绝），templateId 可作模板建议。阈值可在设置页手动调整，以本次返回的 threshold 为准。web 档由默认模型自带网络搜索（提示词注入），模型返回的 external 引用标 provenance:"ai" 且只是模型报告、未逐页核验；插件不调用宿主 web.search/fetchPage，没有合法外部引用会以 EDITORIAL_WEB_SOURCES_MISSING 失败。若返回 mode:"skipped"、created:false、assessment、notice，说明评分低于当前阈值或材料不足，没有生成笔记/快照/原片：必须把 notice 中的分数、当前阈值、差值、理由、提供方/模型/档位与零落盘说明告诉用户，不要当成功成文，也不要自行补写。模型、引文校验或联网档无来源失败返回 ok:false（通常可重试）并带 notice/errors，不是“不值得”，也没有写负面缓存；把具体错误告诉用户。' +
+        '【重要】默认“成文前先判断”和“多信源”都开启（默认阈值 60 分、多信源 basic）。任一开关打开时直接调用 run({request})，由服务端后台按设置页配置的评估/写作模型、思考强度与提示词按档位取证、判断是否值得并写作；未单独配置时跟随宿主当前模型，写作默认思考强度 low。不要先 brief，也不要传 title/overview/claims/templateData（会被 EDITORIAL_CALLER_CONTENT_REJECTED 拒绝），templateId 可作模板建议。阈值可在设置页手动调整，以本次返回的 threshold 为准。web 档由模型自带网络搜索（提示词注入），模型返回的 external 引用标 provenance:"ai" 且只是模型报告、未逐页核验；插件不调用宿主 web.search/fetchPage，没有合法外部引用会以 EDITORIAL_WEB_SOURCES_MISSING 失败。若返回 mode:"skipped"、created:false、assessment、notice，说明评分低于当前阈值或材料不足，没有生成笔记/快照/原片：必须把 notice 中的分数、当前阈值、差值、理由、提供方/模型/档位与零落盘说明告诉用户，不要当成功成文，也不要自行补写。模型、引文校验或联网档无来源失败返回 ok:false（通常可重试）并带 notice/errors，不是“不值得”，也没有写负面缓存；把具体错误告诉用户。' +
         '【仅当两个新开关都关闭时】仍是旧两步：先 run({request, brief:true}) 只读取字幕原文与候选要点（不写笔记、不抓快照、不写任务日志），再 run({request, title?, overview?, claims?, templateId?, templateData?}) 写作。' +
         'title 4–60 字、overview ≤240 字，均不得含时间码/URL/BV；claims 至少 3 条、按内容写足（不设硬上限，安全上限 200 条），每条 {text, quote}，quote 必须是字幕原文，任一条对不上/重复/不纯会整批回退到确定性要点并给 warnings（WRITING_FALLBACK）；标题不合法 TITLE_REJECTED、导语不合法 OVERVIEW_REJECTED。' +
         '可先调用 bili_notes.templates({action:"list"|"read"}) 查看可用模板，再传 templateId 与 templateData；不传或校验失败会回退（TEMPLATE_FALLBACK），高风险要点没有第二来源仍保留为待核。' +
@@ -2178,8 +2183,8 @@ export function registerTools(ctx, options = {}) {
       name: 'bili_notes.rule',
       description:
         '读取、预览或修改收藏夹轮询规则。get 返回当前规则与状态；preview 只计算将要做哪些视频，不生成笔记；' +
-        'set 合并 patch 并保存。改规则前应先预览；首次启用只记基线，不补历史。' +
-        'preview 支持 mode=auto/backfill 与 refresh:true（先只读同步一次）。',
+        'set 合并 patch 并保存，周期用 intervalMinutes 表示（0 关闭，1–4320 分钟开启），上限 99。改规则前应先预览；首次自动启用只记基线，不补历史。' +
+        '默认所有收藏夹参与，只有显式 autoNote:false 才退出自动选择。preview 支持 mode=auto/backfill、manual:true（预览立即手动运行的计划，绕过勾选且不消费自动基线）与 refresh:true（先只读同步一次）。',
       parameters: {
         type: 'object',
         properties: {
@@ -2191,7 +2196,7 @@ export function registerTools(ctx, options = {}) {
           patch: {
             type: 'object',
             additionalProperties: true,
-            description: 'set 时提交的规则片段，例如 {"enabled":true,"schedule":{"kind":"daily","time":"09:00"}}。',
+            description: 'set 时提交的规则片段，例如 {"intervalMinutes":60,"maxPerRun":5}；周期为 0（关）或 1–4320 的整数分钟。',
           },
           folderIds: {
             type: 'array',
@@ -2209,11 +2214,15 @@ export function registerTools(ctx, options = {}) {
             description:
               'preview 时的计划模式：auto 按规则；backfill 对首次运行的收藏夹补做已有视频。',
           },
+          manual: {
+            type: 'boolean',
+            description: 'preview 时可选：true 按「立即运行」的手动计划预览（所有收藏夹参与、不消费自动基线）；默认 false 显示自动轮询计划。',
+          },
           limit: {
             type: 'integer',
             minimum: 1,
-            maximum: 20,
-            description: 'preview 时单轮最多预览多少条，默认取规则上限。',
+            maximum: WATCH_MAX_PER_RUN,
+            description: 'preview 时单轮最多预览多少条，默认取规则上限；单轮上限可设为 1–99。',
           },
           source: sourceParameter,
         },
@@ -2226,8 +2235,8 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.poll',
       description:
-        '按当前规则手动跑一轮收藏夹轮询：只处理启用自动笔记的收藏夹，遵守单轮与单夹上限，' +
-        '已有笔记、已做过和处于失败退避期的视频会跳过。返回本轮新增/跳过/失败清单与下次运行时间。' +
+        '按当前规则手动跑一轮收藏夹轮询：默认处理所有收藏夹（显式 autoNote:false 也包含），传 folderIds 可只跑指定收藏夹；遵守单轮与单夹上限（1–99）。' +
+        '手动运行不记录或消费自动轮询的基线，不改变下次自动运行时间。已有笔记、已做过和处于失败退避期的视频会跳过。返回本轮新增/跳过/失败清单。' +
         'dryRun:true 只预览计划，不生成笔记、不改状态；refresh:true 会先读一次收藏夹。',
       parameters: {
         type: 'object',
@@ -2244,7 +2253,7 @@ export function registerTools(ctx, options = {}) {
           folderIds: {
             type: 'array',
             items: { type: 'string' },
-            description: '只跑指定收藏夹（数字 sourceId）；不受 autoNote:false 限制。',
+              description: '只跑指定收藏夹（数字 sourceId）；不传则手动处理所有收藏夹，不受自动笔记勾选限制。',
           },
           mode: {
             type: 'string',
@@ -2254,8 +2263,8 @@ export function registerTools(ctx, options = {}) {
           limit: {
             type: 'integer',
             minimum: 1,
-            maximum: 20,
-            description: '本轮最多生成几篇，默认取规则上限。',
+            maximum: WATCH_MAX_PER_RUN,
+            description: '本轮最多生成几篇，默认取规则上限；上限为 1–99。',
           },
           source: sourceParameter,
         },

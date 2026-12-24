@@ -3,8 +3,8 @@
  *
  * `local/account-journal.ndjson` is append-only, one JSON object per line:
  *   {seq, batchId, at, phase: 'intent'|'done', action, object, before,
- *    afterExpected, requestSent, outcome, httpStatus, apiCode,
- *    idempotencyKey, reversible, reversalOf, error, planId}
+ *    afterExpected, afterActual, requestSent, outcome, httpStatus, apiCode,
+ *    idempotencyKey, reversible, reversalOf, error, planId, grantId, index}
  * Single terminal entries without `phase` stay readable. An `intent` without
  * a matching `done` folds to `requestSent: 'unknown', outcome: 'UNKNOWN'`.
  *
@@ -155,9 +155,42 @@ export function validateJournalEntry(entry) {
           push('JOURNAL_OBJECT', 'object.mediaIds', 'object.mediaIds must be an array of positive ids')
         }
       }
+      // Identifiers for the follow / relation-group / watch-later actions.
+      // They are account ids, never credentials.
+      for (const key of ['mid', 'fid']) {
+        if (object[key] !== undefined && object[key] !== null && !isPositiveInt(object[key])) {
+          push('JOURNAL_OBJECT', `object.${key}`, `${key} must be a positive integer`)
+        }
+      }
+      for (const key of ['tagId', 'fromTagId', 'toTagId']) {
+        if (object[key] !== undefined && object[key] !== null && !isPositiveInt(object[key])) {
+          push('JOURNAL_OBJECT', `object.${key}`, `${key} must be a positive integer`)
+        }
+      }
+      for (const key of ['name', 'newName', 'previousName']) {
+        if (object[key] !== undefined && object[key] !== null && typeof object[key] !== 'string') {
+          push('JOURNAL_OBJECT', `object.${key}`, `${key} must be a string`)
+        }
+      }
+      for (const key of ['beforeTagIds', 'afterTagIds', 'beforeTagids', 'afterTagids']) {
+        if (
+          object[key] !== undefined &&
+          (!Array.isArray(object[key]) || object[key].some((id) => !isPositiveInt(id)))
+        ) {
+          push('JOURNAL_OBJECT', `object.${key}`, `${key} must be an array of positive tag ids`)
+        }
+      }
     }
   }
-  for (const key of ['before', 'afterExpected']) {
+  if (entry.index !== undefined && entry.index !== null && (!Number.isInteger(entry.index) || entry.index < 0)) {
+    push('JOURNAL_INDEX', 'index', 'index must be a non-negative integer')
+  }
+  for (const key of ['grantId', 'operationId']) {
+    if (entry[key] !== undefined && entry[key] !== null && !isNonEmptyString(entry[key])) {
+      push('JOURNAL_FIELD', key, `${key} must be a non-empty string when present`)
+    }
+  }
+  for (const key of ['before', 'afterExpected', 'afterActual']) {
     if (entry[key] !== undefined && entry[key] !== null) {
       if (!isPlainObject(entry[key])) {
         push('JOURNAL_STATE', key, `${key} must be an object when present`)
@@ -198,6 +231,9 @@ export function validateJournalEntry(entry) {
     !isPositiveInt(entry.reversalOf)
   ) {
     push('JOURNAL_REVERSAL_OF', 'reversalOf', 'reversalOf must be a positive seq or null')
+  }
+  if (entry.reconciled !== undefined && typeof entry.reconciled !== 'boolean') {
+    push('JOURNAL_RECONCILED', 'reconciled', 'reconciled must be a boolean when present')
   }
   if (
     entry.error !== undefined &&
@@ -577,6 +613,7 @@ export function foldJournalStatus(entries) {
       object: primary.object ?? fallback.object ?? null,
       before: primary.before ?? fallback.before ?? null,
       afterExpected: primary.afterExpected ?? fallback.afterExpected ?? null,
+      afterActual: primary.afterActual ?? fallback.afterActual ?? null,
       requestSent,
       outcome: settled ? (isNonEmptyString(done.outcome) ? done.outcome : 'UNKNOWN') : 'UNKNOWN',
       httpStatus: settled && Number.isInteger(done.httpStatus) ? done.httpStatus : null,
@@ -588,6 +625,10 @@ export function foldJournalStatus(entries) {
       settled,
       intentSeq: intent && Number.isInteger(intent.seq) ? intent.seq : null,
       doneSeq: done && Number.isInteger(done.seq) ? done.seq : null,
+      grantId: primary.grantId ?? fallback.grantId ?? null,
+      operationId: primary.operationId ?? fallback.operationId ?? null,
+      index: Number.isInteger(primary.index) ? primary.index : Number.isInteger(fallback.index) ? fallback.index : null,
+      reconciled: primary.reconciled === true || done?.reconciled === true,
     })
   }
   return folded.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
@@ -607,6 +648,28 @@ function folderIdOf(value) {
   if (typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value.trim())) return Number(value.trim())
   return null
 }
+
+function positiveIdOf(value) {
+  if (Number.isSafeInteger(value) && value > 0) return value
+  if (typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value.trim())) {
+    const number = Number(value.trim())
+    return Number.isSafeInteger(number) && number > 0 ? number : null
+  }
+  return null
+}
+
+function tagSetOf(...candidates) {
+  for (const value of candidates) {
+    if (!Array.isArray(value)) continue
+    const ids = value.map(positiveIdOf)
+    if (ids.some((id) => id === null)) continue
+    return [...new Set(ids)].sort((a, b) => a - b)
+  }
+  return null
+}
+
+const LOSSY_WATCH_LATER_WARNING =
+  '重新加入只能尽量恢复“在稍后再看中”，不能保证恢复原进度、加入时间或排序'
 
 /** Stable identity of the video one journal object refers to (bvid wins, aid fallback). */
 function videoObjectKey(object) {
@@ -663,8 +726,12 @@ export function buildRollbackPlan(entries) {
   for (const item of folded) {
     if (item.reversalOf !== null && item.reversalOf !== undefined) continue
     if (!Number.isInteger(item.seq) || reversedSeqs.has(item.seq)) continue
-    // Definitively unsent failures changed nothing: nothing to roll back.
-    if (item.requestSent === false && item.outcome !== 'OK') continue
+    // Only a confirmed successful write can be compensated. Definitively failed,
+    // unknown and unconfirmed outcomes never enter the rollback plan; the
+    // latter two must be reconciled by an explicit read first. "Already
+    // applied" means no request was sent, so there is nothing to undo either.
+    if (item.alreadyApplied === true || item.outcome !== 'OK') continue
+    if (item.requestSent === false) continue
     const object = isPlainObject(item.object) ? item.object : {}
     const expectedMemberships = Array.isArray(item.afterExpected?.memberships)
       ? item.afterExpected.memberships.slice()
@@ -675,12 +742,15 @@ export function buildRollbackPlan(entries) {
     const base = {
       reversalOfSeq: item.seq,
       batchId: item.batchId ?? null,
+      originalAction: item.action,
       requestSent: item.requestSent,
       outcome: item.outcome,
       expectedMemberships,
       ...(batchExpected ? { batchExpectedMemberships: batchExpected } : {}),
       before: item.before ?? null,
       afterExpected: item.afterExpected ?? null,
+      afterActual: item.afterActual ?? null,
+      ...(item.reconciled === true ? { reconciled: true } : {}),
       reversible: false,
     }
     if (item.action === 'fav-add') {
@@ -734,10 +804,159 @@ export function buildRollbackPlan(entries) {
       })
       continue
     }
+    if (item.action === 'follow' || item.action === 'unfollow') {
+      const mid = positiveIdOf(object.mid ?? object.fid ?? item.afterActual?.mid ?? item.before?.mid)
+      if (mid) {
+        plan.push({
+          ...base,
+          // Ordinary follow state can be inverted after a fresh read confirms
+          // the account is still exactly in the state our write left behind.
+          action: item.action === 'follow' ? 'unfollow' : 'follow',
+          object: { mid },
+          reversible: true,
+          conditional: true,
+          compensation: 'inverse-relation',
+        })
+      } else {
+        plan.push({
+          ...base,
+          action: item.action,
+          object: pickObject(object, ['mid', 'fid']),
+          code: 'ROLLBACK_UNSUPPORTED',
+          reason: 'relation target id was not recorded',
+        })
+      }
+      continue
+    }
+    if (item.action === 'group-create') {
+      const tagId = positiveIdOf(object.tagId ?? object.tagid ?? object.groupId ?? item.afterActual?.tagId ?? item.afterExpected?.tagId)
+      const name = object.name ?? item.afterActual?.name ?? item.afterExpected?.name ?? null
+      if (tagId) {
+        plan.push({
+          ...base,
+          action: 'group-delete',
+          object: { tagId, ...(typeof name === 'string' && name ? { name } : {}) },
+          reversible: true,
+          conditional: true,
+          compensation: 'delete-new-empty-group',
+          reason: '仅当新分组仍存在、同名且为空时才会删除；有后续改动则报过期',
+        })
+      } else {
+        plan.push({
+          ...base,
+          action: 'group-create',
+          object: pickObject(object, ['name']),
+          code: 'ROLLBACK_UNSUPPORTED',
+          reason: 'the created group id is unknown; reconcile the write before any compensation',
+        })
+      }
+      continue
+    }
+    if (item.action === 'group-rename') {
+      const tagId = positiveIdOf(object.tagId ?? object.tagid ?? item.afterActual?.tagId ?? item.before?.tagId)
+      const newName = object.newName ?? object.name ?? item.afterActual?.name ?? item.afterExpected?.name
+      const oldName = object.previousName ?? item.before?.name ?? item.before?.previousName
+      if (tagId && typeof newName === 'string' && newName && typeof oldName === 'string' && oldName) {
+        plan.push({
+          ...base,
+          action: 'group-rename',
+          object: { tagId, previousName: newName, newName: oldName },
+          reversible: true,
+          conditional: true,
+          compensation: 'rename-back',
+        })
+      } else {
+        plan.push({
+          ...base,
+          action: 'group-rename',
+          object: pickObject(object, ['tagId', 'name', 'newName', 'previousName']),
+          code: 'ROLLBACK_UNSUPPORTED',
+          reason: 'the previous or new group name was not recorded',
+        })
+      }
+      continue
+    }
+    if (item.action === 'group-move') {
+      const fid = positiveIdOf(object.fid ?? object.mid ?? item.afterActual?.fid ?? item.before?.fid)
+      const fromTagId = positiveIdOf(object.fromTagId ?? item.before?.fromTagId)
+      const toTagId = positiveIdOf(object.toTagId ?? item.afterExpected?.toTagId)
+      const beforeTags = tagSetOf(object.beforeTagIds, object.beforeTagids, item.before?.tagIds, item.before?.tags, item.before?.memberships)
+      const afterTags = tagSetOf(object.afterTagIds, object.afterTagids, item.afterExpected?.tagIds, item.afterExpected?.tags, item.afterExpected?.memberships)
+      if (fid && fromTagId && toTagId && beforeTags && afterTags) {
+        plan.push({
+          ...base,
+          action: 'group-move',
+          object: {
+            fid,
+            fromTagId: toTagId,
+            toTagId: fromTagId,
+            beforeTagIds: afterTags,
+            afterTagIds: beforeTags,
+          },
+          reversible: true,
+          conditional: true,
+          compensation: 'restore-full-membership-set',
+        })
+      } else {
+        plan.push({
+          ...base,
+          action: 'group-move',
+          object: pickObject(object, ['fid', 'fromTagId', 'toTagId', 'beforeTagIds', 'afterTagIds']),
+          code: 'ROLLBACK_UNSUPPORTED',
+          reason: 'the full before/after relation-group sets were not recorded',
+        })
+      }
+      continue
+    }
+    if (item.action === 'group-delete') {
+      plan.push({
+        ...base,
+        action: 'group-delete',
+        object: pickObject(object, ['tagId', 'name']),
+        code: 'ROLLBACK_UNSUPPORTED',
+        reason: '分组删除不可逆：重建会得到新 id，也无法可靠恢复原归属；仅保留名称和成员快照供人工重建',
+      })
+      continue
+    }
+    if (item.action === 'toview-add' || item.action === 'toview-remove') {
+      const bvid = typeof object.bvid === 'string' && BVID_RE.test(object.bvid) ? object.bvid : null
+      const aid = positiveIdOf(object.aid ?? item.afterActual?.aid ?? item.before?.aid)
+      if (item.action === 'toview-add' && (bvid || aid)) {
+        plan.push({
+          ...base,
+          action: 'toview-remove',
+          object: { ...(bvid ? { bvid } : {}), ...(aid ? { aid } : {}) },
+          reversible: true,
+          conditional: true,
+          compensation: 'remove-added-item',
+        })
+      } else if (item.action === 'toview-remove' && bvid) {
+        plan.push({
+          ...base,
+          action: 'toview-add',
+          object: { bvid, ...(aid ? { aid } : {}) },
+          reversible: true,
+          conditional: true,
+          lossy: true,
+          warning: LOSSY_WATCH_LATER_WARNING,
+          compensation: 'lossy-readd-membership-only',
+          reason: LOSSY_WATCH_LATER_WARNING,
+        })
+      } else {
+        plan.push({
+          ...base,
+          action: item.action,
+          object: pickObject(object, ['bvid', 'aid']),
+          code: 'ROLLBACK_UNSUPPORTED',
+          reason: item.action === 'toview-remove' ? 're-adding needs the BV id; only an aid was recorded' : 'no watch-later item id was recorded',
+        })
+      }
+      continue
+    }
     plan.push({
       ...base,
       action: item.action,
-      object: pickObject(object, ['bvid', 'aid', 'folderId', 'folderTitle', 'mediaIds', 'from', 'to']),
+      object: pickObject(object, ['bvid', 'aid', 'folderId', 'folderTitle', 'mediaIds', 'from', 'to', 'mid', 'fid', 'tagId', 'name', 'newName']),
       reversible: false,
       code: 'ROLLBACK_UNSUPPORTED',
     })

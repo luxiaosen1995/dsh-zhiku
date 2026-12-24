@@ -16,12 +16,46 @@ test('agent tool vocabulary: no global tool; every plugin tool including status 
 
 test('HTTP actions are a unique allowlist including all public editorial read/write names', () => {
   assert.equal(new Set(HTTP_ACTIONS).size, HTTP_ACTIONS.length)
-  for (const name of ['bootstrap', 'run_watch_now', 'list_assessments', 'speech_status', 'video_ticket', 'set_settings', 'update_note_details', 'trash_note', 'list_note_trash', 'restore_note_from_trash', 'purge_note_from_trash']) assert.ok(HTTP_ACTIONS.includes(name), name)
-  assert.equal(HTTP_ACTIONS.length, 55)
+  for (const name of [
+    'bootstrap',
+    'run_watch_now',
+    'list_assessments',
+    'speech_status',
+    'video_ticket',
+    'set_settings',
+    'update_note_details',
+    'trash_note',
+    'list_note_trash',
+    'restore_note_from_trash',
+    'purge_note_from_trash',
+    'get_write_grant',
+    'begin_write_grant',
+    'confirm_write_grant',
+    'revoke_write_grant',
+    'list_account_groups',
+    'get_account_journal',
+    'rollback_account_batch',
+    'reconcile_account_write',
+    'reconcile_collections',
+    'get_ai_settings',
+  ]) assert.ok(HTTP_ACTIONS.includes(name), name)
+  assert.equal(HTTP_ACTIONS.length, 62)
 })
 
 test('settings defaults and editorial threshold boundaries are executable', () => {
-  assert.deepEqual(describeSettings({}).editorial, { assessment: { enabled: true, threshold: 60 }, synthesis: { enabled: true, tier: 'basic' } })
+  const editorial = describeSettings({}).editorial
+  assert.equal(editorial.assessment.enabled, true)
+  assert.equal(editorial.assessment.threshold, 60)
+  assert.equal(editorial.synthesis.enabled, true)
+  assert.equal(editorial.synthesis.tier, 'basic')
+  // New per-stage defaults: follow the host model by default, no team run,
+  // no custom prompt override.
+  assert.deepEqual(editorial.assessment.model, { provider: null, model: null, reasoningEffort: null })
+  assert.deepEqual(editorial.synthesis.model, { provider: null, model: null, reasoningEffort: 'low' })
+  assert.equal(editorial.assessment.teamCollaboration, false)
+  assert.equal(editorial.synthesis.teamCollaboration, false)
+  assert.deepEqual(editorial.assessment.prompt, { system: null, user: null })
+  assert.deepEqual(editorial.synthesis.prompt, { system: null, user: null })
   assert.equal(ASSESSMENT_THRESHOLD, 60)
   assert.equal(ASSESSMENT_THRESHOLD_MIN, 0)
   assert.equal(ASSESSMENT_THRESHOLD_MAX, 100)

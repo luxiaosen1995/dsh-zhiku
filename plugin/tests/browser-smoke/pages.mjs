@@ -453,16 +453,21 @@ const PROBE_TEMPLATE_EDITOR = P('var out=[];' +
 const PROBE_SETTINGS = P('var out=[];' + PROBE_SHELL +
   'out.push(ok(!!$$(".bn-pg-settings")&&!!$$(".bn-set-wrap"),"settings page rendered"));' +
   "var secs=$$all(\".bn-set-sec\");out.push(ok(secs.length===10&&$$all(\"[data-settings-toggle]\").length===10,\"two top groups plus eight nested sub-groups are mounted\"));" +
-  "var order=$$all(\"[data-settings-section]\").map(function(s){return s.getAttribute(\"data-settings-section\")}).join(\",\");out.push(ok(order===\"account,account.write,account.watch,notes,editorial,reading,transcript,evidence,snapshot,notes.workspace\",\"two top blocks and their nested groups in expected order: \"+order));" +
+  "var order=$$all(\"[data-settings-section]\").map(function(s){return s.getAttribute(\"data-settings-section\")}).join(\",\");out.push(ok(order===\"account,account.watch,account.write,notes,editorial,reading,transcript,evidence,snapshot,notes.workspace\",\"account watch precedes account write; two top blocks and their nested groups in expected order: \"+order));" +
   'var acc=$$(\'[data-settings-section="account"]\'),rd=$$(\'[data-settings-toggle="reading"]\'),sn=$$(\'[data-settings-toggle="snapshot"]\');out.push(ok(!!acc&&acc.classList.contains("is-featured")&&!acc.classList.contains("is-nested")&&acc.getAttribute("data-open")==="true","account sign-in is a featured standalone open section"));' +
   "var nt=$$(\"[data-settings-toggle=\\\"notes\\\"]\");out.push(ok(!!nt&&nt.getAttribute(\"aria-expanded\")===\"true\"&&!!rd&&rd.getAttribute(\"aria-expanded\")===\"false\"&&!!sn&&sn.getAttribute(\"aria-expanded\")===\"false\",\"notes outer block starts open while nested reading and snapshot start folded\"));" +
+  'var awT=$$(\'[data-settings-toggle="account.write"]\'),awW=$$(\'[data-settings-toggle="account.watch"]\');out.push(ok(!!awT&&awT.getAttribute("aria-expanded")==="false"&&!!awW&&awW.getAttribute("aria-expanded")==="false","account watch and write sub-groups start folded"));' +
   "var tools=$$('[data-account-tools=\"true\"]'),s1=tools?tools.querySelector('[data-step=\"01\"]'):null,s2=tools?tools.querySelector('[data-step=\"02\"]'):null;out.push(ok(!!tools&&tools.tagName===\"DIV\"&&!!s1&&inView(s1)&&!!s2,\"sync and duplicate-check steps are directly visible without a disclosure\"));" +
   'var ident=acc?acc.querySelector(".bn-account > .bn-account-ident"):null;var who=ident?ident.querySelector(".bn-account-state"):null;out.push(ok(!!ident&&inView(ident)&&h(ident)>=44&&!!who&&inView(who),"the sign-in status card is directly visible at the top of the page"));' +
   "out.push(ok(!!ident&&ident.classList.contains(\"is-compact\")&&getComputedStyle(ident).boxShadow===\"none\"&&getComputedStyle(acc).boxShadow.indexOf(\"inset\")<0&&who.getAttribute(\"data-on\")===\"true\",\"steady sign-in identity is compact on a neutral surface with green status pill and no red rail\"));" +
   'var meta=ident?ident.querySelector(".bn-account-meta"):null;var acts=ident?ident.querySelector(".bn-account-actions"):null;' +
   'if(meta&&acts&&ident){var ir=ident.getBoundingClientRect(),ar=acts.getBoundingClientRect();out.push(ok(meta.getBoundingClientRect().width>=70&&ar.right<=ir.right+1&&ar.bottom<=ir.bottom+1,"identity meta and actions stay readable inside their surface: meta="+Math.round(meta.getBoundingClientRect().width)+" actionsRight="+Math.round(ar.right)+" identRight="+Math.round(ir.right)));}' +
   'var sb=$$("#bn-set-body-snapshot");out.push(ok(!!sb&&sb.hasAttribute("hidden")&&!!sb.querySelector(\'[data-setting="videoBackup"]\'),"a folded body is hidden yet keeps its controls mounted"));' +
-  'out.push(ok(!!$$(".bn-settings-watch")&&!!$$(".bn-setting-row"),"existing watch and write-permission components stay mounted"));' +
+  'out.push(ok(!!$$(".bn-settings-watch")&&!!$$(\'.bn-settings-embedded[data-part="accountWrites"]\')&&!!$$(".bn-setting-row"),"existing watch and write-permission components stay mounted"));' +
+  'var wi=$$(\'[data-watch-field="intervalMinutes"]\'),wm=$$(\'[data-watch-field="maxPerRun"]\'),wscope=$$("[data-watch-scope-hint]"),wih=$$("[data-watch-interval-hint]"),wmh=$$("[data-watch-manual-hint]");out.push(ok(!!wi&&wi.type==="number"&&wi.value==="90"&&!!wm&&wm.value==="2"&&!!wscope&&wscope.textContent.indexOf("立即运行")>=0&&!!wih&&wih.textContent.indexOf("0 为关")>=0&&!!wih&&wih.textContent.indexOf("1–4320")>=0&&!!wmh&&wmh.textContent.indexOf("自动间隔只决定后台何时自己跑")>=0,"watch rules expose interval minutes, per-run cap, manual bypass and schedule hints"));' +
+  'out.push(ok(!$$(\'[data-watch-field="schedule"]\')&&!$$(\'[data-watch-field="time"]\'),"obsolete daily time picker is gone"));' +
+  'var autoSync=$$(".bn-account-autosync"),autoInput=$$(\'[data-auto-sync-input="minutes"]\'),autoSave=$$(\'[data-auto-sync-action="save"]\'),step1=$$(\'[data-step="01"]\');out.push(ok(!!autoSync&&autoSync.getAttribute("data-enabled")==="false"&&!!autoInput&&autoInput.value==="0"&&!!autoSave&&autoSave.textContent.indexOf("保存自动同步设置")>=0&&!!step1&&step1.contains(autoSync)&&autoSync.textContent.indexOf("互不替代")>=0,"independent auto-sync control starts off at 0 minutes and explains it is separate from manual sync"));' +
+  'var grantInactive=$$(\'.bn-grant[data-write-grant="inactive"]\');out.push(ok(!!grantInactive&&grantInactive.textContent.indexOf("账号写入授权未开启")>=0&&grantInactive.textContent.indexOf("两次独立确认")>=0&&grantInactive.textContent.indexOf("不会对每笔写入逐次询问")>=0,"default account-write grant explains two-step authorization and no per-write prompts"));' +
   'var sw=$$(\'[data-setting="receiptDefaultOpen"]\');out.push(ok(!!sw&&sw.getAttribute("aria-checked")==="true","default-expand switch starts on"));' +
   'var en=$$(\'[data-setting="enabled"]\'),vb=$$(\'[data-setting="videoBackup"]\');out.push(ok(!!en&&!!vb&&en.getAttribute("role")==="switch"&&vb.getAttribute("role")==="switch","both snapshot switches are live switches"));' +
   'out.push(ok(!!en&&en.getAttribute("aria-checked")==="true"&&en.getAttribute("aria-disabled")!=="true","snapshot switch is enabled and reflects the backend default"));' +
@@ -512,30 +517,37 @@ const PROBE_ACCOUNT_COOKIE = P('var out=[];' + PROBE_SHELL +
 
 const PROBE_ACCOUNT_WRITES = P('var out=[];' + PROBE_SHELL +
   'var sec=$$(".bn-account-write");out.push(ok(!!sec,"account write section rendered"));' +
-  'out.push(ok($$all("[data-write-action]").length===5,"five write action cards"));' +
-  'var btns=$$all(".bn-account-write button").map(function(b){return b.textContent.trim()});' +
-  'out.push(ok(btns.indexOf("查看日志 / 撤销")>=0&&btns.indexOf("刷新结果")>=0&&btns.indexOf("创建收藏夹")>=0&&btns.indexOf("收藏到收藏夹")>=0&&btns.indexOf("移动到目标收藏夹")>=0&&btns.indexOf("重命名")>=0&&btns.indexOf("删除收藏夹")>=0,"journal entry plus refresh and all five write buttons present: "+btns.join(" / ")));' +
-  'var create=$$(\'[data-write-action="folder-create"] button\');out.push(ok(!!create&&create.disabled===true,"create waits for a folder name"));' +
-  'out.push(ok(!!sec&&sec.textContent.indexOf("当前账号通道不支持此操作")<0,"supported transport shows real actions, not unsupported hint"));' +
-  'out.push(ok(!!sec&&sec.textContent.indexOf("账号写开关关闭")<0,"enabled write gate shows active controls, not gate-off hint"));' +
+  'var cards=$$all(".bn-account-write .bn-account-step");out.push(ok(cards.length===12,"five favourite cards plus relations family (follow, four group actions, watch later and batch) mount 12 write cards, got "+cards.length));' +
+  'var order=$$all(".bn-account-write [data-write-action]").map(function(s){return s.getAttribute("data-write-action")}).join(",");out.push(ok(order==="folder-create,fav-add,fav-move,folder-rename,folder-delete,follow,group-create,group-rename,group-delete,group-move,toview-add,batch","write action cards in expected order: "+order));' +
+  'var actionButtons=$$all(".bn-account-write [data-write-action]:not([data-write-batch]) button");out.push(ok(actionButtons.length===13,"thirteen single-object write buttons are mounted, got "+actionButtons.length));' +
+  'var writeKeys=$$all("[data-account-write-button]").map(function(b){return b.getAttribute("data-account-write-button")}).join(",");out.push(ok(writeKeys==="follow,unfollow,group-create,group-rename,group-delete,group-move,toview-add,toview-remove","follow/unfollow, group create/rename/delete/move and watch-later add/remove controls are present: "+writeKeys));' +
+  'var secText=sec?sec.textContent:"";out.push(ok(secText.indexOf("当前账号通道不支持此操作")<0,"supported transport shows all thirteen actions without unsupported hints"));' +
+  'out.push(ok(secText.indexOf("账号写开关关闭")<0&&secText.indexOf("账号写入授权尚未开启")<0,"active two-step grant shows controls, not gate-off hint"));' +
+  'var btns=$$all(".bn-account-write button").map(function(b){return b.textContent.trim()});out.push(ok(btns.indexOf("查看日志 / 撤销")>=0&&btns.indexOf("刷新结果")>=0&&btns.indexOf("创建收藏夹")>=0&&btns.indexOf("收藏到收藏夹")>=0&&btns.indexOf("移动到目标收藏夹")>=0&&btns.indexOf("重命名")>=0&&btns.indexOf("删除收藏夹")>=0&&btns.indexOf("关注")>=0&&btns.indexOf("取消关注")>=0&&btns.indexOf("新建分组")>=0&&btns.indexOf("重命名分组")>=0&&btns.indexOf("删除分组")>=0&&btns.indexOf("移动到目标分组")>=0&&btns.indexOf("加入稍后再看")>=0&&btns.indexOf("移出稍后再看")>=0&&btns.indexOf("批量执行")>=0,"journal, refresh and all thirteen action labels present: "+btns.join(" / ")));' +
+  'var create=$$(\'[data-write-action="folder-create"] button\');out.push(ok(!!create&&create.disabled===true,"create still waits for a folder name"));' +
   'out.push(ok(!!sec&&sec.scrollWidth<=sec.clientWidth+1,"write section does not overflow"));' +
-  'var selects=$$all(".bn-account-write select");out.push(ok(selects.length===7&&selects.every(inView),"seven selects inside viewport, got "+selects.length));' +
+  'var selects=$$all(".bn-account-write select");out.push(ok(selects.length===13&&selects.every(inView),"thirteen selects inside viewport, got "+selects.length));' +
   'var searches=$$all(".bn-account-write input[type=search]");out.push(ok(searches.length===2,"both video pickers carry a search input, got "+searches.length));' +
-  'var buttons=$$all(".bn-account-write button");out.push(ok(buttons.length===7&&buttons.every(inView),"journal entry, refresh and five write buttons fit horizontally, got "+buttons.length));' +
+  'var buttons=$$all(".bn-account-write button");out.push(ok(buttons.length===16&&buttons.every(inView),"journal, refresh, thirteen write buttons and batch submit fit horizontally, got "+buttons.length));' +
   "var ident=$$(\".bn-account-ident\");out.push(ok(!!ident&&ident.classList.contains(\"is-compact\")&&h(ident)<=64&&getComputedStyle(ident).boxShadow===\"none\",\"expanded write group leaves identity compact on neutral surface without red rail: height=\"+h(ident)+\"px\"));" +
-  'var cards=$$all(".bn-account-write .bn-account-step");var cardBg=cards&&cards.length?getComputedStyle(cards[0].closest(".bn-set-sec")).backgroundColor:"";var cardOk=cards.length===5&&cards.every(function(c){var cs=getComputedStyle(c);return cs.borderTopStyle==="solid"&&parseFloat(cs.borderTopWidth)>=1&&parseFloat(cs.borderRadius)>=10&&cs.backgroundColor!=="rgba(0, 0, 0, 0)"&&cs.backgroundColor!==cardBg&&Array.prototype.every.call(c.querySelectorAll("button:disabled,input:disabled,select:disabled,textarea:disabled"),function(el){return parseFloat(getComputedStyle(el).opacity)>=0.99;});});out.push(ok(cardOk,"five write actions are distinct solid cards on the tinted group surface with full-opacity readable disabled labels"));' +
-  'var gapOk=true;for(var ci=1;ci<cards.length;ci++){var pg=cards[ci].getBoundingClientRect().top-cards[ci-1].getBoundingClientRect().bottom;if(pg<10||pg>16)gapOk=false;}out.push(ok(gapOk,"write cards are separated by a steady 10-16px gap"));' +
+  'var batch=$$(\'[data-write-batch="true"]\'),batchAction=$$(\'[data-batch-field="action"]\'),batchTarget=$$(\'[data-batch-field="fav-target"]\'),batchSubmit=$$(\'[data-batch-action="submit"]\');var batchOpts=batchAction?Array.prototype.map.call(batchAction.options,function(o){return o.value}):[];out.push(ok(!!batch&&batch.getAttribute("data-write-action")==="batch"&&!!batchAction&&batchOpts.join(",")==="fav-add,follow,unfollow,toview-add,toview-remove"&&!!batchTarget&&batchTarget.options.length===4&&!!batchSubmit&&batchSubmit.disabled===true&&batchSubmit.textContent.trim()==="批量执行","batch composer offers the five supported multi-object actions and starts disabled without a target or items"));' +
+  'out.push(ok(!!batch&&batch.textContent.indexOf("批量不是事务")>=0&&batch.textContent.indexOf("先选择目标收藏夹")>=0,"batch composer states it is not a transaction and asks for a target before selection"));' +
+  "var cardBg=cards&&cards.length?getComputedStyle(cards[0].closest('.bn-set-sec')).backgroundColor:\"\";var cardOk=cards.length===12&&cards.every(function(c){var cs=getComputedStyle(c);return cs.borderTopStyle===\"solid\"&&parseFloat(cs.borderTopWidth)>=1&&parseFloat(cs.borderRadius)>=10&&cs.backgroundColor!==\"rgba(0, 0, 0, 0)\"&&cs.backgroundColor!==cardBg&&Array.prototype.every.call(c.querySelectorAll(\"button:disabled,input:not([type=checkbox]):not([type=radio]):disabled,select:disabled,textarea:disabled\"),function(el){return parseFloat(getComputedStyle(el).opacity)>=0.99;});});out.push(ok(cardOk,\"twelve write actions are distinct solid cards on the tinted group surface with full-opacity readable disabled labels\"));" +
+  'var gapOk=true,groups=$$all(".bn-account-write .bn-account-steps");if(groups.length<2)gapOk=false;for(var gi=0;gi<groups.length;gi++){var gCards=Array.prototype.filter.call(groups[gi].children,function(el){return el.classList&&el.classList.contains("bn-account-step")});if(gCards.length<2)gapOk=false;for(var ci=1;ci<gCards.length;ci++){var pg=gCards[ci].getBoundingClientRect().top-gCards[ci-1].getBoundingClientRect().bottom;if(pg<10||pg>16)gapOk=false;}}out.push(ok(gapOk,"each write-card stack is separated by a steady 10-16px gap"));' +
   'var alignOk=cards.every(function(c){var grid=c.querySelector(".bn-account-write-grid");if(!grid)return true;var btn=grid.querySelector(".bn-btn");var fields=grid.querySelectorAll("input,select");if(!btn||!fields.length)return true;var b=btn.getBoundingClientRect();var mb=0;for(var fi=0;fi<fields.length;fi++){mb=Math.max(mb,fields[fi].getBoundingClientRect().bottom);}return b.top>=mb-1||Math.abs(b.bottom-mb)<=2;});out.push(ok(alignOk,"each submit button shares the bottom baseline of its card inputs"));' +
   'var aw=null;var allN=$$all(".bn-set-sec.is-nested");for(var ni=0;ni<allN.length;ni++){if(allN[ni].getAttribute("data-settings-section")==="account.write")aw=allN[ni];}var awT=aw?aw.querySelector(":scope > .bn-set-sec-h .bn-set-sec-toggle"):null;var awB=aw?aw.querySelector(":scope > .bn-set-sec-body"):null;var lumOf=function(el){var s=getComputedStyle(el).backgroundColor;var m=s.replace(/[^0-9.,]/g," ").trim().split(/[ ,]+/).map(Number);var r=m[0],g=m[1],b=m[2];if(s.indexOf("color(srgb")<0){r/=255;g/=255;b/=255;}return 0.2126*r+0.7152*g+0.0722*b;};var headLum=awT?lumOf(awT):1,secLum=aw?lumOf(aw):0;out.push(ok(!!aw&&aw.classList.contains("is-open")&&!!awT&&headLum<secLum-0.01&&parseFloat(getComputedStyle(awB).borderTopWidth)>=1,"the open write group header is a visibly darker warm band than its body and divided by a real line: headerLum="+headLum.toFixed(3)+" sectionLum="+secLum.toFixed(3)));' +
-  'var bar=null;var embs=$$all(".bn-settings-embedded");for(var bi=0;bi<embs.length;bi++){if(embs[bi].getAttribute("data-part")==="accountWrites")bar=embs[bi];}var barCs=bar?getComputedStyle(bar):null;out.push(ok(!!barCs&&barCs.borderTopStyle==="solid"&&parseFloat(barCs.borderTopWidth)>=1&&parseFloat(barCs.borderRadius)>=8&&barCs.backgroundColor!=="rgba(0, 0, 0, 0)","account writes permission sits in a bordered pale licence strip"));' +
+  'var bar=$$(\'.bn-settings-embedded[data-part="accountWrites"]\');var barCs=bar?getComputedStyle(bar):null;out.push(ok(!!barCs&&barCs.borderTopStyle==="solid"&&parseFloat(barCs.borderTopWidth)>=1&&parseFloat(barCs.borderRadius)>=8&&barCs.backgroundColor!=="rgba(0, 0, 0, 0)","account writes permission sits in a bordered pale licence strip"));' +
+  'var grant=$$(\'.bn-grant[data-write-grant="active"]\');out.push(ok(!!grant&&grant.textContent.indexOf("账号写入授权有效")>=0&&grant.textContent.indexOf("授权编号")>=0&&grant.textContent.indexOf("10001")>=0&&grant.textContent.indexOf("不再逐笔确认")>=0,"active grant shows its id, account mid and the no-per-write scope"));' +
+  'var revoke=$$(\'[data-action="revoke-write-grant"]\'),gsw=$$(\'[data-setting="gate-accountWrites"]\');out.push(ok(!!revoke&&revoke.textContent.trim()==="撤销授权并关闭"&&inView(revoke)&&!!gsw&&gsw.getAttribute("aria-checked")==="true","active grant exposes revoke and its switch reflects on"));' +
   'return out;')
 
 const PROBE_ACCOUNT_WRITE_GATE = P('var out=[];' + PROBE_SHELL +
   'var sec=$$(".bn-account-write");var notice=sec?sec.querySelector(".bn-account-gate"):null;var text=notice?notice.textContent:"";' +
-  "out.push(ok(!!notice&&inView(notice)&&text.indexOf(\"账号写操作尚未开启\")>=0&&text.indexOf(\"「收藏夹与视频写入」\")<0,\"default-off write gate explains itself without pointing back to its own group\"));" +
+  "out.push(ok(!!notice&&inView(notice)&&text.indexOf(\"账号写入授权尚未开启\")>=0&&text.indexOf(\"两次独立确认\")>=0&&text.indexOf(\"「收藏夹与视频写入」\")<0,\"default-off grant explains the two-step authorization without pointing back to its own group\"));" +
   'out.push(ok(!!sec&&sec.textContent.indexOf("accountWrites")<0,"raw internal gate key is not shown in the account tools"));' +
   'var go=notice?notice.querySelector(\'[data-action="open-write-gate"]\'):null;out.push(ok(!!go&&go.tagName==="BUTTON"&&go.textContent.trim()==="去开启"&&inView(go)&&h(go)>=32,"gate notice offers a visible real button directly beside the explanation"));' +
-  "var writes=$$all(\".bn-account-write [data-write-action] button\");var fields=$$all(\".bn-account-write .bn-account-field input,.bn-account-write .bn-account-field select\");out.push(ok(writes.length===5&&writes.every(function(b){return b.disabled===true})&&fields.length>0&&fields.every(function(el){return el.disabled===true}),\"default gate keeps all write buttons and form fields disabled\"));" +
+  "var writes=$$all(\".bn-account-write [data-write-action] button\");var fields=$$all(\".bn-account-write input,.bn-account-write select,.bn-account-write textarea\");out.push(ok(writes.length===14&&writes.every(function(b){return b.disabled===true})&&fields.length===25&&fields.every(function(el){return el.disabled===true}),\"default grant keeps all fourteen single/batch write buttons and all 25 form fields disabled; got buttons=\"+writes.length+\" fields=\"+fields.length));" +
+  'var strip=$$(\'.bn-settings-embedded[data-part="accountWrites"]\'),gi=strip?strip.querySelector(\'.bn-grant[data-write-grant="inactive"]\'):null;out.push(ok(!!gi&&gi.textContent.indexOf("账号写入授权未开启")>=0&&gi.textContent.indexOf("两次独立确认")>=0&&!$$(\'.bn-grant[data-write-grant="active"]\'),"default grant panel stays inactive and explains both confirmations"));' +
   'var journal=$$(\'[data-action="open-write-journal"]\'),refresh=sec?sec.querySelector(".bn-account-write > .bn-account-head .bn-account-actions .bn-btn:last-child"):null;out.push(ok(!!journal&&journal.disabled===false&&inView(journal)&&!!refresh&&refresh.disabled===false,"journal and refresh remain available while writes are off"));' +
   'return out;')
 
@@ -544,17 +556,114 @@ const PROBE_ACCOUNT_WRITE_GATE_TARGET = P('var out=[];' +
   "out.push(ok(!!more&&more.getAttribute(\"data-open\")===\"true\"&&!!gates&&gates.getAttribute(\"data-open\")===\"true\",\"shortcut keeps Account block open and opens the Account write group\"));" +
   'out.push(ok(!!target&&target.getAttribute("role")==="switch"&&target.getAttribute("aria-checked")==="false"&&!target.disabled,"destination is the real Account writes switch, still off until the operator enables it"));' +
   'out.push(ok(!!target&&target.getBoundingClientRect().height>0&&String(getComputedStyle(target).visibility)!=="hidden","destination switch is rendered, not a dead anchor"));' +
-  "var writes=$$all(\".bn-account-write [data-write-action] button\");var fields=$$all(\".bn-account-write .bn-account-field input,.bn-account-write .bn-account-field select\");out.push(ok(writes.length===5&&writes.every(function(b){return b.disabled===true})&&fields.length>0&&fields.every(function(el){return el.disabled===true}),\"default gate keeps all write buttons and form fields disabled\"));" +
+  'out.push(ok(!$$(\'.bn-grant[data-write-grant="step-first"]\')&&!$$(\'.bn-grant[data-write-grant="step-second"]\'),"shortcut opens the real group without skipping either confirmation step"));' +
+  "var writes=$$all(\".bn-account-write [data-write-action] button\");var fields=$$all(\".bn-account-write input,.bn-account-write select,.bn-account-write textarea\");out.push(ok(writes.length===14&&writes.every(function(b){return b.disabled===true})&&fields.length===25&&fields.every(function(el){return el.disabled===true}),\"shortcut keeps all fourteen write buttons and all 25 form fields disabled; got buttons=\"+writes.length+\" fields=\"+fields.length));" +
   'return out;')
 
 const PROBE_ACCOUNT_WRITE_CONFIRM = P('var out=[];' +
-  'var create=$$(\'[data-write-action="folder-create"] button\');var confirm=$$(\'.bn-account-confirm[data-write-kind="create"]\');' +
-  'out.push(ok(!!confirm&&confirm.textContent.indexOf("周末下厨")>=0,"armed confirmation names the folder"));' +
-  'out.push(ok(!!create&&!!confirm,"create button and confirmation both rendered"));' +
-  'if(create&&confirm){create.scrollIntoView({block:"center"});var b=create.getBoundingClientRect(),c=confirm.getBoundingClientRect();' +
-  'out.push(ok(c.top<window.innerHeight&&c.bottom>0,"after clicking, confirmation is inside the viewport (top="+Math.round(c.top)+", bottom="+Math.round(c.bottom)+", viewport="+window.innerHeight+")"));' +
-  'out.push(ok(Math.abs((c.top+b.bottom)/2-(b.top+b.bottom)/2)<70,"confirmation is adjacent to the create row, not after all five actions (gap="+Math.round(c.top-b.bottom)+"px)"));}' +
+  'var create=$$(\'[data-write-action="folder-create"]\'),btn=create?create.querySelector("button"):null,notice=create?create.querySelector(".bn-account-notice"):null,confirm=$$(\'.bn-account-confirm[data-write-kind]\');' +
+  'out.push(ok(!confirm,"no per-write confirmation block appears under an active grant"));' +
+  'out.push(ok(!!create&&!!btn,"create row and its button remain rendered"));' +
+  'out.push(ok(!!notice&&notice.getAttribute("data-kind")==="ok"&&notice.getAttribute("data-write-status")==="succeeded"&&notice.textContent.indexOf("收藏夹「周末下厨」已创建。")>=0,"clicking create under an active grant sends directly and shows its success receipt: "+(notice?notice.textContent:"missing")));' +
+  'out.push(ok(!$$(\'.bn-account-notice[data-kind="error"]\')&&!$$(\'.bn-account-notice[data-kind="warn"]\'),"direct create shows no error or warning feedback"));' +
+  'out.push(ok(document.body.textContent.indexOf("将立即在 B站创建收藏夹")<0,"old per-write confirmation copy is not rendered"));' +
+  'if(create&&notice){notice.scrollIntoView({block:"center"});var b=btn.getBoundingClientRect(),c=notice.getBoundingClientRect();' +
+  'out.push(ok(c.top<window.innerHeight&&c.bottom>0,"success receipt is inside the viewport (top="+Math.round(c.top)+", bottom="+Math.round(c.bottom)+", viewport="+window.innerHeight+")"));' +
+  'out.push(ok(c.top-b.bottom>=-4&&c.top-b.bottom<120,"success receipt sits adjacent to the create row, not after all actions (gap="+Math.round(c.top-b.bottom)+"px)"));}' +
   'return out;')
+
+const PROBE_ACCOUNT_GRANT_FIRST = P('var out=[];' + PROBE_SHELL +
+  'var first=$$(\'.bn-grant[data-write-grant="step-first"]\'),sw=$$(\'[data-setting="gate-accountWrites"]\');' +
+  'out.push(ok(!!first&&first.textContent.indexOf("第一次确认：开始账号写入授权")>=0&&first.textContent.indexOf("不会发出任何账号写入")>=0,"first confirmation explains that no account write is sent"));' +
+  'var labels=first?$$all(\'.bn-grant[data-write-grant="step-first"] button\').map(function(b){return b.textContent.trim()}):[];out.push(ok(labels.indexOf("我已了解，记录第一次确认")>=0&&labels.indexOf("取消")>=0&&!!$$(\'[data-action="begin-write-grant"]\'),"first confirmation offers explicit begin and cancel actions"));' +
+  'out.push(ok(!!sw&&sw.getAttribute("aria-checked")==="false"&&!$$(\'.bn-grant[data-write-grant="active"]\')&&!$$(\'.bn-grant[data-write-grant="step-second"]\'),"opening the first confirmation leaves the switch off and cannot skip to active"));' +
+  'var writes=$$all(".bn-account-write [data-write-action] button"),fields=$$all(".bn-account-write input,.bn-account-write select,.bn-account-write textarea");out.push(ok(writes.length===14&&writes.every(function(b){return b.disabled===true})&&fields.length===25&&fields.every(function(el){return el.disabled===true}),"first confirmation keeps every write control disabled"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_GRANT_SECOND = P('var out=[];' + PROBE_SHELL +
+  'var second=$$(\'.bn-grant[data-write-grant="step-second"]\'),sw=$$(\'[data-setting="gate-accountWrites"]\');' +
+  'out.push(ok(!!second&&second.textContent.indexOf("第二次确认：让授权正式生效")>=0&&second.textContent.indexOf("多对象按顺序执行，可能部分成功")>=0&&second.textContent.indexOf("批量不是事务")>=0&&second.textContent.indexOf("已发出的单个请求无法收回")>=0,"second confirmation repeats scope, partial-batch and irreversibility warnings"));' +
+  'var labels=second?$$all(\'.bn-grant[data-write-grant="step-second"] button\').map(function(b){return b.textContent.trim()}):[];out.push(ok(labels.indexOf("再次确认并开启账号写入")>=0&&labels.indexOf("稍后再确认")>=0,"second confirmation has a clear confirm and later action"));' +
+  'out.push(ok(!!sw&&sw.getAttribute("aria-checked")==="false"&&!$$(\'.bn-grant[data-write-grant="active"]\')&&!$$(\'[data-action="revoke-write-grant"]\'),"first backend confirmation alone does not turn writes on"));' +
+  'var writes=$$all(".bn-account-write [data-write-action] button"),fields=$$all(".bn-account-write input,.bn-account-write select,.bn-account-write textarea");out.push(ok(writes.length===14&&writes.every(function(b){return b.disabled===true})&&fields.length===25&&fields.every(function(el){return el.disabled===true}),"second confirmation before its click keeps every write control disabled"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_GRANT_ACTIVE = P('var out=[];' + PROBE_SHELL +
+  'var grant=$$(\'.bn-grant[data-write-grant="active"]\'),sw=$$(\'[data-setting="gate-accountWrites"]\'),revoke=$$(\'[data-action="revoke-write-grant"]\');' +
+  'out.push(ok(!!grant&&grant.getAttribute("role")==="status"&&grant.textContent.indexOf("账号写入授权有效")>=0&&grant.textContent.indexOf("不再逐笔确认")>=0&&grant.textContent.indexOf("10001")>=0,"active grant is announced with scope and account mid"));' +
+  'var codes=grant?$$all(\'.bn-grant[data-write-grant="active"] code\').map(function(c){return c.textContent.trim()}):[];var actionCode=codes.filter(function(c){return c.indexOf("fav-add")>=0})[0]||"";var acts=actionCode?actionCode.split(/\\s+/):[];out.push(ok(acts.length===13&&acts.indexOf("fav-move")>=0&&acts.indexOf("follow")>=0&&acts.indexOf("unfollow")>=0&&acts.indexOf("group-move")>=0&&acts.indexOf("toview-add")>=0&&acts.indexOf("toview-remove")>=0,"grant covers all thirteen write actions: "+acts.join(",")));' +
+  'out.push(ok(!!sw&&sw.getAttribute("aria-checked")==="true"&&!!revoke&&revoke.textContent.trim()==="撤销授权并关闭"&&inView(revoke),"confirmed grant flips the switch on and exposes revoke"));' +
+  'var status=$$(\'.bn-settings-embedded[data-part="accountWrites"] .bn-settings-status[data-kind="ok"]\');out.push(ok(!!status&&status.textContent.indexOf("两步授权完成，账号写入已开启。")>=0,"success status names completion of the two-step grant"));' +
+  'out.push(ok(!$$(".bn-account-gate")&&!$$(\'.bn-account-confirm[data-write-kind]\')&&document.body.textContent.indexOf("将立即在 B站创建收藏夹")<0,"active grant removes gate-off and per-write confirmation prompts"));' +
+  'var follow=$$(\'[data-account-input="follow-mid"]\'),gcreate=$$(\'[data-account-input="group-create-name"]\'),toview=$$(\'[data-account-input="toview-bvid"]\'),batchAction=$$(\'[data-batch-field="action"]\'),create=$$(\'[aria-label="收藏夹名称"]\');out.push(ok(!!follow&&!follow.disabled&&!!gcreate&&!gcreate.disabled&&!!toview&&!toview.disabled&&!!batchAction&&!batchAction.disabled&&!!create&&!create.disabled,"grant unlocks relation, watch-later, batch and folder-create inputs"));' +
+  'var hint=$$(".bn-account-write");out.push(ok(!!hint&&hint.textContent.indexOf("当前账号通道不支持此操作")<0&&hint.textContent.indexOf("账号写入授权尚未开启")<0,"active grant shows no gate-off or unsupported hint"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_GRANT_REVOKED = P('var out=[];' + PROBE_SHELL +
+  'var grant=$$(\'.bn-grant[data-write-grant="inactive"]\'),sw=$$(\'[data-setting="gate-accountWrites"]\'),status=$$(\'.bn-settings-embedded[data-part="accountWrites"] .bn-settings-status[data-kind="ok"]\');' +
+  'out.push(ok(!!grant&&grant.textContent.indexOf("账号写入授权未开启")>=0&&!!sw&&sw.getAttribute("aria-checked")==="false"&&!$$(\'.bn-grant[data-write-grant="active"]\')&&!$$(\'[data-action="revoke-write-grant"]\'),"revoke returns the grant to inactive and switch to off"));' +
+  'out.push(ok(!!status&&status.textContent.indexOf("授权已撤销，账号写入已关闭；尚未发送的队列项已取消。")>=0,"revoke status confirms cancellation of unsent queued items"));' +
+  'var notice=$$(".bn-account-gate"),txt=notice?notice.textContent:"";out.push(ok(!!notice&&txt.indexOf("账号写入授权尚未开启")>=0&&txt.indexOf("两次独立确认")>=0,"gate-off hint returns after revocation"));' +
+  'var writes=$$all(".bn-account-write [data-write-action] button"),fields=$$all(".bn-account-write input,.bn-account-write select,.bn-account-write textarea");out.push(ok(writes.length===14&&writes.every(function(b){return b.disabled===true})&&fields.length===25&&fields.every(function(el){return el.disabled===true}),"revocation disables all write controls again"));' +
+  'var journal=$$(\'[data-action="open-write-journal"]\'),refresh=$$(".bn-account-write > .bn-account-head .bn-account-actions .bn-btn:last-child");out.push(ok(!!journal&&journal.disabled===false&&!!refresh&&refresh.disabled===false,"journal and refresh stay usable after revocation"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_AUTOSYNC = P('var out=[];' + PROBE_SHELL +
+  'var auto=$$(\'.bn-account-autosync[data-auto-sync="true"]\'),state=$$("[data-auto-sync-state]"),input=$$(\'[data-auto-sync-input="minutes"]\'),notice=$$("[data-auto-sync-notice]"),details=$$(\'[data-auto-sync-details="true"]\');' +
+  'out.push(ok(!!auto&&auto.getAttribute("data-enabled")==="true"&&!!state&&state.textContent.indexOf("自动同步收藏夹：已开启，每 15 分钟")>=0&&!!input&&input.value==="15","saving 15 minutes enables the independent auto-sync loop"));' +
+  'out.push(ok(!!notice&&notice.getAttribute("data-kind")==="ok"&&notice.textContent.indexOf("自动同步设置已保存。")>=0,"auto-sync save reports success without claiming a manual sync ran"));' +
+  'out.push(ok(!!details&&!!$$("[data-auto-sync-next]")&&auto.textContent.indexOf("互不替代")>=0&&auto.textContent.indexOf("手动同步不会开启自动同步")>=0,"auto-sync details show next run and keep the independence hint"));' +
+  'var manual=$$all(\'[data-step="01"] button\').map(function(b){return b.textContent.trim()});out.push(ok(manual.indexOf("立即同步收藏夹")>=0&&manual.indexOf("保存自动同步设置")>=0,"manual sync and auto-sync save remain separate controls"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_BATCH_READY = P('var out=[];' + PROBE_SHELL +
+  'var batch=$$(\'[data-write-batch="true"]\'),target=$$(\'[data-batch-field="fav-target"]\'),checks=$$all(\'[data-batch-field="fav-video"]\'),checked=checks.filter(function(c){return c.checked}),submit=$$(\'[data-batch-action="submit"]\'),selected=$$(\'[data-batch-selected="true"]\');' +
+  'out.push(ok(!!batch&&!!target&&target.getAttribute("value")==="fav_3"&&!!$$(\'[data-batch-list="videos"]\'),"batch composer targets fav_3 and renders its candidate list"));' +
+  'out.push(ok(checks.length===3&&checked.length===2&&checked.every(function(c){return !c.disabled}),"fav_3 lists three local videos and two are checked without being disabled"));' +
+  'out.push(ok(!!selected&&selected.textContent.indexOf("已选 2 项，将收藏到「NAS 相关」。")>=0,"selection summary names two items and the target folder"));' +
+  'out.push(ok(!!submit&&submit.disabled===false&&submit.textContent.trim()==="批量执行 2 项"&&batch.getAttribute("data-disabled")==="false","batch submit enables with the selected object count"));' +
+  'out.push(ok(batch.textContent.indexOf("批量不是事务")>=0&&batch.textContent.indexOf("可能部分成功")>=0&&!$$("[data-batch-results]")&&!$$(".bn-account-notice"),"active composer states partial-success risk and shows no receipt before submit"));' +
+  'return out;')
+
+const PROBE_ACCOUNT_BATCH_DONE = P('var out=[];' + PROBE_SHELL +
+  'var batch=$$(\'[data-write-batch="true"]\'),notice=batch?batch.querySelector(".bn-account-notice"):null,rows=$$all(\'[data-write-batch="true"] [data-batch-result]\'),checks=$$all(\'[data-batch-field="fav-video"]\'),submit=$$(\'[data-batch-action="submit"]\'),selected=$$(\'[data-batch-selected="true"]\');' +
+  'out.push(ok(!!notice&&notice.getAttribute("data-kind")==="ok"&&notice.getAttribute("data-write-status")==="batch-ok"&&notice.textContent.indexOf("批量写入完成：2 项成功，共 2 项。")>=0,"batch success receipt reports both items succeeded"));' +
+  'out.push(ok(rows.length===2&&rows.every(function(r){return r.getAttribute("data-batch-tone")==="ok"})&&rows[0].textContent.indexOf("01 · fav-add · 辣子鸡")>=0&&rows[1].textContent.indexOf("02 · fav-add · 重复的视频")>=0,"ordered per-item receipt lists both favourite additions"));' +
+  'out.push(ok(!!$$(\'[data-batch-results="true"]\')&&checks.filter(function(c){return c.checked}).length===0&&!!submit&&submit.disabled===true&&!!selected&&selected.textContent.indexOf("已选 0 项")>=0&&batch.getAttribute("data-disabled")==="true","succeeded objects leave the composer, leaving an empty disabled batch"));' +
+  'return out;')
+
+const PROBE_WATCH_RULES = P('var out=[];' + PROBE_SHELL +
+  'var sec=$$(".bn-settings-watch");out.push(ok(!!sec&&sec.getAttribute("data-state")==="ready"&&inView(sec),"watch settings panel is visible and ready"));' +
+  'var interval=$$(\'[data-watch-field="intervalMinutes"]\'),cap=$$(\'[data-watch-field="maxPerRun"]\');out.push(ok(!!interval&&interval.value==="90"&&interval.min==="0"&&interval.max==="4320"&&!!cap&&cap.value==="2"&&cap.min==="1"&&cap.max==="99","watch rules expose interval minutes 0-4320 and per-run cap 1-99"));' +
+  'var checks=$$all(".bn-settings-watch .bn-watch-check input[type=checkbox]");out.push(ok(checks.length===3&&checks.every(function(c){return c.checked}),"all three fixture folders are checked for scheduled polling"));' +
+  'var run=$$(\'[data-watch-action="run"]\'),save=$$(\'[data-watch-action="save"]\');out.push(ok(!!run&&run.disabled===true&&!!save&&save.disabled===false,"run stays disabled until rules are saved and previewed while save is available"));' +
+  'var txt=sec?sec.textContent:"";out.push(ok(txt.indexOf("0 为关")>=0&&txt.indexOf("1–4320")>=0&&txt.indexOf("最长 72 小时")>=0&&txt.indexOf("不受勾选限制")>=0&&txt.indexOf("不补历史")>=0,"watch panel explains interval bounds, folder scope and first-run baseline"));' +
+  'out.push(ok(txt.indexOf("每天")<0&&!$$(\'[data-watch-field="schedule"]\')&&!$$(\'[data-watch-field="time"]\'),"obsolete daily schedule fields are gone"));' +
+  'return out;')
+
+const PROBE_WATCH_PREVIEW_ARMED = P('var out=[];' + PROBE_SHELL +
+  'var interval=$$(\'[data-watch-field="intervalMinutes"]\'),preview=$$(".bn-watch-preview"),status=$$(".bn-settings-watch ~ .bn-settings-status, .bn-settings-watch .bn-settings-status"),editorialStatus=$$(\'[data-watch-action="save"]\');' +
+  'out.push(ok(!!interval&&interval.value==="120","edited interval of 120 minutes is reflected after save"));' +
+  'out.push(ok(!!preview&&preview.textContent.indexOf("新增合计 2")>=0&&preview.textContent.indexOf("餐饮 · 新增 2")>=0,"saving rules refreshes a read-only preview before running"));' +
+  'var run=$$(\'[data-watch-action="run"]\'),confirm=$$(\'.bn-settings-confirm[data-for="watch-run"]\');out.push(ok(!!run&&run.disabled===false&&!!confirm&&confirm.textContent.indexOf("确认手动立即运行")>=0&&confirm.textContent.indexOf("不受收藏夹勾选限制")>=0&&confirm.textContent.indexOf("不会开启定时轮询")>=0,"run opens an explicit manual-run confirmation that states its scope"));' +
+  'var runText=$$all(\'.bn-settings-confirm[data-for="watch-run"] button\').map(function(b){return b.textContent.trim()});out.push(ok(runText.indexOf("立即手动运行")>=0&&runText.indexOf("取消")>=0&&!$$(".bn-watch-result"),"confirmation offers run and cancel and no result is claimed before confirmation"));' +
+  'return out;')
+
+const PROBE_EDITORIAL_AI = P('var out=[];' + PROBE_SHELL +
+  'var a=$$(\'[data-ai-profile="assessment"]\'),s=$$(\'[data-ai-profile="synthesis"]\');out.push(ok(!!a&&a.hasAttribute("open")&&!!s&&s.hasAttribute("open")&&!!a.querySelector(".bn-ai-body")&&!!s.querySelector(".bn-ai-body"),"assessment and synthesis profiles both load and expand independently"));' +
+  'function val(root,field){var el=root?root.querySelector(\'[data-ai-field="\'+field+\'"]\'):null;return el?(el.tagName==="SELECT"?(el.getAttribute("value")||""):el.value):""}' +
+  'var am=a?a.querySelector(\'[data-ai-model-status]\'):null,sm=s?s.querySelector(\'[data-ai-model-status]\'):null;out.push(ok(!!am&&am.getAttribute("data-custom")==="true"&&val(a,"provider")==="magpie"&&val(a,"model")==="model-a","assessment model saved as custom magpie / model-a"));' +
+  'out.push(ok(!!sm&&sm.getAttribute("data-custom")==="true"&&val(s,"provider")==="local"&&val(s,"model")==="plain","synthesis model independently saved as custom local / plain"));' +
+  'var asum=$$(\'[data-ai-summary="assessment"]\'),ssum=$$(\'[data-ai-summary="synthesis"]\');out.push(ok(!!asum&&asum.textContent.indexOf("自定义 · model-a")>=0&&!!ssum&&ssum.textContent.indexOf("自定义 · plain")>=0&&asum.textContent.indexOf("plain")<0&&ssum.textContent.indexOf("model-a")<0,"summary badges keep the two model choices separate"));' +
+  'var ap=$$all(\'[data-ai-profile="assessment"] .bn-ai-prompt\'),sp=$$all(\'[data-ai-profile="synthesis"] .bn-ai-prompt\');out.push(ok(ap.length===2&&sp.length===2,"each feature exposes its own system and user prompt pair"));' +
+  'function promptState(root,field){var ta=root?root.querySelector(\'[data-ai-field="prompt-\'+field+\'"]\'):null;var row=ta?ta.closest(".bn-ai-prompt"):null;var badge=row?row.querySelector("[data-ai-prompt-badge]"):null;return {value:ta?ta.value:"",mode:ta?ta.getAttribute("data-ai-prompt-mode"):"",custom:badge?badge.getAttribute("data-custom"):"",notice:row?row.querySelector("[data-ai-prompt-notice]"):null};}' +
+  'var aSys=promptState(a,"system"),aUsr=promptState(a,"user"),sSys=promptState(s,"system"),sUsr=promptState(s,"user");' +
+  'out.push(ok(aSys.mode==="custom"&&aSys.custom==="true"&&aSys.value.indexOf("判断自定义系统模板")>=0&&aUsr.mode==="default"&&aUsr.custom==="false"&&aUsr.value.indexOf("ASSESS_USER_DEFAULT")>=0,"assessment system prompt saves custom while its user prompt stays default"));' +
+  'out.push(ok(sUsr.mode==="custom"&&sUsr.custom==="true"&&sUsr.value.indexOf("成文自定义用户模板")>=0&&sSys.mode==="default"&&sSys.custom==="false"&&sSys.value.indexOf("SYNTH_SYSTEM_DEFAULT")>=0,"synthesis user prompt saves custom while its system prompt stays default"));' +
+  'out.push(ok(aSys.value.indexOf("SYNTH_")<0&&sUsr.value.indexOf("ASSESS_")<0&&!!aSys.notice&&aSys.notice.textContent.indexOf("提示词已保存。")>=0&&!!sUsr.notice&&sUsr.notice.textContent.indexOf("提示词已保存。")>=0,"prompt saves stay feature-local and report success on their own row"));' +
+  'var ar=$$(\'[data-ai-profile="assessment"] [data-ai-action="reset-prompt"]\'),sr=$$(\'[data-ai-profile="synthesis"] [data-ai-action="reset-prompt"]\');out.push(ok(!!ar&&ar.getAttribute("data-ai-prompt")==="system"&&!!sr&&sr.getAttribute("data-ai-prompt")==="user","only the custom prompt rows expose reset-to-default actions"));' +
+  'return out;')
+
 
 const PROBE_READ_OFF = P('var out=[];' + PROBE_SHELL +
   'out.push(ok(!!$$(".bn-rd-paper"),"note body still rendered"));' +
@@ -1162,12 +1271,12 @@ export const PAGES = [
   },
   {
     name: 'settings',
-    label: '设置页：默认展开开关 + 快照开关 + 写入日志 + 现有设置',
+    label: '设置页：账号优先分组顺序 + 独立自动同步 + 新轮询规则 + 两步授权未开启状态',
     theme: 'light',
     viewports: ['1440x900', '900x800', '390x800'],
     steps: ['openSettings'],
     expect: ['bn-pg-settings', 'bn-set-sec', 'bn-setting-row'],
-    expectText: ['打开笔记时默认展开证据卡', '网页存档', '保存原片备份', '原片备份清晰度', '查看日志 / 撤销', '全部收起'],
+    expectText: ['打开笔记时默认展开证据卡', '网页存档', '保存原片备份', '原片备份清晰度', '查看日志 / 撤销', '全部收起', '自动同步收藏夹：已关闭', '账号写入授权未开启'],
     probe: PROBE_SETTINGS
   },
   {
@@ -1203,28 +1312,28 @@ export const PAGES = [
   },
   {
     name: 'settings-account-writes',
-    label: '设置页：从账号登录卡展开收藏夹同步、整理与写入后，五个写入动作与刷新按钮完整排布',
+    label: '设置页：授权有效时 13 个写动作、关注/分组/稍后再看分区与独立批量 composer 完整排布',
     theme: 'light',
     viewports: ['1440x900', '900x800'],
     scenario: { accountWritesOn: true },
     steps: ['openSettings', 'expandAccountTools'],
-    expect: ['bn-account-write', 'data-write-action="folder-create"', 'data-write-action="fav-add"', 'data-write-action="fav-move"', 'data-write-action="folder-rename"', 'data-write-action="folder-delete"'],
-    expectText: ['收藏夹与视频写入', '新建收藏夹', '收藏视频到收藏夹', '移动视频到其他收藏夹', '重命名收藏夹', '删除收藏夹', '刷新结果'],
+    expect: ['bn-account-write', 'data-write-grant="active"', 'data-write-action="folder-create"', 'data-write-action="fav-add"', 'data-write-action="fav-move"', 'data-write-action="folder-rename"', 'data-write-action="folder-delete"', 'data-write-action="follow"', 'data-write-action="group-create"', 'data-write-action="group-rename"', 'data-write-action="group-delete"', 'data-write-action="group-move"', 'data-write-action="toview-add"', 'data-write-batch="true"', 'data-batch-field="action"', 'data-batch-action="submit"', 'data-action="revoke-write-grant"'],
+    expectText: ['收藏夹与视频写入', '新建收藏夹', '收藏视频到收藏夹', '移动视频到其他收藏夹', '重命名收藏夹', '删除收藏夹', '关注、分组与稍后再看', '关注 UP 主', '取消关注', '新建关注分组', '重命名关注分组', '删除关注分组', '把 UP 主移到另一个关注分组', '稍后再看', '加入稍后再看', '移出稍后再看', '批量写入（多个对象）', '批量不是事务', '刷新结果'],
     probe: PROBE_ACCOUNT_WRITES
   },
   {
     name: 'settings-account-write-gate-off',
-    label: '设置页写入默认门控：账号工具展开后直接用用户语言说明关闭原因，提供去开启按钮，五个写动作保持禁用',
+    label: '设置页写入默认门控：两步授权关闭时说明原因并提供去开启，14 个写按钮与 22 个表单控件保持禁用',
     theme: 'light',
     viewports: ['1440x900', '390x800'],
     steps: ['openSettings', 'expandAccountTools'],
     expect: ['bn-account-gate', 'data-action="open-write-gate"', 'data-action="open-write-journal"'],
-    expectText: ['账号写操作尚未开启', '去开启', '查看日志 / 撤销', '刷新结果'],
+    expectText: ['账号写入授权尚未开启', '两次独立确认', '去开启', '查看日志 / 撤销', '刷新结果'],
     probe: PROBE_ACCOUNT_WRITE_GATE
   },
   {
     name: 'settings-account-write-gate-target',
-    label: '设置页写入默认门控：点去开启只导航并聚焦真实写入许可开关，不代替用户确认，写入仍禁用',
+    label: '设置页写入默认门控：点去开启只导航并聚焦真实两步授权入口，不跳过首次确认，写入仍禁用',
     theme: 'light',
     viewports: ['1440x900', '390x800'],
     steps: ['openSettings', 'expandAccountTools', 'openWriteGate'],
@@ -1233,14 +1342,124 @@ export const PAGES = [
   },
   {
     name: 'settings-account-write-confirm',
-    label: '设置页：展开账号工具后新建收藏夹，确认区紧跟按钮并处于当前视口（不落在五步之后）',
+    label: '设置页：授权有效后新建收藏夹直接执行，不出现逐笔确认，成功回执紧跟按钮并处于当前视口',
     theme: 'light',
     viewports: ['1440x900', '900x800'],
     scenario: { accountWritesOn: true },
     steps: ['openSettings', 'expandAccountTools', 'fillFolderCreateName', 'armCreateFolder'],
-    expect: ['data-write-kind="create"'],
-    expectText: ['周末下厨', '将立即在 B站创建收藏夹'],
+    expect: ['data-write-status="succeeded"', '收藏夹「周末下厨」已创建。'],
+    expectAbsent: ['data-write-kind="create"', '将立即在 B站创建收藏夹'],
+    expectText: ['收藏夹「周末下厨」已创建。'],
     probe: PROBE_ACCOUNT_WRITE_CONFIRM
+  },
+  {
+    name: 'settings-account-grant-first',
+    label: '设置页两步授权：点开关只展开第一次确认，不开启写入，可取消',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    steps: ['openSettings', 'expandAccountTools', 'clickGrantSwitch'],
+    expect: ['data-write-grant="step-first"', 'data-action="begin-write-grant"', 'aria-checked="false"'],
+    expectAbsent: ['data-write-grant="active"', 'data-write-grant="step-second"', 'data-action="revoke-write-grant"'],
+    expectText: ['第一次确认：开始账号写入授权', '我已了解，记录第一次确认', '不会发出任何账号写入'],
+    probe: PROBE_ACCOUNT_GRANT_FIRST
+  },
+  {
+    name: 'settings-account-grant-second',
+    label: '设置页两步授权：第一次后端确认只返回待确认，第二次确认前写入仍关闭',
+    theme: 'light',
+    viewports: ['1440x900'],
+    steps: ['openSettings', 'expandAccountTools', 'clickGrantSwitch', 'beginWriteGrant'],
+    expect: ['data-write-grant="step-second"', 'data-action="confirm-write-grant"', 'aria-checked="false"'],
+    expectAbsent: ['data-write-grant="active"', 'data-write-grant="step-first"', 'data-action="revoke-write-grant"'],
+    expectText: ['第二次确认：让授权正式生效', '再次确认并开启账号写入', '批量不是事务', '已发出的单个请求无法收回'],
+    probe: PROBE_ACCOUNT_GRANT_SECOND
+  },
+  {
+    name: 'settings-account-grant-active',
+    label: '设置页两步授权：第二次确认后授权生效，13 动作全覆盖、开关翻转、写入控件解锁且无逐笔确认',
+    theme: 'light',
+    viewports: ['1440x900', '900x800'],
+    steps: ['openSettings', 'expandAccountTools', 'clickGrantSwitch', 'beginWriteGrant', 'confirmWriteGrant'],
+    expect: ['data-write-grant="active"', 'data-action="revoke-write-grant"', 'aria-checked="true"'],
+    expectAbsent: ['data-write-grant="step-first"', 'data-write-grant="step-second"', 'data-write-grant="inactive"', 'data-write-kind="create"'],
+    expectText: ['账号写入授权有效', '两步授权完成，账号写入已开启。', '不再逐笔确认', '撤销授权并关闭'],
+    probe: PROBE_ACCOUNT_GRANT_ACTIVE
+  },
+  {
+    name: 'settings-account-grant-revoked',
+    label: '设置页两步授权：撤销后立即关闭写入、回到两步授权说明并重新禁用 14 个写按钮与 22 个控件',
+    theme: 'light',
+    viewports: ['1440x900'],
+    steps: ['openSettings', 'expandAccountTools', 'clickGrantSwitch', 'beginWriteGrant', 'confirmWriteGrant', 'revokeWriteGrant'],
+    expect: ['data-write-grant="inactive"', 'data-action="open-write-gate"', 'aria-checked="false"'],
+    expectAbsent: ['data-write-grant="active"', 'data-action="revoke-write-grant"'],
+    expectText: ['账号写入授权未开启', '授权已撤销，账号写入已关闭；尚未发送的队列项已取消。', '账号写入授权尚未开启'],
+    probe: PROBE_ACCOUNT_GRANT_REVOKED
+  },
+  {
+    name: 'settings-account-autosync',
+    label: '设置页独立自动同步：填 15 分钟保存后显示已开启、下次时间与独立于手动同步的说明',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    steps: ['openSettings', 'fillAutoSync15', 'saveAutoSync'],
+    expect: ['data-auto-sync="true"', 'data-enabled="true"', 'data-auto-sync-details="true"', 'data-auto-sync-notice="true"', 'data-auto-sync-next="true"'],
+    expectText: ['自动同步收藏夹：已开启，每 15 分钟', '自动同步设置已保存。', '立即同步收藏夹', '保存自动同步设置'],
+    probe: PROBE_ACCOUNT_AUTOSYNC
+  },
+  {
+    name: 'settings-account-batch',
+    label: '设置页批量 composer：选择目标与两个视频后显示准确计数，提交前无回执',
+    theme: 'light',
+    viewports: ['1440x900', '900x800'],
+    scenario: { accountWritesOn: true },
+    steps: ['openSettings', 'expandAccountTools', 'selectBatchTargetFav3', 'checkBatchVideos'],
+    expect: ['data-write-batch="true"', 'data-batch-field="fav-video"', 'data-batch-selected="true"', 'data-batch-action="submit"'],
+    expectAbsent: ['data-batch-results="true"', 'data-batch-stopped="true"'],
+    expectText: ['批量写入（多个对象）', '已选 2 项，将收藏到「NAS 相关」。', '批量执行 2 项', '批量不是事务'],
+    probe: PROBE_ACCOUNT_BATCH_READY
+  },
+  {
+    name: 'settings-account-batch-submit',
+    label: '设置页批量 composer：提交后展示逐项成功回执，成功对象从待提交集合移除',
+    theme: 'light',
+    viewports: ['1440x900'],
+    scenario: { accountWritesOn: true },
+    steps: ['openSettings', 'expandAccountTools', 'selectBatchTargetFav3', 'checkBatchVideos', 'submitBatch'],
+    expect: ['data-batch-results="true"', 'data-batch-tone="ok"', 'data-batch-status="succeeded"'],
+    expectText: ['批量写入完成：2 项成功，共 2 项。', '01 · fav-add · 辣子鸡', '02 · fav-add · 重复的视频', '已选 0 项'],
+    probe: PROBE_ACCOUNT_BATCH_DONE
+  },
+  {
+    name: 'settings-watch-rules',
+    label: '设置页轮询新规则：分钟间隔 0–4320、单轮 1–99 上限、每夹勾选范围与预览前禁止立即运行',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    steps: ['openSettings', 'expandAccountWatch'],
+    expect: ['data-watch-field="intervalMinutes"', 'data-watch-field="maxPerRun"', 'data-watch-scope-hint="true"', 'data-watch-interval-hint="true"', 'data-watch-manual-hint="true"'],
+    expectAbsent: ['data-watch-field="schedule"', 'data-watch-field="time"'],
+    expectText: ['单轮上限（篇）', '1–4320', '最长 72 小时', '不受勾选限制', '不补历史'],
+    probe: PROBE_WATCH_RULES
+  },
+  {
+    name: 'settings-watch-preview-armed',
+    label: '设置页轮询新流程：保存规则后刷新只读预览，点立即运行先弹出手动运行确认而非直接执行',
+    theme: 'light',
+    viewports: ['1440x900'],
+    steps: ['openSettings', 'expandAccountWatch', 'fillWatchInterval120', 'saveWatchRules', 'armWatchRun'],
+    expect: ['bn-watch-preview', 'data-for="watch-run"', 'data-watch-action="run"'],
+    expectAbsent: ['bn-watch-result'],
+    expectText: ['确认手动立即运行', '立即手动运行', '新增合计 2', '不会开启定时轮询'],
+    probe: PROBE_WATCH_PREVIEW_ARMED
+  },
+  {
+    name: 'settings-editorial-ai',
+    label: '设置页判断/成文独立 AI：各自保存不同模型与自定义提示词，互不串写，默认项保持默认',
+    theme: 'light',
+    viewports: ['1440x900'],
+    steps: ['openSettings', 'expandEditorial', 'openAiAssessment', 'openAiSynthesis', 'chooseAssessmentProviderMagpie', 'saveAssessmentModel', 'chooseSynthesisProviderLocal', 'saveSynthesisModel', 'editAssessmentSystemPrompt', 'fillAssessmentSystemPrompt', 'saveAssessmentSystemPrompt', 'editSynthesisUserPrompt', 'fillSynthesisUserPrompt', 'saveSynthesisUserPrompt'],
+    expect: ['data-ai-profile="assessment"', 'data-ai-profile="synthesis"', 'data-ai-model-status="true"', 'data-custom="true"', 'data-ai-prompt-notice="system"', 'data-ai-prompt-notice="user"', 'data-ai-action="reset-prompt"'],
+    expectText: ['自定义 · model-a', '自定义 · plain', '判断自定义系统模板', '成文自定义用户模板', '提示词已保存。'],
+    probe: PROBE_EDITORIAL_AI
   },
   {
     name: 'settings-note-making-gate',
@@ -2088,6 +2307,17 @@ function clickRowMenu(runtime, ctx, value, kind) {
   }, 'onClick', { currentTarget: target, target: target })
 }
 
+function aiProfilePart(runtime, feature, predicate) {
+  const root = runtime.elements().find(function (el) {
+    return el.tag === 'details' && el.props && el.props['data-ai-profile'] === feature
+  })
+  if (!root) return function () { return false }
+  const prefix = root.path + '/'
+  return function (el) {
+    return el.path && el.path.indexOf(prefix) === 0 && predicate(el)
+  }
+}
+
 const STEPS = {
   openKb: function (runtime) { return runtime.click(navTo('kb')) },
   openLibrary: function (runtime) { return runtime.click(navTo('library')) },
@@ -2096,6 +2326,7 @@ const STEPS = {
   openTemplates: function (runtime) { return runtime.click(navTo('templates')) },
   openSettings: function (runtime) { return runtime.click(navTo('settings')) },
   expandAccountTools: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'account.write')) },
+  expandAccountWatch: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'account.watch')) },
   expandEditorial: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'editorial')) },
   expandSnapshotGroup: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'snapshot')) },
   openAccountLogin: function (runtime, ctx) { return runtime.click(byButtonLabel(ctx.t('accountSwitch'))) },
@@ -2104,6 +2335,59 @@ const STEPS = {
     return runtime.callHandler(function (el) { return el.tag === 'input' && el.props['aria-label'] === ctx.t('accountWriteName') }, 'onChange', { target: { value: '周末下厨' } })
   },
   armCreateFolder: function (runtime, ctx) { return runtime.click(byButtonLabel(ctx.t('accountWriteCreate'))) },
+  clickGrantSwitch: function (runtime) { return runtime.click(byProp('data-setting', 'gate-accountWrites')) },
+  cancelGrantFirst: function (runtime, ctx) { return runtime.click(byButtonLabel(ctx.t('cancel'))) },
+  beginWriteGrant: function (runtime) { return runtime.click(byProp('data-action', 'begin-write-grant')) },
+  confirmWriteGrant: function (runtime) { return runtime.click(byProp('data-action', 'confirm-write-grant')) },
+  revokeWriteGrant: function (runtime) { return runtime.click(byProp('data-action', 'revoke-write-grant')) },
+  fillAutoSync15: function (runtime) { return runtime.callHandler(function (el) { return el.tag === 'input' && el.props['data-auto-sync-input'] === 'minutes' }, 'onChange', { target: { value: '15' } }) },
+  saveAutoSync: function (runtime) { return runtime.click(byProp('data-auto-sync-action', 'save')) },
+  fillWatchInterval120: function (runtime) { return runtime.callHandler(function (el) { return el.tag === 'input' && el.props['data-watch-field'] === 'intervalMinutes' }, 'onChange', { target: { value: '120' } }) },
+  saveWatchRules: function (runtime) { return runtime.click(byProp('data-watch-action', 'save')) },
+  armWatchRun: function (runtime) { return runtime.click(byProp('data-watch-action', 'run')) },
+  selectBatchTargetFav3: function (runtime) { return runtime.callHandler(function (el) { return el.tag === 'select' && el.props['data-batch-field'] === 'fav-target' }, 'onChange', { target: { value: 'fav_3' } }) },
+  checkBatchVideos: function (runtime) {
+    const first = runtime.callHandler(function (el) { return el.tag === 'input' && el.props['data-batch-field'] === 'fav-video' && el.props['data-bvid'] === 'BV1demo00001' }, 'onChange', { target: { checked: true } })
+    const second = runtime.callHandler(function (el) { return el.tag === 'input' && el.props['data-batch-field'] === 'fav-video' && el.props['data-bvid'] === 'BV1demo00002' }, 'onChange', { target: { checked: true } })
+    return first && second
+  },
+  submitBatch: function (runtime) { return runtime.click(byProp('data-batch-action', 'submit')) },
+  openAiAssessment: function (runtime) {
+    return runtime.callHandler(function (el) { return el.tag === 'details' && el.props['data-ai-profile'] === 'assessment' }, 'onToggle', { currentTarget: { open: true } })
+  },
+  openAiSynthesis: function (runtime) {
+    return runtime.callHandler(function (el) { return el.tag === 'details' && el.props['data-ai-profile'] === 'synthesis' }, 'onToggle', { currentTarget: { open: true } })
+  },
+  chooseAssessmentProviderMagpie: function (runtime) {
+    return runtime.callHandler(aiProfilePart(runtime, 'assessment', function (el) { return el.tag === 'select' && el.props['data-ai-field'] === 'provider' }), 'onChange', { target: { value: 'magpie' } })
+  },
+  saveAssessmentModel: function (runtime) {
+    return runtime.click(aiProfilePart(runtime, 'assessment', function (el) { return el.tag === 'button' && el.props['data-ai-action'] === 'save-model' }))
+  },
+  chooseSynthesisProviderLocal: function (runtime) {
+    return runtime.callHandler(aiProfilePart(runtime, 'synthesis', function (el) { return el.tag === 'select' && el.props['data-ai-field'] === 'provider' }), 'onChange', { target: { value: 'local' } })
+  },
+  saveSynthesisModel: function (runtime) {
+    return runtime.click(aiProfilePart(runtime, 'synthesis', function (el) { return el.tag === 'button' && el.props['data-ai-action'] === 'save-model' }))
+  },
+  editAssessmentSystemPrompt: function (runtime) {
+    return runtime.click(aiProfilePart(runtime, 'assessment', function (el) { return el.tag === 'button' && el.props['data-ai-action'] === 'edit-prompt' && el.props['data-ai-prompt'] === 'system' }))
+  },
+  fillAssessmentSystemPrompt: function (runtime) {
+    return runtime.callHandler(aiProfilePart(runtime, 'assessment', function (el) { return el.tag === 'textarea' && el.props['data-ai-field'] === 'prompt-system' }), 'onChange', { target: { value: '判断自定义系统模板 {{evidenceJson}}' } })
+  },
+  saveAssessmentSystemPrompt: function (runtime) {
+    return runtime.click(aiProfilePart(runtime, 'assessment', function (el) { return el.tag === 'button' && el.props['data-ai-action'] === 'save-prompt' && el.props['data-ai-prompt'] === 'system' }))
+  },
+  editSynthesisUserPrompt: function (runtime) {
+    return runtime.click(aiProfilePart(runtime, 'synthesis', function (el) { return el.tag === 'button' && el.props['data-ai-action'] === 'edit-prompt' && el.props['data-ai-prompt'] === 'user' }))
+  },
+  fillSynthesisUserPrompt: function (runtime) {
+    return runtime.callHandler(aiProfilePart(runtime, 'synthesis', function (el) { return el.tag === 'textarea' && el.props['data-ai-field'] === 'prompt-user' }), 'onChange', { target: { value: '成文自定义用户模板 {{evidenceJson}}' } })
+  },
+  saveSynthesisUserPrompt: function (runtime) {
+    return runtime.click(aiProfilePart(runtime, 'synthesis', function (el) { return el.tag === 'button' && el.props['data-ai-action'] === 'save-prompt' && el.props['data-ai-prompt'] === 'user' }))
+  },
   openPalette: function (runtime) { return runtime.click(function (el) { return el.tag === 'button' && (el.props['data-search'] === 'true' || el.props['data-more'] === 'true') }) },
   openVideo: function (runtime) { return runtime.click(byProp('data-set-view', 'video')) },
   openEvidence: function (runtime) { return runtime.click(byProp('data-set-view', 'evidence')) },

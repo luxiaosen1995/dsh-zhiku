@@ -34,7 +34,8 @@ import {
   templateIdForLegacyTemplate,
 } from './compose.js'
 import { catalogSummary, describeCatalog, getCatalogEntry } from './catalog.js'
-import { collectionsSettingsOf } from './watch.js'
+import { collectionsSettingsOf, WATCH_MAX_PER_RUN } from './watch.js'
+import { migrateCollectionsConfig } from './collection-autosync.js'
 import { listSources, sourceRootFor } from './source-registry.js'
 import {
   SNAPSHOT_HTML_MAX_BYTES,
@@ -78,8 +79,10 @@ import {
 import {
   editorialCapabilities,
   editorialSettingsOf,
+  editorialRuntimeInfo,
   mergeEditorialConfig,
   validateEditorialPatch,
+  validateEditorialProfilePatch,
 } from './editorial.js'
 
 export const API_PATH = '/zhiku/api'
@@ -131,6 +134,13 @@ export const HTTP_ACTIONS = Object.freeze([
   'import_bundle',
   'account_status',
   'set_gate',
+  'get_write_grant',
+  'begin_write_grant',
+  'confirm_write_grant',
+  'revoke_write_grant',
+  'list_account_groups',
+  'reconcile_account_write',
+  'get_ai_settings',
   'write_action',
   'update_workspace_location',
   'refresh',
@@ -581,7 +591,10 @@ export function describeSettings(config = {}) {
       retentionDays: snapshot.retentionDays,
     },
     collections: {
-      reconcileOnCycle: collections.reconcileOnCycle,
+      autoSyncMinutes: migrateCollectionsConfig(cfg).autoSyncMinutes,
+      // Read-side compatibility for older clients; new saves write only the
+      // canonical autoSyncMinutes field.
+      reconcileOnCycle: migrateCollectionsConfig(cfg).autoSyncMinutes > 0,
       syncMaxAgeMinutes: collections.syncMaxAgeMinutes,
     },
     transcript: transcriptSettingsOf(cfg),
@@ -634,6 +647,7 @@ export function createApiHandler(options = {}) {
     credentials = null,
     watch = null,
     depsProbe = detectDependencies,
+    autoSync = null,
     relocateWorkspace = null,
     saveSettings = null,
     collector: injectedCollector = null,
@@ -659,6 +673,38 @@ export function createApiHandler(options = {}) {
     saveTemplate,
     deleteTemplate,
     ...(isPlainObject(templateOverrides) ? templateOverrides : {}),
+  }
+  let lastAutoSyncAccountKey = ''
+  function notifyAutoSyncAccount(info) {
+    if (!autoSync || typeof autoSync.reconfigure !== 'function') return
+    const mid = Number.isSafeInteger(Number(info?.mid)) && Number(info?.mid) > 0 ? Number(info.mid) : null
+    const authenticated = mid !== null && info?.authenticated === true
+    const key = `${mid ?? ''}:${authenticated ? '1' : '0'}`
+    if (key === lastAutoSyncAccountKey) return
+    lastAutoSyncAccountKey = key
+    try {
+      autoSync.reconfigure({ account: { mid, authenticated } })
+    } catch {
+      // Scheduler account failure must not break the account probe itself.
+    }
+  }
+  async function refreshAutoSyncAccountAfterLogin() {
+    if (!autoSync || typeof autoSync.reconfigure !== 'function') return
+    try {
+      const auth = typeof account.authStatus === 'function' ? await account.authStatus() : null
+      const info = {
+        mid: auth?.mid ?? auth?.user?.mid ?? account?.status?.()?.session?.mid ?? null,
+        authenticated: auth?.authenticated === true,
+      }
+      // A transient probe failure is not a logout. Only a confirmed successful
+      // probe may (re)start automatic sync; definitive expiration is observed
+      // by account_status and by the scheduler's own classified sync failures.
+      if (info.authenticated !== true || info.mid === null || info.mid === undefined) return
+      notifyAutoSyncAccount(info)
+    } catch {
+      // A transient probe failure must not turn a completed login into an
+      // error; the scheduler keeps its previous state and retries next start.
+    }
   }
   function runLifecycle(method, payload) {
     if (!noteLifecycle || typeof noteLifecycle[method] !== 'function') {
@@ -1061,6 +1107,7 @@ export function createApiHandler(options = {}) {
       subscriptions: subscriptions.subscriptions,
       updatedAt,
       watch: watch && typeof watch.getStatus === 'function' ? watch.getStatus() : null,
+      autoSync: autoSync && typeof autoSync.getStatus === 'function' ? autoSync.getStatus() : null,
       templates: templateListing.templates,
       snapshots: snapshotsSummary,
       journal: journalSummary,
@@ -1107,6 +1154,48 @@ export function createApiHandler(options = {}) {
       case 'bootstrap':
       case 'refresh':
         return buildBootstrap()
+
+      case 'get_ai_settings': {
+        const runtimeCtx = injectedEditorialCtx ?? options.ctx ?? {}
+        let info
+        try {
+          info = await editorialRuntimeInfo(runtimeCtx, config)
+        } catch (cause) {
+          fail('AI_SETTINGS_UNAVAILABLE', '读取模型与提示词设置失败：' + messageOf(cause), 409)
+        }
+        const capability = editorialCapabilities(runtimeCtx, {
+          threshold: info.settings.assessment.threshold,
+        })
+        const teamReason = capability.team?.reason || capability.team?.message || '当前宿主未提供可安全隔离的团队协作运行入口'
+        return {
+          ok: true,
+          settings: info.settings,
+          providers: Array.isArray(info.catalog?.providers) ? info.catalog.providers : [],
+          hostDefault: info.catalog?.default ?? null,
+          catalog: {
+            ok: info.catalog?.ok !== false,
+            code: info.catalog?.code ?? null,
+            message: info.catalog?.message ?? null,
+            errors: Array.isArray(info.catalog?.errors) ? info.catalog.errors : [],
+          },
+          defaults: info.templates.defaults,
+          stages: info.capabilities.stages,
+          capabilities: {
+            teamCollaboration: {
+              available: capability.team?.available === true,
+              code: capability.team?.code ?? null,
+              reason: teamReason,
+            },
+            workspaceWrite: {
+              available: capability.team?.available === true && capability.team?.workspaceWrite === true,
+              permission: 'workspace-write',
+              reason: capability.team?.available === true ? '协作任务固定使用宿主 workspace-write 权限' : teamReason,
+            },
+            model: capability.model,
+            web: capability.web,
+          },
+        }
+      }
 
       case 'describe_catalog': {
         const result = describeCatalog()
@@ -1255,6 +1344,7 @@ export function createApiHandler(options = {}) {
         if (!result || result.ok !== true) {
           fail(result?.code ?? 'COOKIE_WRITE_FAILED', result?.message ?? 'Cookie 保存失败')
         }
+        await refreshAutoSyncAccountAfterLogin()
         return { ok: true, stored: true, configured: true }
       }
 
@@ -1272,6 +1362,7 @@ export function createApiHandler(options = {}) {
             result?.message ?? 'Cookie 仍处于配置状态，未能确认清除',
           )
         }
+        notifyAutoSyncAccount({ mid: null, authenticated: false })
         return { ok: true, cleared: true }
       }
 
@@ -1305,6 +1396,7 @@ export function createApiHandler(options = {}) {
         if (!saved || saved.ok !== true) {
           fail(saved?.code ?? 'COOKIE_WRITE_FAILED', saved?.message ?? 'Cookie 保存失败')
         }
+        await refreshAutoSyncAccountAfterLogin()
         return { ok: true, state: 'done', stored: true }
       }
 
@@ -1583,6 +1675,17 @@ export function createApiHandler(options = {}) {
         const accountStatus = account.status()
         const report = await probeDepsCached()
         const probe = authProbeOf(auth)
+        // `authenticated:null` means the probe could not tell (timeout, 412/429,
+        // transient transport error). Never interpret that as a logout or reset
+        // the scheduler's saved plan because of a read-only status check.
+        if (probe.authenticated === true) {
+          notifyAutoSyncAccount({
+            mid: auth?.mid ?? accountStatus?.session?.mid ?? null,
+            authenticated: true,
+          })
+        } else if (probe.authenticated === false) {
+          notifyAutoSyncAccount({ mid: null, authenticated: false })
+        }
         const lastKnown = isPlainObject(accountStatus?.lastKnown)
           ? accountStatus.lastKnown
           : null
@@ -1706,6 +1809,68 @@ export function createApiHandler(options = {}) {
         return result
       }
 
+      case 'get_write_grant': {
+        if (typeof account.getWriteGrantStatus !== 'function') {
+          fail('NOT_CONFIGURED', '账号写入授权能力未接入', 409)
+        }
+        return await account.getWriteGrantStatus()
+      }
+
+      case 'begin_write_grant': {
+        if (typeof account.beginWriteGrant !== 'function') {
+          fail('NOT_CONFIGURED', '账号写入授权能力未接入', 409)
+        }
+        const result = await account.beginWriteGrant(isPlainObject(payload) ? payload : {})
+        if (!result || result.ok === false) {
+          fail(result?.code ?? 'GRANT_BEGIN_FAILED', result?.message ?? '无法开始写入授权', 200, result)
+        }
+        return result
+      }
+
+      case 'confirm_write_grant': {
+        if (typeof account.confirmWriteGrant !== 'function') {
+          fail('NOT_CONFIGURED', '账号写入授权能力未接入', 409)
+        }
+        const result = await account.confirmWriteGrant(isPlainObject(payload) ? payload : {})
+        if (!result || result.ok === false) {
+          fail(result?.code ?? 'GRANT_CONFIRM_FAILED', result?.message ?? '无法确认写入授权', 200, result)
+        }
+        return result
+      }
+
+      case 'revoke_write_grant': {
+        if (typeof account.revokeWriteGrant !== 'function') {
+          fail('NOT_CONFIGURED', '账号写入授权能力未接入', 409)
+        }
+        const result = await account.revokeWriteGrant(isPlainObject(payload) ? payload : {})
+        if (!result || result.ok === false) {
+          fail(result?.code ?? 'GRANT_REVOKE_FAILED', result?.message ?? '无法撤销写入授权', 200, result)
+        }
+        return result
+      }
+
+      case 'list_account_groups': {
+        if (typeof account.listRelationGroups !== 'function') {
+          fail('NOT_CONFIGURED', '关注分组读取能力未接入', 409)
+        }
+        const result = await account.listRelationGroups(isPlainObject(payload) ? payload : {})
+        if (!result || result.ok === false) {
+          fail(result?.code ?? 'GROUP_READ_FAILED', result?.message ?? '读取关注分组失败', 200, result)
+        }
+        return result
+      }
+
+      case 'reconcile_account_write': {
+        if (typeof account.reconcileAccountWrite !== 'function') {
+          fail('NOT_CONFIGURED', '写入核对能力未接入', 409)
+        }
+        const result = await account.reconcileAccountWrite(isPlainObject(payload) ? payload : {})
+        if (!result || result.ok === false) {
+          fail(result?.code ?? 'RECONCILE_WRITE_FAILED', result?.message ?? '核对写入结果失败', 200, result)
+        }
+        return result
+      }
+
       case 'get_watch_rules': {
         const service = requireWatchService()
         const rules = service.getRules()
@@ -1746,15 +1911,16 @@ export function createApiHandler(options = {}) {
         }
         if (
           payload.limit !== undefined &&
-          (!Number.isInteger(payload.limit) || payload.limit < 1 || payload.limit > 20)
+          (!Number.isInteger(payload.limit) || payload.limit < 1 || payload.limit > WATCH_MAX_PER_RUN)
         ) {
-          fail('INVALID_LIMIT', 'limit 必须是 1 到 20 之间的整数', 400)
+          fail('INVALID_LIMIT', `limit 必须是 1 到 ${WATCH_MAX_PER_RUN} 之间的整数`, 400)
         }
         const result = await service.preview({
           ...(folderIds === undefined ? {} : { folderIds }),
           refresh: payload.refresh === true,
           ...(payload.mode === undefined ? {} : { mode: payload.mode }),
           ...(payload.limit === undefined ? {} : { limit: payload.limit }),
+          ...(payload.manual === true ? { manual: true } : {}),
         })
         if (!result || result.ok === false) {
           fail(result?.code ?? 'WATCH_PREVIEW_FAILED', result?.message ?? '预览失败')
@@ -1773,9 +1939,9 @@ export function createApiHandler(options = {}) {
         }
         if (
           payload.limit !== undefined &&
-          (!Number.isInteger(payload.limit) || payload.limit < 1 || payload.limit > 20)
+          (!Number.isInteger(payload.limit) || payload.limit < 1 || payload.limit > WATCH_MAX_PER_RUN)
         ) {
-          fail('INVALID_LIMIT', 'limit 必须是 1 到 20 之间的整数', 400)
+          fail('INVALID_LIMIT', `limit 必须是 1 到 ${WATCH_MAX_PER_RUN} 之间的整数`, 400)
         }
         const result = await service.runCycle({
           dryRun: payload.dryRun === true,
@@ -2598,7 +2764,7 @@ export function createApiHandler(options = {}) {
           if (!isPlainObject(payload.collections)) {
             fail('INVALID_COLLECTIONS_SETTINGS', 'collections 必须是对象', 400)
           }
-          const allowedCollections = ['reconcileOnCycle', 'syncMaxAgeMinutes']
+          const allowedCollections = ['autoSyncMinutes', 'reconcileOnCycle', 'syncMaxAgeMinutes']
           const unknownCollections = Object.keys(payload.collections).filter(
             (key) => !allowedCollections.includes(key),
           )
@@ -2610,11 +2776,35 @@ export function createApiHandler(options = {}) {
             )
           }
           const coll = {}
+          const legacyCollectionKeys = ['reconcileOnCycle', 'syncMaxAgeMinutes'].filter(
+            (key) => payload.collections[key] !== undefined,
+          )
+          if (payload.collections.autoSyncMinutes !== undefined) {
+            if (legacyCollectionKeys.length > 0) {
+              fail(
+                'INVALID_COLLECTIONS_SETTINGS',
+                'collections.autoSyncMinutes 不能和旧的周期字段同时提交',
+                400,
+              )
+            }
+            if (
+              !Number.isInteger(payload.collections.autoSyncMinutes) ||
+              payload.collections.autoSyncMinutes < 0 ||
+              payload.collections.autoSyncMinutes > 4320
+            ) {
+              fail(
+                'INVALID_COLLECTIONS_SETTINGS',
+                'collections.autoSyncMinutes 必须是 0（关闭）或 1 到 4320 之间的整数',
+                400,
+              )
+            }
+            coll.autoSyncMinutes = payload.collections.autoSyncMinutes
+          }
           if (payload.collections.reconcileOnCycle !== undefined) {
             if (typeof payload.collections.reconcileOnCycle !== 'boolean') {
               fail('INVALID_COLLECTIONS_SETTINGS', 'collections.reconcileOnCycle 必须是布尔值', 400)
             }
-            coll.reconcileOnCycle = payload.collections.reconcileOnCycle
+            // Legacy inputs are translated below into one canonical field.
           }
           if (payload.collections.syncMaxAgeMinutes !== undefined) {
             if (
@@ -2628,7 +2818,19 @@ export function createApiHandler(options = {}) {
                 400,
               )
             }
-            coll.syncMaxAgeMinutes = payload.collections.syncMaxAgeMinutes
+          }
+          if (payload.collections.autoSyncMinutes === undefined && legacyCollectionKeys.length > 0) {
+            const legacyBase = isPlainObject(config?.collections) ? { ...config.collections } : {}
+            // A legacy payload must be interpreted on its own terms. Keeping a
+            // newer canonical value from the stored config in the merge would
+            // let that stale value override the caller's explicit old fields.
+            delete legacyBase.autoSyncMinutes
+            coll.autoSyncMinutes = migrateCollectionsConfig({
+              collections: {
+                ...legacyBase,
+                ...payload.collections,
+              },
+            }).autoSyncMinutes
           }
           if (Object.keys(coll).length === 0) {
             fail('INVALID_COLLECTIONS_SETTINGS', 'collections 里没有可保存的设置', 400)
@@ -2651,7 +2853,11 @@ export function createApiHandler(options = {}) {
           patch.visual = checked.patch
         }
         if (payload.editorial !== undefined) {
-          const checked = validateEditorialPatch(payload.editorial)
+          const checked = typeof validateEditorialProfilePatch === 'function'
+            ? await validateEditorialProfilePatch(payload.editorial, injectedEditorialCtx ?? options.ctx ?? {}, {
+                base: { editorial: config?.editorial },
+              })
+            : validateEditorialPatch(payload.editorial)
           if (checked.ok !== true) fail(checked.code, checked.message, 400)
           patch.editorial = checked.patch
         }
@@ -2676,6 +2882,13 @@ export function createApiHandler(options = {}) {
         }
         if (patch.versions && typeof store.pruneAllVersions === 'function') {
           try { store.pruneAllVersions() } catch { /* retention is best-effort; the setting itself is saved */ }
+        }
+        if (patch.collections && autoSync && typeof autoSync.reconfigure === 'function') {
+          try {
+            autoSync.reconfigure({ collections: { autoSyncMinutes: patch.collections.autoSyncMinutes } })
+          } catch {
+            // The setting is already saved; the scheduler will read it again on reconfigure/restart.
+          }
         }
         const merged = isPlainObject(saved?.settings)
           ? saved.settings

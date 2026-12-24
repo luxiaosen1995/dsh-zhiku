@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * Guard the single-file client bundle against the approved 1.24 MiB hard budget.
+ * Guard the single-file client bundle against the 1.5 MiB hard budget.
+ * The limit was raised from 1.24 MiB for the per-feature model/prompt editors,
+ * two-step write grant flow and expanded account settings; existing behaviour
+ * was not removed to make room.
  *
  *   node plugin/scripts/check-size.mjs
  *
@@ -12,8 +15,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const LIMIT_MIB = 1.24
-const LIMIT_BYTES = Math.floor(LIMIT_MIB * 1024 * 1024) // 1,300,234 B
+const LIMIT_MIB = 1.5
+const LIMIT_BYTES = Math.floor(LIMIT_MIB * 1024 * 1024) // 1,572,864 B
 const here = path.dirname(fileURLToPath(import.meta.url))
 const pluginDir = path.resolve(here, '..')
 const clientFile = path.join(pluginDir, 'client.js')

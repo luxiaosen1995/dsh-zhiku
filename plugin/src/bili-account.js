@@ -31,6 +31,20 @@
  */
 
 import { DEFAULT_REFERER, DEFAULT_TIMEOUT_MS, DEFAULT_USER_AGENT } from './bili.js'
+import {
+  BILI_RELATION_WRITE_ACTIONS,
+  BILI_WRITE_ENDPOINTS,
+  createBiliWriteActions,
+} from './bili-write-actions.js'
+
+export {
+  BILI_RELATION_WRITE_ACTIONS,
+  BILI_WRITE_ENDPOINTS,
+  normalizeBvid,
+  normalizeGroupName,
+  normalizePositiveId,
+  validateBiliWriteObject,
+} from './bili-write-actions.js'
 
 export const BILI_API = 'https://api.bilibili.com'
 export const BILI_PASSPORT = 'https://passport.bilibili.com'
@@ -45,17 +59,20 @@ export const BILI_ACCOUNT_ENDPOINTS = Object.freeze({
   folderInfo: `${BILI_API}/x/v3/fav/folder/info`,
   folderEdit: `${BILI_API}/x/v3/fav/folder/edit`,
   folderDelete: `${BILI_API}/x/v3/fav/folder/del`,
+  ...BILI_WRITE_ENDPOINTS,
 })
 
 /** Account actions the real Bilibili transport can carry out.
- *  Moving a video is an account-level orchestration of fav-add then
- *  fav-remove; it is deliberately not a single transport action. */
+ *  Moving a video is still an account-level orchestration of fav-add then
+ *  fav-remove; it is deliberately not a single transport action. The other
+ *  eight actions are carried by bili-write-actions.js. */
 export const BILI_ACCOUNT_WRITE_ACTIONS = Object.freeze([
   'fav-add',
   'fav-remove',
   'folder-create',
   'folder-rename',
   'folder-delete',
+  ...BILI_RELATION_WRITE_ACTIONS,
 ])
 
 export const FAV_LIMITS = Object.freeze({
@@ -954,9 +971,21 @@ export function createBilibiliTransport(options = {}) {
     }
   }
 
+  const relationWrites = createBiliWriteActions({
+    request,
+    readJson,
+    loadCookie,
+    redactSecrets,
+    rateLimitOf,
+    apiFailure,
+  })
+
   async function write(call = {}) {
     const requestInput = isPlainObject(call) ? call : {}
     const action = requestInput.action
+    if (BILI_RELATION_WRITE_ACTIONS.includes(action)) {
+      return relationWrites.write(requestInput)
+    }
     if (!BILI_ACCOUNT_WRITE_ACTIONS.includes(action)) {
       return {
         ok: false,
@@ -1368,6 +1397,13 @@ export function createBilibiliTransport(options = {}) {
     favRead,
     favoriteDuplicates,
     membershipsForVideo,
+    relationStatus: relationWrites.relationStatus,
+    listRelationGroups: relationWrites.listRelationGroups,
+    getUserRelationGroups: relationWrites.getUserRelationGroups,
+    getRelationTagMembers: relationWrites.getRelationTagMembers,
+    listWatchLater: relationWrites.listWatchLater,
+    lookupWatchLater: relationWrites.lookupWatchLater,
+    resolveVideo: relationWrites.resolveVideo,
     favAdd: (object) => write({ action: 'fav-add', object }),
     favRemove: (object) => write({ action: 'fav-remove', object }),
     write,

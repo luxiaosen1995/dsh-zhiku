@@ -1184,42 +1184,47 @@ test('gates default off and the total gate blocks before transport', async () =>
   assert.equal(calls.length, 0)
 })
 
-function enabledGatekeeper(transport, overrides = {}) {
-  return createGatekeeper({
-    gates: { accountWrites: true, allowDownloads: true, noteMaking: true },
+async function enabledGatekeeper(transport, overrides = {}) {
+  let sequence = 0
+  const gatekeeper = createGatekeeper({
+    gates: { accountWrites: false, allowDownloads: true, noteMaking: true },
+    accountMid: 1001,
     transport,
     sleep: async () => {},
     random: () => 0.5,
     now: () => Date.parse('2026-12-10T00:00:00.000Z'),
+    idGenerator: () => `test-id-${++sequence}`,
     ...overrides,
   })
+  const first = await gatekeeper.beginGrant({ mid: 1001 })
+  assert.equal(first.ok, true)
+  assert.equal(gatekeeper.getGates().accountWrites, false)
+  const second = await gatekeeper.confirmGrant({ challengeId: first.challengeId, mid: 1001 })
+  assert.equal(second.ok, true)
+  assert.equal(gatekeeper.getGates().accountWrites, true)
+  return gatekeeper
 }
 
-test('account writes need two confirmations and exactly one object', async () => {
+test('account writes are enabled only by a backend-recorded two-step grant; old per-object confirm is ignored', async () => {
   const calls = []
-  const gatekeeper = enabledGatekeeper(async (call) => {
+  const gatekeeper = await enabledGatekeeper(async (call) => {
     calls.push(call)
     return { status: 200 }
   })
 
+  // Covered by the active grant: no per-object confirm and no arm boolean is needed.
   const none = await gatekeeper.authorizeWrite({ action: 'fav-add', object: 'BV1Gx411c7hQ' })
-  assert.equal(none.code, 'NEEDS_TWO_CONFIRMATIONS')
-  assert.equal(none.requestSent, false)
+  assert.equal(none.ok, true)
+  assert.equal(none.code, 'OK')
+  assert.equal(none.requestSent, true)
 
+  // A legacy confirm shape is accepted for compatibility but changes nothing.
   const one = await gatekeeper.authorizeWrite({
     action: 'fav-add',
     object: 'BV1Gx411c7hQ',
     confirm: [true],
   })
-  assert.equal(one.code, 'NEEDS_TWO_CONFIRMATIONS')
-
-  const half = await gatekeeper.authorizeWrite({
-    action: 'fav-add',
-    object: 'BV1Gx411c7hQ',
-    confirm: [true, false],
-  })
-  assert.equal(half.code, 'NEEDS_TWO_CONFIRMATIONS')
-  assert.equal(half.confirmations, 1)
+  assert.equal(one.ok, true)
 
   const missingObject = await gatekeeper.authorizeWrite({
     action: 'fav-add',
@@ -1240,7 +1245,7 @@ test('account writes need two confirmations and exactly one object', async () =>
     confirm: [true, true],
   })
   assert.equal(unknownAction.code, 'ACTION_NOT_ALLOWED')
-  assert.equal(calls.length, 0)
+  assert.equal(calls.length, 2)
 
   assert.equal(countConfirmations({ first: true, second: true }), 2)
   assert.equal(countConfirmations([true, true]), 2)
@@ -1256,7 +1261,7 @@ test('an authorized write waits 2-5 seconds, calls transport once and journals',
   const journalPath = path.join(directory, 'local', 'account.json')
   const delays = []
   const calls = []
-  const gatekeeper = enabledGatekeeper(
+  const gatekeeper = await enabledGatekeeper(
     async (call) => {
       calls.push(call)
       return { status: 200, data: { code: 0 } }
@@ -1279,6 +1284,7 @@ test('an authorized write waits 2-5 seconds, calls transport once and journals',
   assert.equal(result.code, 'OK')
   assert.equal(result.requestSent, true)
   assert.equal(result.retried, false)
+  assert.equal(result.status, 'succeeded')
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0], { action: 'fav-add', object: 'BV1Gx411c7hQ' })
   assert.equal(delays.length, 1)
@@ -1298,7 +1304,7 @@ test('writes are serialized through one queue', async (t) => {
   let active = 0
   let maxActive = 0
   const order = []
-  const gatekeeper = enabledGatekeeper(
+  const gatekeeper = await enabledGatekeeper(
     async (call) => {
       active += 1
       maxActive = Math.max(maxActive, active)
@@ -1326,7 +1332,7 @@ test('412/429 opens the breaker and is never retried', async (t) => {
   let fakeNow = Date.parse('2026-12-10T00:00:00.000Z')
   let callCount = 0
   let nextStatus = 429
-  const gatekeeper = enabledGatekeeper(
+  const gatekeeper = await enabledGatekeeper(
     async () => {
       callCount += 1
       return { status: nextStatus }
@@ -1372,7 +1378,7 @@ test('412/429 opens the breaker and is never retried', async (t) => {
   assert.equal(callCount, 2)
 
   let calls412 = 0
-  const breaker412 = enabledGatekeeper(
+  const breaker412 = await enabledGatekeeper(
     async () => {
       calls412 += 1
       return { status: 412 }
@@ -1397,7 +1403,7 @@ test('412/429 opens the breaker and is never retried', async (t) => {
 
 test('credential-shaped write payloads are refused before transport', async () => {
   const calls = []
-  const gatekeeper = enabledGatekeeper(async (call) => {
+  const gatekeeper = await enabledGatekeeper(async (call) => {
     calls.push(call)
     return { status: 200 }
   })
@@ -1448,7 +1454,15 @@ test('gates persist locally and unknown gates are refused', (t) => {
     transport: async () => ({ status: 200 }),
     sleep: async () => {},
   })
-  assert.equal(gatekeeper.getGates().accountWrites, true)
+  // A legacy raw true without a recorded two-step grant is not effective.
+  assert.equal(gatekeeper.getGates().accountWrites, false)
+  assert.equal(gatekeeper.getGrantStatus().legacyNeedsReauthorization, true)
+  assert.throws(
+    () => gatekeeper.setGate('accountWrites', true),
+    (error) => error.name === 'GateError' && error.code === 'TWO_STEP_REQUIRED',
+  )
+  gatekeeper.setGate('accountWrites', false)
+  assert.equal(readGates(gatesFile).accountWrites, false)
   gatekeeper.setGate('noteMaking', false)
   assert.equal(readGates(gatesFile).noteMaking, false)
 

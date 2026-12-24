@@ -1,142 +1,38 @@
 /**
- * Editorial settings, scoring rules, host model access and structured-output
- * helpers for the optional "assess before noting" / multi-source pipeline.
- *
- * Nothing here owns an API key: model calls go through the DSH host's already
- * configured LLM service and default model selection.
+ * Editorial policy, scoring rules, configuration facade and model access.
+ * Provider/model profiles live in model-profiles.js; the direct stream runner
+ * lives in model-runner.js. Nothing here owns an API key.
  */
+import {
+  ASSESSMENT_THRESHOLD, ASSESSMENT_THRESHOLD_MAX, ASSESSMENT_THRESHOLD_MIN,
+  EDITORIAL_DIMENSIONS, EDITORIAL_POLICY_VERSION, EDITORIAL_TIERS,
+} from './editorial-schema.js'
+import {
+  DEFAULT_EDITORIAL_SETTINGS, normalizeEditorialSettings, mergeEditorialConfig, validateEditorialPatch,
+  normaliseThreshold, discoverEditorialModels, resolveEditorialRoute, validateEditorialProfilePatch,
+  editorialTemplateDefaults, editorialTemplatesOf, editorialPromptTemplateHash,
+  editorialStageProfileFingerprint, editorialProfileCacheFingerprint, editorialRuntimeInfo,
+  renderEditorialPrompt, hostDefaultSelection,
+} from './model-profiles.js'
+import { runEditorialModel } from './model-runner.js'
+import { editorialTeamCapability, TEAM_UNAVAILABLE_CODE } from './team-runner.js'
 
-export const EDITORIAL_POLICY_VERSION = 1
-export const ASSESSMENT_THRESHOLD = 60
-export const ASSESSMENT_THRESHOLD_MIN = 0
-export const ASSESSMENT_THRESHOLD_MAX = 100
-export const EDITORIAL_TIERS = Object.freeze(['basic', 'community', 'web'])
-export const EDITORIAL_DIMENSIONS = Object.freeze([
-  { key: 'substance', label: '内容实质与深度', weight: 30 },
-  { key: 'reuse', label: '可复用价值', weight: 25 },
-  { key: 'evidence', label: '论据质量', weight: 20 },
-  { key: 'novelty', label: '稀缺、时效与非重复', weight: 15 },
-  { key: 'fit', label: '与当前请求的匹配度', weight: 10 },
-])
-
-const isPlainObject = (value) =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
-const OWN_ASSESSMENT_KEYS = new Set(['enabled', 'threshold'])
-const OWN_SYNTHESIS_KEYS = new Set(['enabled', 'tier'])
-
-export function normaliseThreshold(value, fallback = ASSESSMENT_THRESHOLD) {
-  return Number.isInteger(value) && value >= ASSESSMENT_THRESHOLD_MIN && value <= ASSESSMENT_THRESHOLD_MAX
-    ? value
-    : fallback
+export {
+  ASSESSMENT_THRESHOLD, ASSESSMENT_THRESHOLD_MAX, ASSESSMENT_THRESHOLD_MIN,
+  EDITORIAL_DIMENSIONS, EDITORIAL_POLICY_VERSION, EDITORIAL_TIERS,
+  DEFAULT_EDITORIAL_SETTINGS, mergeEditorialConfig, validateEditorialPatch, normaliseThreshold,
+  discoverEditorialModels, resolveEditorialRoute, validateEditorialProfilePatch,
+  editorialTemplateDefaults, editorialTemplatesOf, editorialPromptTemplateHash,
+  editorialStageProfileFingerprint, editorialProfileCacheFingerprint, editorialRuntimeInfo,
+  renderEditorialPrompt, editorialTeamCapability, TEAM_UNAVAILABLE_CODE,
 }
 
-/** Merge a validated editorial patch without losing the sibling settings. */
-export function mergeEditorialConfig(base, patch) {
-  const source = isPlainObject(base) ? base : {}
-  const next = isPlainObject(patch) ? patch : {}
-  const merged = { ...source }
-  if (isPlainObject(next.assessment)) {
-    merged.assessment = { ...(isPlainObject(source.assessment) ? source.assessment : {}), ...next.assessment }
-  }
-  if (isPlainObject(next.synthesis)) {
-    merged.synthesis = { ...(isPlainObject(source.synthesis) ? source.synthesis : {}), ...next.synthesis }
-  }
-  return merged
-}
-
-/** Normalised settings. Missing or damaged config falls back to the 0.12 defaults. */
+/** Normalised settings (including model profiles, collaboration flags and prompt overrides). */
 export function editorialSettingsOf(config = {}) {
-  const raw = isPlainObject(config?.editorial) ? config.editorial : {}
-  const assessment = isPlainObject(raw.assessment) ? raw.assessment : {}
-  const synthesis = isPlainObject(raw.synthesis) ? raw.synthesis : {}
-  return {
-    assessment: {
-      enabled: assessment.enabled !== false,
-      threshold: normaliseThreshold(assessment.threshold),
-    },
-    synthesis: {
-      enabled: synthesis.enabled !== false,
-      tier: EDITORIAL_TIERS.includes(synthesis.tier) ? synthesis.tier : 'basic',
-    },
-  }
+  return normalizeEditorialSettings(config)
 }
 
-/** Validate one set_settings editorial payload. */
-export function validateEditorialPatch(value) {
-  if (!isPlainObject(value)) {
-    return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: 'editorial 必须是对象' }
-  }
-  const unknown = Object.keys(value).filter((key) => key !== 'assessment' && key !== 'synthesis')
-  if (unknown.length > 0) {
-    return {
-      ok: false,
-      code: 'INVALID_EDITORIAL_SETTINGS',
-      message: '不支持的判断与信源设置：' + unknown.join(', '),
-    }
-  }
-  const patch = {}
-  if (value.assessment !== undefined) {
-    if (!isPlainObject(value.assessment)) {
-      return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: 'editorial.assessment 必须是对象' }
-    }
-    const bad = Object.keys(value.assessment).filter((key) => !OWN_ASSESSMENT_KEYS.has(key))
-    if (bad.length > 0) {
-      return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: '不支持的判断设置：' + bad.join(', ') }
-    }
-    if (value.assessment.enabled === undefined && value.assessment.threshold === undefined) {
-      return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: 'editorial.assessment 没有可保存的设置' }
-    }
-    const checkedAssessment = {}
-    if (value.assessment.enabled !== undefined) {
-      if (typeof value.assessment.enabled !== 'boolean') {
-        return { ok: false, code: 'INVALID_EDITORIAL_ASSESSMENT', message: 'editorial.assessment.enabled 必须是布尔值' }
-      }
-      checkedAssessment.enabled = value.assessment.enabled
-    }
-    if (value.assessment.threshold !== undefined) {
-      if (!Number.isInteger(value.assessment.threshold) || value.assessment.threshold < ASSESSMENT_THRESHOLD_MIN || value.assessment.threshold > ASSESSMENT_THRESHOLD_MAX) {
-        return { ok: false, code: 'INVALID_EDITORIAL_THRESHOLD', message: 'editorial.assessment.threshold 必须是 0–100 的整数' }
-      }
-      checkedAssessment.threshold = value.assessment.threshold
-    }
-    patch.assessment = checkedAssessment
-  }
-  if (value.synthesis !== undefined) {
-    if (!isPlainObject(value.synthesis)) {
-      return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: 'editorial.synthesis 必须是对象' }
-    }
-    const bad = Object.keys(value.synthesis).filter((key) => !OWN_SYNTHESIS_KEYS.has(key))
-    if (bad.length > 0) {
-      return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: '不支持的多信源设置：' + bad.join(', ') }
-    }
-    const synth = {}
-    if (value.synthesis.enabled !== undefined) {
-      if (typeof value.synthesis.enabled !== 'boolean') {
-        return { ok: false, code: 'INVALID_EDITORIAL_SYNTHESIS', message: 'editorial.synthesis.enabled 必须是布尔值' }
-      }
-      synth.enabled = value.synthesis.enabled
-    }
-    if (value.synthesis.tier !== undefined) {
-      if (!EDITORIAL_TIERS.includes(value.synthesis.tier)) {
-        return {
-          ok: false,
-          code: 'INVALID_EDITORIAL_TIER',
-          message: 'editorial.synthesis.tier 只接受 basic / community / web',
-        }
-      }
-      synth.tier = value.synthesis.tier
-    }
-    if (Object.keys(synth).length === 0) {
-      return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: 'editorial.synthesis 没有可保存的设置' }
-    }
-    patch.synthesis = synth
-  }
-  if (!patch.assessment && !patch.synthesis) {
-    return { ok: false, code: 'INVALID_EDITORIAL_SETTINGS', message: 'editorial 没有可保存的设置' }
-  }
-  return { ok: true, patch }
-}
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** Any new-pipeline switch on means the old caller-writes-two-step path is bypassed. */
 export function editorialSettingsActive(settings) {
@@ -146,148 +42,101 @@ export function editorialSettingsActive(settings) {
 /** Which inputs may feed assessment and writing. Disabled synthesis means basic only. */
 export function editorialTierOf(settings) {
   return settings?.synthesis?.enabled === true && EDITORIAL_TIERS.includes(settings?.synthesis?.tier)
-    ? settings.synthesis.tier
-    : 'basic'
-}
-
-function routeSelection(selector) {
-  try {
-    const selected = typeof selector?.currentSelection === 'function' ? selector.currentSelection() : null
-    if (!isPlainObject(selected)) return null
-    const provider = typeof selected.provider === 'string' ? selected.provider.trim() : ''
-    const model = typeof selected.model === 'string' ? selected.model.trim() : ''
-    if (!provider || !model) return null
-    return {
-      provider,
-      model,
-      ...(typeof selected.reasoningEffort === 'string' && selected.reasoningEffort
-        ? { reasoningEffort: selected.reasoningEffort }
-        : {}),
-    }
-  } catch {
-    return null
-  }
+    ? settings.synthesis.tier : 'basic'
 }
 
 /**
- * Capability question, not just "an object exists". Safe to expose to the
- * settings UI; contains no credentials.
+ * Capability question for the settings UI, not just "an object exists". The
+ * model/web fields describe the host default route; explicit profiles are
+ * resolved asynchronously by editorialRuntimeInfo. Contains no credentials.
  */
 export function editorialCapabilities(ctx = {}, options = {}) {
   const llm = ctx?.llm
-  const selection = routeSelection(ctx?.agentDefaultModel)
+  const selection = hostDefaultSelection(ctx)
   const modelAvailable = Boolean(llm && typeof llm.stream === 'function' && selection)
+  const team = editorialTeamCapability(ctx)
   return {
-    model: {
-      available: modelAvailable,
-      provider: selection?.provider ?? null,
-      model: selection?.model ?? null,
-    },
-    web: {
-      available: modelAvailable,
-      mode: 'model-builtin',
-    },
+    model: { available: modelAvailable, provider: selection?.provider ?? null, model: selection?.model ?? null },
+    web: { available: modelAvailable, mode: 'model-builtin' },
+    team: { available: team.available, code: team.code, reason: team.reason, missing: team.missing, hostServicesPresent: team.hostServicesPresent },
     policyVersion: EDITORIAL_POLICY_VERSION,
     threshold: normaliseThreshold(options?.threshold),
   }
 }
 
-/** Text-only, tool-less call on the host's configured default model. */
-export async function callEditorialModel(ctx, { system, prompt, maxTokens = 4096, timeoutMs = 180000, reasoningEffort } = {}) {
-  const llm = ctx?.llm
-  const selection = routeSelection(ctx?.agentDefaultModel)
-  if (!llm || typeof llm.stream !== 'function' || !selection) {
-    return {
-      ok: false,
-      code: 'EDITORIAL_MODEL_UNAVAILABLE',
-      message: '当前宿主没有可用的默认模型调用服务，无法让 DeepSeek 判断或写作。',
-    }
-  }
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), Math.max(1000, Number(timeoutMs) || 180000))
-  const pieces = []
-  let finish = null
-  let usage = null
-  try {
-    const stream = llm.stream({
-      ...selection,
-      // Assessment may use the host's selected effort, but a long synthesis
-      // must not let a `max` reasoning budget consume the whole output cap.
-      ...(typeof reasoningEffort === 'string' && reasoningEffort ? { reasoningEffort } : {}),
-      ...(typeof system === 'string' && system ? { system } : {}),
-      messages: [{ role: 'user', content: [{ type: 'text', text: String(prompt ?? '') }] }],
-      maxTokens,
-      signal: controller.signal,
-    })
-    for await (const chunk of stream) {
-      if (!chunk || typeof chunk !== 'object') continue
-      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') pieces.push(chunk.text)
-      else if (chunk.type === 'usage' && isPlainObject(chunk.usage)) usage = chunk.usage
-      else if (chunk.type === 'finish') finish = chunk.reason ?? null
-    }
-  } catch (cause) {
-    clearTimeout(timer)
-    return {
-      ok: false,
-      code: controller.signal.aborted ? 'EDITORIAL_MODEL_TIMEOUT' : 'EDITORIAL_MODEL_FAILED',
-      message: 'DeepSeek 模型调用失败：' + String(cause?.message ?? cause),
-      provider: selection.provider,
-      model: selection.model,
-    }
-  } finally {
-    clearTimeout(timer)
-  }
-  const base = { provider: selection.provider, model: selection.model, usage }
-  if (finish?.kind === 'error') {
-    const failure = finish.failure ?? null
-    let detail = ''
-    if (failure && typeof failure === 'object') {
-      detail = String(failure.message || failure.code || failure.type || '').trim()
-      if (!detail) {
-        try { detail = JSON.stringify(failure).slice(0, 300) } catch { detail = '' }
+/**
+ * Call a configured stage model. Orchestration passes a resolved route; direct
+ * callers may pass { profile, stage } and get strict host validation. Legacy
+ * { reasoningEffort } still works as an explicit override on the host default.
+ * Team collaboration never falls back to a direct stream call.
+ */
+export async function callEditorialModel(ctx, {
+  system, prompt, maxTokens = 4096, timeoutMs = 180000, reasoningEffort, stage = 'assessment',
+  profile, route, teamCollaboration = false, signal,
+} = {}) {
+  let effectiveRoute = null
+  const team = teamCollaboration === true
+  let routeMeta = null
+  if (team) {
+    // Capability refusal takes precedence over route validation. Team mode must
+    // never turn into a direct stream call, even when the profile or host route
+    // would otherwise be usable (or would fail effort validation).
+    let knownRoute = null
+    if (isPlainObject(route) && typeof route.provider === 'string' && route.provider && typeof route.model === 'string' && route.model) {
+      knownRoute = { provider: route.provider, model: route.model }
+      if (typeof route.reasoningEffort === 'string' && route.reasoningEffort) knownRoute.reasoningEffort = route.reasoningEffort
+      else if (typeof reasoningEffort === 'string' && reasoningEffort) knownRoute.reasoningEffort = reasoningEffort
+    } else if (route === undefined || route === null) {
+      const source = profile !== undefined && isPlainObject(profile) ? profile : hostDefaultSelection(ctx)
+      if (isPlainObject(source) && typeof source.provider === 'string' && source.provider && typeof source.model === 'string' && source.model) {
+        knownRoute = { provider: source.provider, model: source.model }
+        if (typeof source.reasoningEffort === 'string' && source.reasoningEffort) knownRoute.reasoningEffort = source.reasoningEffort
       }
-    } else if (typeof failure === 'string') {
-      detail = failure.slice(0, 300)
     }
+    return runEditorialModel(ctx, { stage, route: knownRoute, teamCollaboration: true, system, prompt, maxTokens, timeoutMs, signal })
+  }
+  if (isPlainObject(route) && typeof route.provider === 'string' && typeof route.model === 'string') {
+    effectiveRoute = { provider: route.provider, model: route.model }
+    if (typeof route.reasoningEffort === 'string' && route.reasoningEffort) effectiveRoute.reasoningEffort = route.reasoningEffort
+    else if (typeof reasoningEffort === 'string' && reasoningEffort) effectiveRoute.reasoningEffort = reasoningEffort
+  } else if (profile !== undefined) {
+    const resolved = await resolveEditorialRoute(ctx, profile, { stage, signal })
+    if (!resolved.ok) return { ok: false, code: resolved.code, routeErrorCode: resolved.code, message: resolved.message }
+    effectiveRoute = resolved.route
+    routeMeta = resolved
+  } else {
+    const selection = hostDefaultSelection(ctx)
+    const llm = ctx?.llm
+    if (!llm || typeof llm.stream !== 'function' || !selection) {
+      return { ok: false, code: 'EDITORIAL_MODEL_UNAVAILABLE', message: '当前宿主没有可用的模型调用服务，无法执行这一步。' }
+    }
+    effectiveRoute = { provider: selection.provider, model: selection.model }
+    if (typeof reasoningEffort === 'string' && reasoningEffort) effectiveRoute.reasoningEffort = reasoningEffort
+    else if (typeof selection.reasoningEffort === 'string' && selection.reasoningEffort) effectiveRoute.reasoningEffort = selection.reasoningEffort
+  }
+  const result = await runEditorialModel(ctx, {
+    stage, route: effectiveRoute, teamCollaboration: team, system, prompt, maxTokens, timeoutMs, signal,
+  })
+  if (result.ok === true) {
     return {
-      ok: false,
-      code: 'EDITORIAL_MODEL_FAILED',
-      message: 'DeepSeek 模型调用失败' + (detail ? '：' + detail : '。'),
-      failure,
-      ...base,
+      ok: true, text: result.text, provider: effectiveRoute.provider, model: effectiveRoute.model,
+      reasoningEffort: effectiveRoute.reasoningEffort ?? null, usage: result.usage ?? null,
+      teamCollaboration: false, stage, requestSent: true,
     }
   }
-  if (finish?.kind === 'aborted') {
-    return {
-      ok: false,
-      code: controller.signal.aborted ? 'EDITORIAL_MODEL_TIMEOUT' : 'EDITORIAL_MODEL_ABORTED',
-      message: controller.signal.aborted ? 'DeepSeek 模型调用超时。' : 'DeepSeek 模型调用被中止。',
-      ...base,
-    }
+  return {
+    ...result, provider: effectiveRoute?.provider ?? null, model: effectiveRoute?.model ?? null,
+    reasoningEffort: effectiveRoute?.reasoningEffort ?? null,
+    ...(routeMeta ? { routeSource: routeMeta.source } : {}),
   }
-  if (finish?.kind === 'max-tokens') {
-    return {
-      ok: false,
-      code: 'EDITORIAL_MODEL_TRUNCATED',
-      message: 'DeepSeek 输出达到上限，结果不完整。',
-      ...base,
-    }
-  }
-  const text = pieces.join('')
-  if (!text.trim()) {
-    return { ok: false, code: 'EDITORIAL_MODEL_EMPTY', message: 'DeepSeek 没有返回可用文本。', ...base }
-  }
-  return { ok: true, text, provider: selection.provider, model: selection.model, usage }
 }
 
 /** Extract exactly one JSON object from a model reply. */
 export function parseEditorialJson(text) {
-  if (typeof text !== 'string' || !text.trim()) {
-    return { ok: false, code: 'EDITORIAL_JSON_EMPTY', message: '模型输出为空。' }
-  }
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, code: 'EDITORIAL_JSON_EMPTY', message: '模型输出为空。' }
   const raw = text.trim()
   const candidates = []
-  const fence = raw.match(/^\`\`\`(?:json)?\s*([\s\S]*?)\`\`\`$/i)
+  const fence = raw.match(/^```(?:json)?\s*([\s\S]*?)```$/i)
   if (fence) candidates.push(fence[1].trim())
   candidates.push(raw)
   const first = raw.indexOf('{')
@@ -298,34 +147,23 @@ export function parseEditorialJson(text) {
     try {
       const value = JSON.parse(candidate)
       if (isPlainObject(value)) return { ok: true, value }
-    } catch {
-      // try the next bounded extraction
-    }
+    } catch { /* try next bounded extraction */ }
   }
   return { ok: false, code: 'EDITORIAL_JSON_INVALID', message: '模型输出不是合法的单个 JSON 对象。' }
 }
 
 /** Validate/normalise a model assessment and compute the score server-side. */
 export function normaliseAssessment(raw, threshold = ASSESSMENT_THRESHOLD) {
-  if (!isPlainObject(raw)) {
-    return { ok: false, code: 'ASSESSMENT_SHAPE', message: '判断结果必须是 JSON 对象。' }
-  }
+  if (!isPlainObject(raw)) return { ok: false, code: 'ASSESSMENT_SHAPE', message: '判断结果必须是 JSON 对象。' }
   const rawScores = isPlainObject(raw.scores) ? raw.scores : null
-  if (!rawScores) {
-    return { ok: false, code: 'ASSESSMENT_SCORES', message: '判断结果缺少 scores。' }
-  }
+  if (!rawScores) return { ok: false, code: 'ASSESSMENT_SCORES', message: '判断结果缺少 scores。' }
   const scores = {}
   let total = 0
   for (const dim of EDITORIAL_DIMENSIONS) {
     const value = rawScores[dim.key]
-    // Only an explicit finite JSON number is a score. null/''/true would
-    // otherwise coerce to 0/1 and silently invent a perfect partial credit.
+    // Only an explicit finite JSON number is a score. null/''/true must not coerce.
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > dim.weight) {
-      return {
-        ok: false,
-        code: 'ASSESSMENT_SCORE_RANGE',
-        message: 'scores.' + dim.key + ' 必须是 0–' + dim.weight + ' 的数字。',
-      }
+      return { ok: false, code: 'ASSESSMENT_SCORE_RANGE', message: 'scores.' + dim.key + ' 必须是 0–' + dim.weight + ' 的数字。' }
     }
     const rounded = Math.round(Number(value) * 10) / 10
     scores[dim.key] = rounded
@@ -333,25 +171,10 @@ export function normaliseAssessment(raw, threshold = ASSESSMENT_THRESHOLD) {
   }
   total = Math.round(total * 10) / 10
   const reasons = Array.isArray(raw.reasons)
-    ? raw.reasons
-        .filter((row) => typeof row === 'string' && row.trim())
-        .map((row) => row.replace(/\s+/g, ' ').trim())
-        .slice(0, 6)
+    ? raw.reasons.filter((row) => typeof row === 'string' && row.trim()).map((row) => row.replace(/\s+/g, ' ').trim()).slice(0, 6)
     : []
-  if (reasons.length === 0) {
-    return { ok: false, code: 'ASSESSMENT_REASONS', message: '判断结果至少需要一条理由。' }
-  }
+  if (reasons.length === 0) return { ok: false, code: 'ASSESSMENT_REASONS', message: '判断结果至少需要一条理由。' }
   const effectiveThreshold = normaliseThreshold(threshold)
   const verdict = total >= effectiveThreshold ? 'worth' : 'not_worthy'
-  return {
-    ok: true,
-    assessment: {
-      score: total,
-      threshold: effectiveThreshold,
-      verdict,
-      scores,
-      reasons,
-      rubricVersion: EDITORIAL_POLICY_VERSION,
-    },
-  }
+  return { ok: true, assessment: { score: total, threshold: effectiveThreshold, verdict, scores, reasons, rubricVersion: EDITORIAL_POLICY_VERSION } }
 }

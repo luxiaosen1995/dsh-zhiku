@@ -26,6 +26,7 @@ import { createNoteLifecycle } from './src/note-lifecycle.js'
 import { createOrchestrator } from './src/orchestrator.js'
 import { createAccount } from './src/account.js'
 import { createWatch } from './src/watch.js'
+import { createCollectionAutoSync } from './src/collection-autosync.js'
 import { createSnapshotCollector } from './src/snapshot-collect.js'
 import { registerTools } from './src/tools.js'
 import { registerHttpRoute, API_PATH, VIDEO_PATH, VIDEO_DIRECT_PATH } from './src/http.js'
@@ -443,6 +444,18 @@ function serviceFacade(ctx, speechHubRef) {
     get agentDefaultModel() {
       return getService(ctx, 'agentDefaultModel')
     },
+    get agents() {
+      return getService(ctx, 'agents')
+    },
+    get agentTeams() {
+      return getService(ctx, 'agentTeams')
+    },
+    get permissionPresets() {
+      return getService(ctx, 'permissionPresets')
+    },
+    get agentPresets() {
+      return getService(ctx, 'agentPresets')
+    },
     get subprocess() {
       return getService(ctx, 'subprocess')
     },
@@ -736,6 +749,34 @@ export async function apply(ctx, config = {}) {
     maxReadRetries: 3,
   })
 
+  // Automatic favourite synchronization is independent from both polling and
+  // the manual sync button. The account's single-flight sync is the only
+  // operation this scheduler calls; the timer never writes account data.
+  let autoSync = null
+  try {
+    autoSync = createCollectionAutoSync({
+      stateFile: paths.autoSyncStateFile,
+      collections: settings.collections,
+      now: () => {
+        const value = now()
+        return value instanceof Date ? value.getTime() : value
+      },
+      getAccount: () => {
+        const status = account.status()
+        const mid = status?.session?.mid ?? status?.lastKnown?.mid ?? null
+        return { mid, authenticated: status?.authenticated === true }
+      },
+      syncFavorites: (options) => account.syncFavorites({ ...(options || {}), source: 'auto' }),
+      logger: ctx.logger ?? null,
+    })
+    autoSync.start()
+    state.autoSync = 'started'
+  } catch (cause) {
+    state.autoSync = 'error'
+    state.autoSyncError = { code: errorCode(cause), message: messageOf(cause) }
+    ctx.logger?.warn?.(`dsh-zhiku: auto sync start failed (${errorCode(cause)})`)
+  }
+
   // Favourite-folder polling. It owns `local/watch-*.json` and one unref'd
   // timer; a malformed file only warns and falls back to defaults.
   const watch = createWatch({
@@ -948,6 +989,7 @@ export async function apply(ctx, config = {}) {
         config: settings,
         state,
         watch,
+        autoSync,
         ctx: targetCtx,
         // Capability checks read plain service properties (`ctx.llm`,
         // `ctx.agentDefaultModel`, `ctx.web`). A raw Cordis context only has
@@ -996,6 +1038,11 @@ export async function apply(ctx, config = {}) {
             // best effort: the timer may already be gone
           }
           try {
+            autoSync?.stop?.()
+          } catch {
+            // best effort: the scheduler timer may already be gone
+          }
+          try {
             state.httpDisposer?.()
           } catch {
             // best effort: the route owner may already be disposed
@@ -1028,6 +1075,7 @@ export async function apply(ctx, config = {}) {
     orchestrator,
     account,
     watch,
+    autoSync,
     state,
     tools,
     route: API_PATH,

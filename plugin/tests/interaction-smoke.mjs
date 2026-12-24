@@ -1060,7 +1060,7 @@ await test('快照清理: 确认失败时保留弹层并显示错误，按钮恢
   excludes(html, 'class="bn-toast"', 'no false success toast')
 })
 
-await test('写入日志: 双确认回滚调用正确 payload，成功提示并重新拉取日志', async () => {
+await test('写入日志: 授权有效时回滚直接提交，不带逐笔确认字段，成功提示并重新拉取日志', async () => {
   const x = await fresh({
     ui: { page: 'settings' },
     journal: {
@@ -1074,22 +1074,20 @@ await test('写入日志: 双确认回滚调用正确 payload，成功提示并�
   let html = await click(x, by('data-action', 'open-write-journal'), 'open journal')
   includes(html, 'BV1x', 'entry listed')
   const before = callsOf(x, 'get_account_journal').length
-  html = await click(x, by('data-action', 'rollback-batch'), 'arm rollback')
-  includes(html, x.D.pbiJournalRollbackArm, 'armed feedback')
-  eq(callsOf(x, 'rollback_account_batch').length, 0, 'first click arms only')
-  html = await click(x, by('data-action', 'rollback-batch'), 'confirm rollback')
+  html = await click(x, by('data-action', 'rollback-batch'), 'rollback batch')
   await new Promise((resolve) => setTimeout(resolve, 10))
   html = await x.runtime.settle(x.root)
   const req = callsOf(x, 'rollback_account_batch').pop()
-  assert(req, 'rollback request sent')
+  assert(req, 'rollback request sent directly under the active write grant')
   eq(req.payload.batchId, 'batch_1', 'batch id')
-  eq(JSON.stringify(req.payload.confirm), JSON.stringify({ first: true, second: true }), 'two confirmations')
+  eq(req.payload.confirm, undefined, 'legacy per-batch confirmation literals are gone')
+  eq(callsOf(x, 'rollback_account_batch').length, 1, 'one click sends exactly one rollback request')
   includes(html, x.D.pbiJournalRolledBack.replace('{id}', 'batch_1'), 'success message')
   includes(toastText(x), x.D.pbiJournalRolledBack.replace('{id}', 'batch_1'), 'success toast')
   assert(callsOf(x, 'get_account_journal').length > before, 'journal reloaded')
 })
 
-+await test('写入日志: 账号工具就近入口可打开日志，默认写入门控关闭时仍可查看', async () => {
+await test('写入日志: 账号工具就近入口可打开日志，默认写入门控关闭时仍可查看', async () => {
   const x = await fresh({
     ui: { page: 'settings' },
     journal: {
@@ -1545,32 +1543,37 @@ await test('写入许可: 切换普通开关调用 set_gate、更新 aria-checke
   excludes(html, y.D.settingsSaved, 'no success status')
 })
 
-await test('写入许可: 开启账号写需勾选确认；取消不发请求，确认后才 set_gate', async () => {
+await test('写入许可: 开启账号写需两次独立确认，首次只 begin，第二次 confirm 后才生效', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
   const sw = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites
-  let html = await click(x, sw, 'open account gate confirm')
-  includes(html, x.D.settingsConfirmTitle, 'confirm panel shown')
-  const ack = x.runtime.elements().find((el) => el.tag === 'input' && el.props.type === 'checkbox' && !el.props['aria-label'])
-  assert(ack, 'ack checkbox rendered')
-  const confirmBtn = find(x, textButton(x.D.settingsConfirmEnable), 'enable confirm')
-  eq(confirmBtn.props.disabled, true, 'confirm disabled before tick')
-  html = await click(x, textButton(x.D.cancel), 'cancel gate enable')
-  excludes(html, x.D.settingsConfirmTitle, 'confirm panel closed')
-  eq(callsOf(x, 'set_gate').length, 0, 'cancel sends nothing')
+  let html = await click(x, sw, 'open account gate first step')
+  includes(html, x.D.grantFirstTitle, 'first confirmation panel shown')
+  eq(callsOf(x, 'begin_write_grant').length, 0, 'opening the explanation sends nothing')
+  eq(callsOf(x, 'set_gate').length, 0, 'account-write authorization never uses the old set_gate switch')
+  html = await click(x, textButton(x.D.cancel), 'cancel gate start')
+  excludes(html, x.D.grantFirstTitle, 'first panel closed')
+  eq(callsOf(x, 'begin_write_grant').length, 0, 'cancel sends nothing')
   eq(find(x, sw).props['aria-checked'], 'false', 'switch unchanged')
-  await click(x, sw, 'reopen gate confirm')
-  x.runtime.callHandler((el) => el.tag === 'input' && el.props.type === 'checkbox' && !el.props['aria-label'], 'onChange', { target: { checked: true } })
-  html = await x.runtime.settle(x.root)
-  eq(find(x, textButton(x.D.settingsConfirmEnable)).props.disabled, false, 'confirm enabled after tick')
-  html = await click(x, textButton(x.D.settingsConfirmEnable), 'confirm gate enable')
-  const call = callsOf(x, 'set_gate').pop()
-  assert(call, 'set_gate sent')
-  eq(call.payload.gate, 'accountWrites', 'gate')
-  eq(call.payload.value, true, 'value')
-  eq(find(x, sw).props['aria-checked'], 'true', 'switch now on')
-  excludes(html, x.D.settingsConfirmTitle, 'confirm closes after save')
-  includes(html, x.D.settingsSaved, 'saved status')
+  await click(x, sw, 'reopen gate first step')
+  html = await click(x, by('data-action', 'begin-write-grant'), 'record first confirmation')
+  eq(callsOf(x, 'begin_write_grant').length, 1, 'first independent backend call is begin_write_grant')
+  includes(html, x.D.grantSecondTitle, 'second confirmation panel shown after begin returns a challenge')
+  eq(callsOf(x, 'confirm_write_grant').length, 0, 'begin alone does not confirm or activate')
+  eq(find(x, sw).props['aria-checked'], 'false', 'writes stay off after only the first confirmation')
+  html = await click(x, by('data-action', 'confirm-write-grant'), 'record second confirmation')
+  const confirm = callsOf(x, 'confirm_write_grant')
+  eq(confirm.length, 1, 'second independent backend call is confirm_write_grant')
+  eq(confirm[0].payload.challengeId, 'challenge_fixture_1', 'second call carries the challenge id returned by begin')
+  eq(callsOf(x, 'set_gate').length, 0, 'no legacy set_gate call was made')
+  eq(find(x, sw).props['aria-checked'], 'true', 'switch turns on only after the backend confirms the grant')
+  includes(html, x.D.grantActiveTitle, 'active grant status rendered')
+  includes(html, x.D.grantActiveMessage, 'success feedback names the completed two-step grant')
+  excludes(html, x.D.grantFirstTitle, 'confirmation panels close after activation')
+  const revoke = await click(x, by('data-action', 'revoke-write-grant'), 'revoke grant')
+  eq(callsOf(x, 'revoke_write_grant').length, 1, 'revoke calls the backend first')
+  eq(find(x, sw).props['aria-checked'], 'false', 'revoke turns the switch off')
+  includes(revoke, x.D.grantRevokedMessage, 'revocation is confirmed')
 })
 
 await test('写入许可: 切换其他 gate 不清空数据位置表单与当前路径，保存不被打断', async () => {
@@ -1586,22 +1589,22 @@ await test('写入许可: 切换其他 gate 不清空数据位置表单与当前
   assert(code && code[1].includes('plugin-data'), 'current workspace path still shown')
 })
 
-await test('写入许可: 开启账号写后，同一页账号区的「开关关闭」提示立即消失', async () => {
+await test('写入许可: 两步确认授权后，同一页账号区的「授权未开启」提示立即消失；撤销后恢复', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   let html = await x.runtime.settle(x.root)
   await click(x, by('data-settings-toggle', 'account.write'), 'expand account write group')
-  includes(html, x.D.accountGateOff, 'initially warns gate off')
-  await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'open confirm')
-  x.runtime.callHandler((el) => el.tag === 'input' && el.props.type === 'checkbox' && !el.props['aria-label'], 'onChange', { target: { checked: true } })
-  await x.runtime.settle(x.root)
-  html = await click(x, textButton(x.D.settingsConfirmEnable), 'enable account writes')
-  excludes(html, x.D.accountGateOff, 'account apply no longer blocked by stale gate')
-  // 关闭后提示回来
-  html = await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'disable account writes')
-  includes(html, x.D.accountGateOff, 'warning returns after disabling')
+  includes(html, x.D.accountGateOff, 'initially warns authorization is off')
+  const sw = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites
+  await click(x, sw, 'open first confirmation')
+  await click(x, by('data-action', 'begin-write-grant'), 'record first confirmation')
+  includes(html, x.D.accountGateOff, 'still blocked after only the first confirmation')
+  html = await click(x, by('data-action', 'confirm-write-grant'), 'record second confirmation')
+  excludes(html, x.D.accountGateOff, 'account tools no longer warn after the active grant is published')
+  html = await click(x, by('data-action', 'revoke-write-grant'), 'revoke account write grant')
+  includes(html, x.D.accountGateOff, 'warning returns after revoking the grant')
 })
 
-await test('写入许可: 账号区的「去开启」直达真实开关并展开账号写入组，不代替勾选确认或启用', async () => {
+await test('写入许可: 账号区的「去开启」直达真实开关并展开账号写入组，不代替两步确认或启用', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
   const section = (id) => x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === id)
@@ -1615,11 +1618,11 @@ await test('写入许可: 账号区的「去开启」直达真实开关并展开
   eq(section('account.write').props['data-open'], 'true', 'shortcut opens the Account write group')
   eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites).props['aria-checked'], 'false', 'destination switch is real and still off')
   eq(callsOf(x, 'set_gate').length, 0, 'navigation alone never flips the gate')
-  excludes(html, x.D.settingsConfirmTitle, 'shortcut does not skip the confirmation step')
+  excludes(html, x.D.grantFirstTitle, 'shortcut does not skip the confirmation step')
   includes(html, x.D.accountGateOff, 'account tools still explain that writes are off')
   html = await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'open confirmation at the destination')
-  includes(html, x.D.settingsConfirmTitle, 'operator still has to open and read the real confirmation')
-  eq(callsOf(x, 'set_gate').length, 0, 'confirmation alone still sends nothing')
+  includes(html, x.D.grantFirstTitle, 'operator still has to open and read the real two-step confirmation')
+  eq(callsOf(x, 'begin_write_grant').length, 0, 'opening the first step alone still sends nothing')
   await click(x, textButton(x.D.cancel), 'cancel confirmation at destination')
   eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites).props['aria-checked'], 'false', 'cancel leaves writes off')
   eq(callsOf(x, 'set_gate').length, 0, 'cancel sends no gate change')
@@ -1633,9 +1636,8 @@ await test('写入许可: 账号区的「去开启」直达真实开关并展开
 function watchFixture(overrides = {}) {
   return {
     rules: {
-      mode: 'allowlist',
       enabled: true,
-      schedule: { kind: 'daily', time: '09:00' },
+      intervalMinutes: 30,
       maxPerRun: 2,
       folders: { '1001': { autoNote: true }, '1002': { autoNote: false }, '1003': { autoNote: true } },
       ...(overrides.rules || {})
@@ -1659,78 +1661,80 @@ function watchFixture(overrides = {}) {
 
 const watchCheckbox = (x, title) => (el) => el.tag === 'input' && el.props.type === 'checkbox' && el.props['aria-label'] === x.D.watchColFolder + ' · ' + title
 
-await test('轮询设置: 读取后回填收藏夹勾选/模式/时间/上限；未预览时运行禁用', async () => {
+await test('轮询设置: 读取后回填间隔分钟/收藏夹勾选/上限；无旧模式或时段字段，未预览时运行禁用', async () => {
   const x = await fresh({ ui: { page: 'settings' }, watch: watchFixture() })
   let html = await x.runtime.settle(x.root)
   includes(html, 'data-state="ready"', 'watch ready')
   eq(x.runtime.elements().filter((el) => el.tag === 'input' && el.props.type === 'checkbox' && (el.props['aria-label'] || '').startsWith(x.D.watchColFolder)).length, 3, 'three folder checkboxes')
   eq(x.runtime.elements().find(watchCheckbox(x, '餐饮')).props.checked, true, '餐饮 autoNote on')
   eq(x.runtime.elements().find(watchCheckbox(x, '笔记软件')).props.checked, false, '笔记软件 autoNote off')
-  const mode = x.runtime.elements().find((el) => el.tag === 'select' && el.props['aria-label'] === x.D.watchMode)
-  eq(mode.props.value, 'allowlist', 'mode prefilled')
-  const sched = x.runtime.elements().find((el) => el.tag === 'select' && el.props['aria-label'] === x.D.watchSchedule)
-  eq(sched.props.value, 'daily', 'schedule prefilled')
-  eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchTimeLabel).props.value, '09:00', 'time prefilled')
+  eq(x.runtime.elements().filter((el) => el.tag === 'select' && el.path.indexOf('/WatchSettings/') >= 0).length, 0, 'old scope and cadence selects are gone')
+  eq(x.runtime.elements().filter((el) => el.tag === 'input' && el.path.indexOf('/WatchSettings/') >= 0 && ['checkbox', 'number'].indexOf(el.props.type) < 0).length, 0, 'old daily time and hourly fields are gone')
+  eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel).props.value, '30', 'interval prefilled in minutes')
   eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchMaxPerRun).props.value, '2', 'cap prefilled')
+  eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled).props['aria-checked'], 'true', 'positive interval shows enabled')
   eq(x.runtime.elements().filter(textButton(x.D.watchPreview)).length, 0, 'the separate preview button is merged into save')
   eq(find(x, textButton(x.D.watchSave)).props.disabled, false, 'saving rules is available on clean state')
   eq(find(x, textButton(x.D.watchRun)).props.disabled, true, 'run waits for preview')
 })
 
-await test('轮询设置: 修改文件夹/开关/模式/周期/数值会标脏并禁用预览；保存发送规范化 patch 并回到干净状态', async () => {
+await test('轮询设置: 修改文件夹/间隔/上限会标脏并禁用运行；保存发送仅 intervalMinutes,maxPerRun,folders 并手动预览', async () => {
   const x = await fresh({ ui: { page: 'settings' }, watch: watchFixture() })
   let html = await x.runtime.settle(x.root)
   includes(html, x.D.watchPreviewEmpty, 'pre-preview hint')
-  const firstFolder = x.runtime.elements().find(watchCheckbox(x, '餐饮'))
   x.runtime.callHandler(watchCheckbox(x, '餐饮'), 'onChange', { target: { checked: false } })
   html = await x.runtime.settle(x.root)
   includes(html, x.D.watchDirty, 'dirty marker after folder edit')
   eq(find(x, textButton(x.D.watchRun)).props.disabled, true, 'run disabled while dirty')
-  await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled, 'toggle enabled draft off')
-  eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled).props['aria-checked'], 'false', 'draft switch off')
-  await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled, 'toggle enabled draft on')
+  const watchSwitch = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled
+  await click(x, watchSwitch, 'toggle interval draft off')
+  eq(find(x, watchSwitch).props['aria-checked'], 'false', 'draft switch off when interval becomes zero')
+  eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel).props.value, '0', 'switch off writes zero minutes')
+  await click(x, watchSwitch, 'toggle interval draft on')
+  eq(find(x, watchSwitch).props['aria-checked'], 'true', 'draft switch on restores a positive interval')
   eq(callsOf(x, 'set_watch_rules').length, 0, 'draft edits never auto-save')
-  await change(x, (el) => el.tag === 'select' && el.props['aria-label'] === x.D.watchMode, 'all', 'mode draft')
-  html = await x.runtime.settle(x.root)
-  includes(html, x.D.watchModeAllHint, 'all-mode hint shown')
-  await change(x, (el) => el.tag === 'select' && el.props['aria-label'] === x.D.watchSchedule, 'every', 'schedule draft')
-  html = await x.runtime.settle(x.root)
-  const hours = x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchHoursLabel)
-  assert(hours, 'hours input appears')
-  eq(hours.props.value, '24', 'hours defaults from draft')
-  await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchHoursLabel, '6', 'hours')
+  await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel, '6', 'interval minutes')
+  await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel, '5000', 'over-limit interval')
+  eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel).props.value, '4320', 'interval clamps at the upper bound')
+  await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel, '45', 'interval minutes again')
+  await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchMaxPerRun, '120', 'over-limit cap')
+  eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchMaxPerRun).props.value, '99', 'cap clamps at 99 notes')
   await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchMaxPerRun, '4', 'max per run')
   html = await x.runtime.settle(x.root)
   includes(html, x.D.watchDirty, 'still dirty')
   html = await click(x, textButton(x.D.watchSave), 'save watch rules')
   const call = callsOf(x, 'set_watch_rules').pop()
   assert(call, 'set_watch_rules sent')
-  eq(call.payload.patch.mode, 'all', 'mode sent')
-  eq(call.payload.patch.enabled, true, 'enabled sent')
+  assert(call.payload.patch.mode === undefined && call.payload.patch.schedule === undefined && call.payload.patch.enabled === undefined, 'legacy mode/schedule/enabled fields are not sent')
+  eq(call.payload.patch.intervalMinutes, 45, 'interval minutes sent')
   eq(call.payload.patch.maxPerRun, 4, 'cap sent')
-  eq(JSON.stringify(call.payload.patch.schedule), JSON.stringify({ kind: 'every', hours: 6 }), 'schedule sent')
   eq(call.payload.patch.folders['1001'].autoNote, false, 'folder unselected')
   eq(call.payload.patch.folders['1002'].autoNote, false, 'folder not selected')
   eq(call.payload.patch.folders['1003'].autoNote, true, 'folder selected')
   includes(html, x.D.watchSaved, 'saved notice')
   excludes(html, x.D.watchDirty, 'dirty cleared after save')
   eq(callsOf(x, 'preview_watch').length, 1, 'saving rules refreshed the preview once')
+  eq(callsOf(x, 'preview_watch')[0].payload.manual, true, 'manual preview explicitly bypasses scheduled folder ticks')
   includes(html, x.D.watchPreviewTotal, 'the refreshed preview is visible')
   eq(find(x, textButton(x.D.watchRun)).props.disabled, false, 'the refreshed preview unlocks run')
 })
 
-await test('轮询设置: 启用但周期为手动时显示提醒；关闭启用后提醒消失；切回 daily 回填时间', async () => {
+await test('轮询设置: 间隔 0 保存为关闭自动轮询，仍可手动立即运行；重开默认 30 分钟', async () => {
   const x = await fresh({ ui: { page: 'settings' }, watch: watchFixture() })
   let html = await x.runtime.settle(x.root)
-  excludes(html, x.D.watchNeedSchedule, 'no warning on daily')
-  html = await change(x, (el) => el.tag === 'select' && el.props['aria-label'] === x.D.watchSchedule, 'manual', 'manual schedule')
-  includes(html, x.D.watchNeedSchedule, 'manual+enabled warns')
-  html = await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled, 'disable watch draft')
-  excludes(html, x.D.watchNeedSchedule, 'warning gone when disabled')
-  html = await change(x, (el) => el.tag === 'select' && el.props['aria-label'] === x.D.watchSchedule, 'daily', 'back to daily')
-  const time = x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchTimeLabel)
-  assert(time, 'time field returns')
-  eq(time.props.value, '09:00', 'time retained')
+  const intervalInput = (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel
+  const watchSwitch = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled
+  html = await change(x, intervalInput, '0', 'interval zero')
+  eq(find(x, watchSwitch, 'watch switch after zero').props['aria-checked'], 'false', 'zero minutes turns automatic scheduling off')
+  excludes(html, x.D.watchSavedOff, 'saved-off notice only appears after a confirmed save')
+  html = await click(x, textButton(x.D.watchSave), 'save interval zero')
+  eq(callsOf(x, 'set_watch_rules').pop().payload.patch.intervalMinutes, 0, 'zero is sent as intervalMinutes 0')
+  includes(html, x.D.watchSavedOff, 'saved notice says automatic scheduling is off')
+  includes(html, x.D.watchPreviewTotal, 'manual preview still runs when scheduled polling is off')
+  eq(find(x, textButton(x.D.watchRun), 'watch run after zero save').props.disabled, false, 'manual immediate run remains available and preview-unlocked')
+  html = await click(x, watchSwitch, 'turn scheduled polling back on')
+  eq(x.runtime.elements().find(intervalInput).props.value, '30', 'turning it back on defaults to 30 minutes')
+  eq(find(x, watchSwitch, 'watch switch after re-enable').props['aria-checked'], 'true', 'positive restored interval reflects on the switch')
 })
 
 await test('轮询设置: 预览成功后显示统计并解锁运行；未保存修改后失效', async () => {
@@ -1879,10 +1883,9 @@ const accountSwitch = (x, label) => (el) => el.tag === 'button' && el.props.role
 const loginTab = (x, label) => (el) => el.tag === 'button' && el.props.role === 'tab' && textOf(el.children).replace(/\s+/g, ' ').trim() === label
 
 async function enableAccountWrites(x) {
-  await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'open account writes confirm')
-  x.runtime.callHandler((el) => el.tag === 'input' && el.props.type === 'checkbox' && !el.props['aria-label'], 'onChange', { target: { checked: true } })
-  await x.runtime.settle(x.root)
-  await click(x, textButton(x.D.settingsConfirmEnable), 'enable account writes')
+  await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'turn on account writes')
+  await click(x, by('data-action', 'begin-write-grant'), 'record first confirmation')
+  await click(x, by('data-action', 'confirm-write-grant'), 'record second confirmation and activate grant')
   return x.runtime.settle(x.root)
 }
 
@@ -2100,12 +2103,12 @@ await test('账号: 重复检查成功列出重复视频并提示未改账号；
   excludes(html, x.D.accountStepApplyTitle, 'no preview step when there are no duplicates')
 })
 
-await test('账号整理: 开启写入许可后同页解锁；检查→预览→确认执行全链路，核对 payload、成功提示与清理旧计划', async () => {
+await test('账号整理: 两步授权后同页解锁；检查→预览→直接执行全链路，核对无逐笔确认的 payload、成功提示与清理旧计划', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   let html = await x.runtime.settle(x.root)
   includes(html, x.D.accountGateOff, 'starts gate-off hint')
   html = await enableAccountWrites(x)
-  excludes(html, x.D.accountGateOff, 'gate hint removed after enable')
+  excludes(html, x.D.accountGateOff, 'gate hint removed after active grant')
   html = await prepareOrganizePlan(x)
   const preview = callsOf(x, 'organize_favorites').filter((c) => c.payload && c.payload.dryRun === true).pop()
   assert(preview, 'preview called')
@@ -2114,24 +2117,22 @@ await test('账号整理: 开启写入许可后同页解锁；检查→预览→
   includes(html, 'plan_abcdef1', 'plan id shown (12-char display prefix)')
   includes(html, x.D.accountPlanReady, 'plan ready copy')
   const applyBtn = find(x, textButton(x.D.accountApply), 'apply organize')
-  eq(applyBtn.props.disabled, false, 'apply unlocked with gate+plan')
-  html = await click(x, textButton(x.D.accountApply), 'arm apply organize')
-  includes(html, x.D.accountApplyConfirmHint, 'secondary confirmation shown')
-  eq(callsOf(x, 'organize_favorites').filter((c) => c.payload && c.payload.dryRun === false).length, 0, 'not executed before confirm')
+  eq(applyBtn.props.disabled, false, 'apply unlocked with grant+plan')
+  eq(callsOf(x, 'organize_favorites').filter((c) => c.payload && c.payload.dryRun === false).length, 0, 'preview alone sends no write')
   const bootBefore = callsOf(x, 'bootstrap').length
-  html = await click(x, textButton(x.D.accountApplyConfirmAction), 'confirm organize apply')
+  html = await click(x, textButton(x.D.accountApply), 'apply organize under grant')
   await new Promise((resolve) => setTimeout(resolve, 10))
   html = await x.runtime.settle(x.root)
   const apply = callsOf(x, 'organize_favorites').filter((c) => c.payload && c.payload.dryRun === false).pop()
-  assert(apply, 'apply sent')
+  assert(apply, 'one apply click sends the write directly under the active grant')
+  eq(callsOf(x, 'organize_favorites').filter((c) => c.payload && c.payload.dryRun === false).length, 1, 'exactly one write request')
   eq(apply.payload.planId, 'plan_abcdef1234567890', 'preview plan id used')
   eq(apply.payload.keep, '1001', 'keep target')
-  eq(JSON.stringify(apply.payload.confirm), JSON.stringify([true, true]), 'confirm flags')
+  eq(apply.payload.confirm, undefined, 'no legacy per-write confirm flags are sent')
   includes(html, x.D.accountOrganizeDone, 'done notice')
   excludes(html, x.D.accountOrganizeFailed, 'no failure copy')
   excludes(html, x.D.accountPlanMissing, 'successful apply does not leave stale missing-plan warning')
   excludes(html, 'bn-account-plan', 'consumed plan summary removed')
-  excludes(html, x.D.accountApplyConfirmHint, 'confirmation collapsed')
   eq(find(x, textButton(x.D.accountApply)).props.disabled, true, 'apply needs a fresh preview')
   assert(callsOf(x, 'bootstrap').length > bootBefore, 'data refreshed in parent after apply')
 })
@@ -2158,15 +2159,13 @@ await test('账号整理: 计划过期时清空旧计划并提示重新预览；
   await x.runtime.settle(x.root)
   await enableAccountWrites(x)
   let html = await prepareOrganizePlan(x)
-  await click(x, textButton(x.D.accountApply), 'arm')
-  html = await click(x, textButton(x.D.accountApplyConfirmAction), 'stale apply')
+  html = await click(x, textButton(x.D.accountApply), 'stale apply')
   includes(html, x.D.accountPlanStale, 'stale specific message')
   excludes(html, 'bn-account-plan', 'stale plan removed')
   eq(find(x, textButton(x.D.accountApply)).props.disabled, true, 'apply disabled after stale')
   html = await prepareOrganizePlan(x)
-  await click(x, textButton(x.D.accountApply), 'arm second')
   mode = 'network'
-  html = await click(x, textButton(x.D.accountApplyConfirmAction), 'network fail apply')
+  html = await click(x, textButton(x.D.accountApply), 'network fail apply')
   includes(html, x.D.errorNetwork, 'network reason')
   includes(html, 'bn-account-plan', 'plan kept after transport failure')
   includes(html, 'plan_abcdef1', 'plan id kept')
@@ -2443,14 +2442,20 @@ await test('账号: 初始状态读取失败显示不可用与具体原因，并
 const WRITE_SUPPORTED = ['fav-add', 'fav-remove', 'folder-create', 'folder-rename', 'folder-delete', 'fav-move']
 const WRITE_BV_A = 'BV1cZWu6ZENJ'
 const WRITE_BV_B = 'BV1Gx411c7hQ'
+const WRITE_BV_C = 'BV1Batch0001'
+const WRITE_BV_D = 'BV1Batch0002'
 
 function writeUiCollections() {
   const summaries = [
-    { id: 'fav_1001', title: '源夹', sourceId: 1001, counts: { entries: 1, notes: 0 } },
+    { id: 'fav_1001', title: '源夹', sourceId: 1001, counts: { entries: 3, notes: 0 } },
     { id: 'fav_1002', title: '目标夹', sourceId: 1002, counts: { entries: 1, notes: 0 } }
   ]
   const full = {
-    fav_1001: { id: 'fav_1001', sourceId: 1001, title: '源夹', entries: [{ bvid: WRITE_BV_A, aid: 117591288843426, title: '辣子鸡教程' }] },
+    fav_1001: { id: 'fav_1001', sourceId: 1001, title: '源夹', entries: [
+      { bvid: WRITE_BV_A, aid: 117591288843426, title: '辣子鸡教程' },
+      { bvid: WRITE_BV_C, aid: 117591288843427, title: '批量视频二' },
+      { bvid: WRITE_BV_D, aid: 117591288843428, title: '批量视频三' }
+    ] },
     fav_1002: { id: 'fav_1002', sourceId: 1002, title: '目标夹', entries: [{ bvid: WRITE_BV_B, aid: 8047632, title: '另一条视频' }] }
   }
   return { summaries, full }
@@ -2470,7 +2475,7 @@ function inputByAria(label) {
   return (el) => el.tag === 'input' && el.props['aria-label'] === label
 }
 
-await test('账号写入界面: 开关关闭时禁用；开启后新建收藏夹需二次确认，payload 真实且成功后刷新并提示', async () => {
+await test('账号写入界面: 开关关闭时禁用；两步授权后新建收藏夹直接提交，payload 真实且成功后刷新并提示', async () => {
   const fixture = writeUiCollections()
   const x = await fresh({
     ui: { page: 'settings' },
@@ -2502,15 +2507,12 @@ await test('账号写入界面: 开关关闭时禁用；开启后新建收藏夹
   await settleWriteUi(x)
   await change(x, inputByAria(x.D.accountWriteName), '实测收藏夹', 'folder name')
   eq(find(x, textButton(x.D.accountWriteCreate), 'create').props.disabled, false, 'valid name unlocks create')
-  html = await click(x, textButton(x.D.accountWriteCreate), 'arm create')
-  includes(html, x.D.accountWriteCreateConfirm.replace('{name}', '实测收藏夹'), 'confirmation copy shown')
-  eq(callsOf(x, 'write_action').length, 0, 'first click must not write')
-  html = await click(x, textButton(x.D.accountWriteConfirm), 'confirm create')
+  html = await click(x, textButton(x.D.accountWriteCreate), 'create folder under active grant')
   html = await settleWriteUi(x)
   const writes = callsOf(x, 'write_action').filter((c) => c.payload && c.payload.action === 'folder-create')
   eq(writes.length, 1, 'one create write')
   eq(writes[0].payload.object.title, '实测收藏夹', 'title sent')
-  eq(JSON.stringify(writes[0].payload.confirm), JSON.stringify([true, true]), 'two explicit confirmations')
+  eq(writes[0].payload.confirm, undefined, 'no legacy per-write confirmation flags')
   includes(html, x.D.accountWriteCreateDone.replace('{name}', '实测收藏夹'), 'success copy after resolved ok')
   assert(callsOf(x, 'get_collection').some((c) => c.payload.id === 'fav_500'), 'new folder re-read into the picker')
   html = await click(x, textButton(x.D.accountWriteRefresh), 'refresh results')
@@ -2519,7 +2521,7 @@ await test('账号写入界面: 开关关闭时禁用；开启后新建收藏夹
   includes(html, x.D.accountWriteRefreshDone, 'refresh success copy')
 })
 
-await test('账号写入界面: 本地视频收藏到目标夹只发 fav-add，确认后显示成功并带数字 aid', async () => {
+await test('账号写入界面: 本地视频收藏到目标夹只发 fav-add，授权后直接提交并显示成功与数字 aid', async () => {
   const fixture = writeUiCollections()
   const x = await fresh({
     ui: { page: 'settings' },
@@ -2540,12 +2542,11 @@ await test('账号写入界面: 本地视频收藏到目标夹只发 fav-add，�
   await change(x, selectByAria(x.D.accountWritePickVideo), WRITE_BV_A, 'choose local video')
   await change(x, selectByAria(x.D.accountWriteFavoriteTitle + ' · ' + x.D.accountWriteTarget), 'fav_1002', 'choose favourite target')
   eq(find(x, textButton(x.D.accountWriteFavorite), 'favorite').props.disabled, false, 'favourite ready')
-  let html = await click(x, textButton(x.D.accountWriteFavorite), 'arm favourite')
-  eq(callsOf(x, 'write_action').length, 0, 'armed only')
-  html = await click(x, textButton(x.D.accountWriteConfirm), 'confirm favourite')
+  let html = await click(x, textButton(x.D.accountWriteFavorite), 'favourite under active grant')
   html = await settleWriteUi(x)
   const writes = callsOf(x, 'write_action').filter((c) => c.payload && c.payload.action === 'fav-add')
   eq(writes.length, 1, 'one favourite write')
+  eq(writes[0].payload.confirm, undefined, 'no legacy per-write confirmation flags')
   eq(writes[0].payload.object.bvid, WRITE_BV_A, 'bvid sent')
   eq(writes[0].payload.object.aid, 117591288843426, 'numeric aid sent')
   eq(writes[0].payload.object.folderId, 1002, 'target folder numeric')
@@ -2574,13 +2575,11 @@ await test('账号写入界面: 移动视频单次发 fav-move，带源/目标�
   await change(x, selectByAria(x.D.accountWritePickMoveVideo), WRITE_BV_A, 'move video')
   await change(x, selectByAria(x.D.accountWriteMoveTitle + ' · ' + x.D.accountWriteTarget), 'fav_1002', 'move target')
   eq(find(x, textButton(x.D.accountWriteMove), 'move').props.disabled, false, 'move ready')
-  let html = await click(x, textButton(x.D.accountWriteMove), 'arm move')
-  includes(html, x.D.accountWriteMoveConfirm.replace('{video}', '辣子鸡教程').replace('{from}', '源夹').replace('{to}', '目标夹'), 'move confirmation names all parties')
-  eq(callsOf(x, 'write_action').length, 0, 'move not sent before confirmation')
-  html = await click(x, textButton(x.D.accountWriteConfirm), 'confirm move')
+  let html = await click(x, textButton(x.D.accountWriteMove), 'move under active grant')
   html = await settleWriteUi(x)
   const writes = callsOf(x, 'write_action').filter((c) => c.payload && c.payload.action === 'fav-move')
   eq(writes.length, 1, 'one orchestrated move call')
+  eq(writes[0].payload.confirm, undefined, 'no legacy per-write confirmation flags')
   eq(writes[0].payload.object.fromFolderId, 1001, 'source numeric')
   eq(writes[0].payload.object.toFolderId, 1002, 'target numeric')
   eq(writes[0].payload.object.aid, 117591288843426, 'numeric aid')
@@ -2608,8 +2607,7 @@ await test('账号写入界面: 移动读回未确认时绝不显示已移动，
   await change(x, selectByAria(x.D.accountWriteSource), 'fav_1001', 'move source')
   await change(x, selectByAria(x.D.accountWritePickMoveVideo), WRITE_BV_A, 'move video')
   await change(x, selectByAria(x.D.accountWriteMoveTitle + ' · ' + x.D.accountWriteTarget), 'fav_1002', 'move target')
-  await click(x, textButton(x.D.accountWriteMove), 'arm move')
-  let html = await click(x, textButton(x.D.accountWriteConfirm), 'confirm move')
+  let html = await click(x, textButton(x.D.accountWriteMove), 'move under active grant with unverified read-back')
   html = await settleWriteUi(x)
   includes(html, x.D.accountWriteMoveUnverified, 'unverified copy shown')
   excludes(html, x.D.accountWriteMoveDone.replace('{video}', '辣子鸡教程').replace('{from}', '源夹').replace('{to}', '目标夹'), 'must not claim moved')
@@ -2644,20 +2642,27 @@ async function mountWriteUi(options = {}) {
   return { x, fixture }
 }
 
-await test('账号写入界面: 取消仅关闭确认不写入；名称首尾空白会被修剪，清空则禁用创建', async () => {
-  const { x } = await mountWriteUi()
+await test('账号写入界面: 名称首尾空白会被修剪后直接提交，清空则禁用创建，不再逐笔确认', async () => {
+  const { x } = await mountWriteUi({
+    api: async (action, payload) => {
+      if (action === 'write_action' && payload.action === 'folder-create') return { __handled: true, value: { ok: true, code: 'OK', action: 'folder-create', folderId: 501, title: payload.object.title, requestSent: true } }
+      return null
+    }
+  })
   await change(x, inputByAria(x.D.accountWriteName), '   ', 'whitespace name')
   eq(find(x, textButton(x.D.accountWriteCreate), 'create').props.disabled, true, 'whitespace-only disables create')
   await change(x, inputByAria(x.D.accountWriteName), '  待确认的夹  ', 'padded name')
-  let html = await click(x, textButton(x.D.accountWriteCreate), 'arm create for cancel')
-  includes(html, x.D.accountWriteCreateConfirm.replace('{name}', '待确认的夹'), 'confirmation trims name')
-  html = await click(x, textButton(x.D.cancel), 'cancel create')
-  excludes(html, x.D.accountWriteCreateConfirm.replace('{name}', '待确认的夹'), 'confirmation dismissed')
-  eq(callsOf(x, 'write_action').length, 0, 'cancel sends no write')
-  eq(x.runtime.findClickable(textButton(x.D.accountWriteConfirm)), null, 'no confirmation button after cancel')
+  let html = await click(x, textButton(x.D.accountWriteCreate), 'create with padded name')
+  html = await settleWriteUi(x)
+  const writes = callsOf(x, 'write_action').filter((call) => call.payload && call.payload.action === 'folder-create')
+  eq(writes.length, 1, 'one click sends one create')
+  eq(writes[0].payload.object.title, '待确认的夹', 'name trimmed before sending')
+  eq(writes[0].payload.confirm, undefined, 'no legacy per-write confirmation flags')
+  eq(x.runtime.findClickable(textButton(x.D.accountWriteConfirm)), null, 'no per-write confirmation button rendered')
+  includes(html, x.D.accountWriteCreateDone.replace('{name}', '待确认的夹'), 'success is reported after the write')
 })
 
-await test('账号写入界面: 重命名先回填原名、同名禁用提示；新名称二次确认后提交 folder-rename 并清空', async () => {
+await test('账号写入界面: 重命名先回填原名、同名禁用提示；新名称直接提交 folder-rename 并清空', async () => {
   const { x } = await mountWriteUi({
     api: async (action, payload) => {
       if (action === 'write_action' && payload.action === 'folder-rename') {
@@ -2674,21 +2679,18 @@ await test('账号写入界面: 重命名先回填原名、同名禁用提示；
   await change(x, inputByAria(x.D.accountWriteNewName), '新源夹', 'new folder name')
   html = await settleWriteUi(x)
   eq(find(x, textButton(x.D.accountWriteRename), 'rename').props.disabled, false, 'changed name enables rename')
-  html = await click(x, textButton(x.D.accountWriteRename), 'arm rename')
-  includes(html, x.D.accountWriteRenameConfirm.replace('{from}', '源夹').replace('{to}', '新源夹'), 'rename confirmation names old and new')
-  eq(callsOf(x, 'write_action').length, 0, 'rename waits for confirmation')
-  html = await click(x, textButton(x.D.accountWriteConfirm), 'confirm rename')
+  html = await click(x, textButton(x.D.accountWriteRename), 'rename under active grant')
   html = await settleWriteUi(x)
   const call = callsOf(x, 'write_action').pop()
   eq(call.payload.action, 'folder-rename', 'rename action')
   eq(call.payload.object.folderId, 1001, 'numeric folder id')
   eq(call.payload.object.title, '新源夹', 'new title')
-  eq(JSON.stringify(call.payload.confirm), JSON.stringify([true, true]), 'two confirmations')
+  eq(call.payload.confirm, undefined, 'no legacy per-write confirmation flags')
   includes(html, x.D.accountWriteRenameDone.replace('{name}', '新源夹'), 'success notice')
   eq(x.runtime.elements().find(inputByAria(x.D.accountWriteNewName)).props.value, '', 'form cleared after success')
 })
 
-await test('账号写入界面: 删除收藏夹使用危险确认文案与永久删除按钮，取消不写，确认发 folder-delete', async () => {
+await test('账号写入界面: 删除收藏夹保留不可逆风险说明；授权后一次点击直接发 folder-delete，无逐笔确认', async () => {
   const { x } = await mountWriteUi({
     api: async (action, payload) => {
       if (action === 'write_action' && payload.action === 'folder-delete') {
@@ -2701,26 +2703,22 @@ await test('账号写入界面: 删除收藏夹使用危险确认文案与永久
   let html = await settleWriteUi(x)
   const deleteBtn = find(x, textButton(x.D.accountWriteDelete), 'delete folder')
   eq(deleteBtn.props.disabled, false, 'delete ready after choosing folder')
-  html = await click(x, textButton(x.D.accountWriteDelete), 'arm delete')
-  includes(html, x.D.accountWriteDeleteConfirm.replace('{name}', '源夹'), 'confirmation states scope')
-  includes(html, x.D.accountWriteDeleteIrreversible, 'irreversibility warning shown')
-  includes(html, x.D.accountWriteDeleteConfirmAction, 'danger confirm label used')
-  eq(callsOf(x, 'write_action').length, 0, 'delete waits for confirmation')
-  html = await click(x, textButton(x.D.cancel), 'cancel delete')
-  eq(callsOf(x, 'write_action').length, 0, 'cancel sends nothing')
-  excludes(html, x.D.accountWriteDeleteIrreversible, 'warning dismissed')
-  await click(x, textButton(x.D.accountWriteDelete), 'arm delete again')
-  html = await click(x, textButton(x.D.accountWriteDeleteConfirmAction), 'confirm delete')
+  includes(html, x.D.accountWriteDeleteIrreversible, 'irreversibility warning stays visible before writing')
+  eq(x.runtime.findClickable(textButton(x.D.accountWriteDeleteConfirmAction)), null, 'no per-object permanent-delete confirmation block')
+  eq(callsOf(x, 'write_action').length, 0, 'selecting a folder sends nothing')
+  html = await click(x, textButton(x.D.accountWriteDelete), 'delete under active grant')
   html = await settleWriteUi(x)
-  const call = callsOf(x, 'write_action').pop()
+  const writes = callsOf(x, 'write_action').filter((c) => c.payload && c.payload.action === 'folder-delete')
+  eq(writes.length, 1, 'one delete request')
+  const call = writes[0]
   eq(call.payload.action, 'folder-delete', 'delete action')
   eq(call.payload.object.folderId, 1001, 'numeric folder id')
   eq(call.payload.object.folderTitle, '源夹', 'folder title carried')
-  eq(JSON.stringify(call.payload.confirm), JSON.stringify([true, true]), 'two confirmations')
+  eq(call.payload.confirm, undefined, 'no legacy per-write confirmation flags')
   includes(html, x.D.accountWriteDeleteDone.replace('{name}', '源夹'), 'delete success notice')
 })
 
-await test('账号写入界面: 收藏已在目标夹时禁用并说明；写入被拒保留原选择并显示限流原因', async () => {
+await test('账号写入界面: 收藏已在目标夹时禁用并说明；直接写入被拒保留原选择并显示限流原因', async () => {
   const { x } = await mountWriteUi({
     api: async (action, payload) => {
       if (action === 'write_action' && payload.action === 'fav-add') {
@@ -2737,19 +2735,647 @@ await test('账号写入界面: 收藏已在目标夹时禁用并说明；写入
   await change(x, selectByAria(x.D.accountWriteFavoriteTitle + ' · ' + x.D.accountWriteTarget), 'fav_1002', 'other folder target')
   html = await settleWriteUi(x)
   eq(find(x, textButton(x.D.accountWriteFavorite), 'favorite').props.disabled, false, 'new target enables favorite')
-  await click(x, textButton(x.D.accountWriteFavorite), 'arm favorite')
-  html = await click(x, textButton(x.D.accountWriteConfirm), 'confirm favorite rejected')
+  html = await click(x, textButton(x.D.accountWriteFavorite), 'favourite rejected under active grant')
   html = await settleWriteUi(x)
   const call = callsOf(x, 'write_action').pop()
   eq(call.payload.object.bvid, WRITE_BV_A, 'bvid sent')
   eq(call.payload.object.aid, 117591288843426, 'numeric aid sent')
   eq(call.payload.object.folderId, 1002, 'numeric target sent')
+  eq(call.payload.confirm, undefined, 'no legacy per-write confirmation flags')
   includes(html, x.D.accountWriteErrBreaker, 'rate-limit explanation')
   includes(html, x.D.accountWriteWriteFailed, 'failure heading')
   excludes(html, x.D.accountWriteFavoriteDone.replace('{video}', '辣子鸡教程').replace('{folder}', '目标夹'), 'no success claim')
   eq(x.runtime.elements().find(selectByAria(x.D.accountWritePickVideo)).props.value, WRITE_BV_A, 'selection retained for retry')
   eq(find(x, textButton(x.D.accountWriteFavorite), 'favorite').props.disabled, false, 'retry available')
 })
+
+await test('批量写入: 可选择多个本地视频并一次发 objects[]；逐项成功、汇总正确并只移除成功对象', async () => {
+  const batchRequests = []
+  const { x } = await mountWriteUi({
+    api: async (action, payload) => {
+      if (action === 'write_action' && payload.action === 'fav-add' && Array.isArray(payload.objects)) {
+        batchRequests.push(payload)
+        return { __handled: true, value: { ok: true, status: 'ok', batchId: 'batch_ui_001', grantId: 'grant_fixture_0001', counts: { total: payload.objects.length, succeeded: payload.objects.length }, results: payload.objects.map((object, index) => ({ ok: true, action: 'fav-add', object, requestSent: true, accountJournal: { batchId: 'batch_ui_001', intentSeq: index + 1, doneSeq: index + 2, operationId: 'op_fav_' + index, reversible: true } })) } }
+      }
+      return null
+    }
+  })
+  const targetPred = (el) => el.tag === 'select' && el.props['data-batch-field'] === 'fav-target'
+  const submitPred = (el) => el.tag === 'button' && el.props['data-batch-action'] === 'submit'
+  const videoBoxes = () => x.runtime.elements().filter((el) => el.tag === 'input' && el.props['data-batch-field'] === 'fav-video')
+  async function toggleVideo(bvid, checked) {
+    const handled = x.runtime.callHandler((el) => el.tag === 'input' && el.props['data-batch-field'] === 'fav-video' && el.props['data-bvid'] === bvid, 'onChange', { target: { checked } })
+    assert(handled, 'video checkbox handler exists for ' + bvid)
+    await x.runtime.settle(x.root)
+  }
+  await settleWriteUi(x)
+  includes(await x.runtime.settle(x.root), 'data-write-batch="true"', 'batch composer rendered')
+  eq(find(x, submitPred, 'batch submit').props.disabled, true, 'empty batch cannot be sent')
+  await change(x, targetPred, 'fav_1002', 'choose batch favourite target')
+  let html = await settleWriteUi(x)
+  eq(videoBoxes().map((el) => el.props['data-bvid']).join(','), [WRITE_BV_A, WRITE_BV_C, WRITE_BV_D].join(','), 'only videos not already in the target are offered')
+  assert(!videoBoxes().some((el) => el.props['data-bvid'] === WRITE_BV_B), 'video already in target is not selectable')
+  assert(videoBoxes().every((el) => el.props.disabled === false), 'eligible videos are selectable with active grant and target')
+  await toggleVideo(WRITE_BV_A, true)
+  await toggleVideo(WRITE_BV_C, true)
+  html = await x.runtime.settle(x.root)
+  eq(find(x, submitPred, 'batch submit').props.disabled, false, 'two selected videos unlock submit')
+  eq(textOf(find(x, submitPred, 'batch submit').children).trim(), x.D.accountBatchSubmitCount.replace('{count}', '2'), 'submit button counts selected objects')
+  includes(html, '已选 2 项', 'selection summary reflects two videos')
+  html = await click(x, submitPred, 'submit batch favourite')
+  html = await settleWriteUi(x)
+  eq(callsOf(x, 'write_action').length, 1, 'one request for the whole batch')
+  eq(batchRequests.length, 1, 'one objects[] request')
+  eq(JSON.stringify(batchRequests[0]), JSON.stringify({ action: 'fav-add', objects: [
+    { bvid: WRITE_BV_A, aid: 117591288843426, folderId: 1002, title: '辣子鸡教程' },
+    { bvid: WRITE_BV_C, aid: 117591288843427, folderId: 1002, title: '批量视频二' }
+  ] }), 'batch payload carries action and ordered objects with numeric ids')
+  eq(batchRequests[0].object, undefined, 'batch does not send a legacy single object field')
+  includes(html, x.D.accountWriteBatchDone.replace('{ok}', '2').replace('{total}', '2'), 'batch success summary uses item totals')
+  includes(html, 'data-write-status="batch-ok"', 'success status is batch-ok')
+  const rows = x.runtime.elements().filter((el) => el.tag === 'div' && el.props['data-batch-result'] !== undefined)
+  eq(rows.length, 2, 'two itemised results rendered')
+  eq(rows.map((el) => el.props['data-batch-tone']).join(','), 'ok,ok', 'both rows are green')
+  includes(textOf(rows[0].children), '辣子鸡教程', 'first row names first video')
+  includes(textOf(rows[1].children), '批量视频二', 'second row names second video')
+  excludes(html, 'data-batch-stopped', 'fully successful batch has no stop warning')
+  assert(videoBoxes().every((el) => el.props.checked === false), 'successfully written objects are removed from selection')
+  eq(find(x, submitPred, 'batch submit').props.disabled, true, 'empty pending list cannot submit again')
+})
+
+await test('批量写入: 队列可添加/去重/移除；unknown 停发后续、显示未发送计数并锁住提交；只读核对确认后移除该项并解锁', async () => {
+  const reconcileCalls = []
+  const { x } = await mountWriteUi({
+    supportedActions: WRITE_SUPPORTED.concat(['follow', 'unfollow', 'toview-add', 'toview-remove']),
+    api: async (action, payload) => {
+      if (action === 'write_action' && payload.action === 'follow' && Array.isArray(payload.objects)) {
+        const [first, second, third] = payload.objects
+        return { __handled: true, value: { ok: false, status: 'partial', batchId: 'batch_follow_1', results: [
+          { ok: true, action: 'follow', object: first, requestSent: true, accountJournal: { batchId: 'batch_follow_1', intentSeq: 10, doneSeq: 11, operationId: 'op_follow_1', reversible: true } },
+          { ok: false, status: 'unknown', code: 'OUTCOME_UNKNOWN', action: 'follow', object: second, requestSent: 'unknown', accountJournal: { batchId: 'batch_follow_1', intentSeq: 10, doneSeq: 12, operationId: 'op_follow_2', reversible: true } },
+          { ok: false, status: 'cancelled', code: 'BATCH_STOPPED', action: 'follow', object: third, requestSent: false }
+        ] } }
+      }
+      if (action === 'reconcile_account_write') {
+        reconcileCalls.push(payload)
+        return { __handled: true, value: { ok: true, classification: 'confirmed', reconciled: true, seq: payload.seq, action: 'follow', object: { mid: 1003 }, operationId: 'op_follow_2' } }
+      }
+      return null
+    }
+  })
+  await settleWriteUi(x)
+  const actionPred = (el) => el.tag === 'select' && el.props['data-batch-field'] === 'action'
+  const relationPred = (el) => el.tag === 'input' && el.props['data-batch-field'] === 'relation-input'
+  const addMidPred = (el) => el.tag === 'button' && el.props['data-batch-action'] === 'add-mid'
+  const submitPred = (el) => el.tag === 'button' && el.props['data-batch-action'] === 'submit'
+  const chips = () => x.runtime.elements().filter((el) => el.tag === 'span' && el.props['data-batch-item'] !== undefined).map((el) => el.props['data-batch-item'])
+  await change(x, actionPred, 'follow', 'choose batch follow')
+  await settleWriteUi(x)
+  await change(x, relationPred, '0', 'invalid mid zero')
+  eq(find(x, addMidPred, 'add mid zero').props.disabled, true, 'invalid mid cannot be queued')
+  await change(x, relationPred, '1001', 'first mid')
+  eq(find(x, addMidPred, 'add first mid').props.disabled, false, 'valid mid unlocks add')
+  await click(x, addMidPred, 'add mid 1001')
+  eq(x.runtime.elements().find(relationPred).props.value, '', 'input clears after adding one object')
+  eq(chips().join(','), '1001', 'first mid queued')
+  await change(x, relationPred, '1001', 'duplicate mid')
+  let html = await x.runtime.settle(x.root)
+  eq(find(x, addMidPred, 'add duplicate mid').props.disabled, true, 'duplicate mid cannot be added again')
+  includes(html, x.D.accountBatchDuplicate, 'duplicate explanation shown')
+  eq(chips().join(','), '1001', 'duplicate did not create a second row')
+  await change(x, relationPred, '1002', 'second mid')
+  await click(x, addMidPred, 'add mid 1002')
+  await change(x, relationPred, '1003', 'third mid')
+  await click(x, addMidPred, 'add mid 1003')
+  eq(chips().join(','), '1001,1002,1003', 'three mids queued in order')
+  await click(x, (el) => el.tag === 'button' && el.props['data-batch-action'] === 'remove-mid' && el.props['data-batch-id'] === '1002', 'remove mid 1002')
+  eq(chips().join(','), '1001,1003', 'removed item leaves the pending list')
+  eq(textOf(find(x, submitPred, 'batch submit').children).trim(), x.D.accountBatchSubmitCount.replace('{count}', '2'), 'submit count follows removals')
+  await change(x, relationPred, '1002', 're-add removed mid')
+  eq(find(x, addMidPred, 'add removed mid again').props.disabled, false, 'removed mid can be added again')
+  await click(x, addMidPred, 're-add mid 1002')
+  eq(chips().join(','), '1001,1003,1002', 're-added object goes to the end')
+  html = await click(x, submitPred, 'submit batch follow')
+  html = await settleWriteUi(x)
+  const writes = callsOf(x, 'write_action').filter((call) => call.payload && call.payload.action === 'follow')
+  eq(writes.length, 1, 'one batch request carries all three objects')
+  eq(JSON.stringify(writes[0].payload), JSON.stringify({ action: 'follow', objects: [{ mid: 1001 }, { mid: 1003 }, { mid: 1002 }] }), 'ordered mid objects sent')
+  includes(html, x.D.accountWriteBatchPartial.replace('{ok}', '1').replace('{failed}', '2').replace('{total}', '3'), 'partial summary names success and unsuccessful totals')
+  includes(html, 'data-write-status="batch-partial"', 'batch status is partial')
+  includes(html, 'data-kind="error"', 'unknown item keeps the batch alert tone out of green')
+  includes(html, x.D.accountWriteBatchStoppedCount.replace('{count}', '1'), 'not-sent count is explicit')
+  includes(html, 'data-batch-stopped="true"', 'stop reason rendered')
+  let rows = x.runtime.elements().filter((el) => el.tag === 'div' && el.props['data-batch-result'] !== undefined)
+  eq(rows.length, 3, 'every submitted object has its own receipt row')
+  eq(rows.map((el) => el.props['data-batch-tone']).join(','), 'ok,error,warn', 'ok, unknown and not-sent rows are visually distinct')
+  eq(rows.map((el) => el.props['data-batch-status']).join(','), 'succeeded,unknown,cancelled', 'per-item statuses are honest')
+  includes(textOf(rows[1].children), x.D.accountWriteStatusUnknown, 'unknown row labelled outcome unknown')
+  includes(textOf(rows[2].children), x.D.accountWriteStatusNotSent, 'skipped row labelled not sent')
+  eq(chips().join(','), '1003,1002', 'confirmed success leaves queue; unresolved and not-sent stay visible')
+  eq(find(x, submitPred, 'blocked batch submit').props.disabled, true, 'unresolved unknown blocks any resubmission')
+  includes(html, x.D.accountBatchBlockedUnresolved, 'blocked reason tells user to verify read-only first')
+  includes(html, 'data-batch-blocked="true"', 'blocked marker rendered')
+  const reconcilePred = (el) => el.tag === 'button' && el.props['data-batch-action'] === 'reconcile' && String(el.props['data-batch-reconcile']) === '1'
+  eq(x.runtime.elements().filter((el) => el.tag === 'button' && el.props['data-batch-action'] === 'reconcile').length, 1, 'only the uncertain row offers read-only verification')
+  eq(find(x, reconcilePred, 'reconcile unknown follow').props.disabled, false, 'reconcile button is available')
+  html = await click(x, reconcilePred, 'reconcile unknown follow read-only')
+  html = await settleWriteUi(x)
+  eq(reconcileCalls.length, 1, 'one read-only reconcile call')
+  eq(JSON.stringify(reconcileCalls[0]), JSON.stringify({ seq: 12 }), 'reconcile uses doneSeq from accountJournal (preferred over intentSeq)')
+  eq(callsOf(x, 'write_action').filter((call) => call.payload && call.payload.action === 'follow').length, 1, 'reconcile never resends the write')
+  rows = x.runtime.elements().filter((el) => el.tag === 'div' && el.props['data-batch-result'] !== undefined)
+  eq(rows[1].props['data-batch-tone'], 'ok', 'verified row turns green')
+  eq(rows[1].props['data-batch-status'], 'reconciled-confirmed', 'row shows reconciled-confirmed')
+  includes(textOf(rows[1].children), x.D.accountWriteReconcileConfirmedShort, 'verified short label shown')
+  includes(html, x.D.accountWriteBatchChecked.replace('{ok}', '2').replace('{other}', '1').replace('{total}', '3'), 'summary updates after verification')
+  excludes(html, 'data-batch-stopped', 'stop reason clears once uncertain items are resolved')
+  includes(html, 'data-write-status="batch-partial"', 'still partial because one item was not sent')
+  eq(chips().join(','), '1002', 'reconciled confirmed object is removed from the composer')
+  eq(find(x, submitPred, 'unblocked submit').props.disabled, false, 'resolved uncertainty no longer blocks remaining objects')
+  eq(textOf(find(x, submitPred, 'unblocked submit').children).trim(), x.D.accountBatchSubmitCount.replace('{count}', '1'), 'only the not-sent item remains after the confirmed object is removed')
+})
+
+await test('批量写入: 回执遗漏后续项时按未发送展示；unresolved 保持锁定、not-applied 未生效保留对象并允许有意重提', async () => {
+  const reconcileCalls = []
+  let reconcileMode = 'unresolved'
+  let batchPayload = null
+  const { x } = await mountWriteUi({
+    supportedActions: WRITE_SUPPORTED.concat(['follow', 'unfollow', 'toview-add', 'toview-remove']),
+    api: async (action, payload) => {
+      if (action === 'write_action' && payload.action === 'toview-add' && Array.isArray(payload.objects)) {
+        batchPayload = payload
+        // Deliberately return only the attempted first object; the second was
+        // stopped and is absent from the receipt.
+        return { __handled: true, value: { ok: false, status: 'partial', batchId: 'batch_watch_1', results: [
+          { ok: false, status: 'unconfirmed', code: 'WRITE_UNCONFIRMED', action: 'toview-add', object: payload.objects[0], requestSent: true, accountJournal: { batchId: 'batch_watch_1', operationId: 'op_watch_1', reversible: true } }
+        ] } }
+      }
+      if (action === 'reconcile_account_write') {
+        reconcileCalls.push(payload)
+        if (reconcileMode === 'unresolved') return { __handled: true, value: { ok: true, classification: 'unresolved', reconciled: false, seq: 21, operationId: 'op_watch_1', action: 'toview-add', object: { bvid: WRITE_BV_C } } }
+        return { __handled: true, value: { ok: true, classification: 'not-applied', reconciled: true, seq: 21, operationId: 'op_watch_1', action: 'toview-add', object: { bvid: WRITE_BV_C } } }
+      }
+      return null
+    }
+  })
+  await settleWriteUi(x)
+  const actionPred = (el) => el.tag === 'select' && el.props['data-batch-field'] === 'action'
+  const bvPred = (el) => el.tag === 'input' && el.props['data-batch-field'] === 'bvid-input'
+  const addBvPred = (el) => el.tag === 'button' && el.props['data-batch-action'] === 'add-bv'
+  const submitPred = (el) => el.tag === 'button' && el.props['data-batch-action'] === 'submit'
+  const reconcilePred = (el) => el.tag === 'button' && el.props['data-batch-action'] === 'reconcile' && String(el.props['data-batch-reconcile']) === '0'
+  const chips = () => x.runtime.elements().filter((el) => el.tag === 'span' && el.props['data-batch-item'] !== undefined).map((el) => el.props['data-batch-item'])
+  await change(x, actionPred, 'toview-add', 'choose batch watch-later add')
+  await settleWriteUi(x)
+  await change(x, bvPred, 'BVbad', 'invalid bvid')
+  eq(find(x, addBvPred, 'add invalid bvid').props.disabled, true, 'incomplete BV id cannot be queued')
+  await change(x, bvPred, WRITE_BV_C, 'first bvid')
+  eq(find(x, addBvPred, 'add first bvid').props.disabled, false, 'full BV id unlocks add')
+  await click(x, addBvPred, 'add first bvid')
+  await change(x, bvPred, WRITE_BV_C, 'duplicate bvid')
+  let html = await x.runtime.settle(x.root)
+  eq(find(x, addBvPred, 'add duplicate bvid').props.disabled, true, 'duplicate BV id rejected')
+  includes(html, x.D.accountBatchDuplicate, 'duplicate message for BV queue')
+  await change(x, bvPred, WRITE_BV_D, 'second bvid')
+  await click(x, addBvPred, 'add second bvid')
+  eq(chips().join(','), [WRITE_BV_C, WRITE_BV_D].join(','), 'two bvids queued')
+  html = await click(x, submitPred, 'submit batch watch-later add')
+  html = await settleWriteUi(x)
+  eq(JSON.stringify(batchPayload), JSON.stringify({ action: 'toview-add', objects: [{ bvid: WRITE_BV_C }, { bvid: WRITE_BV_D }] }), 'toview-add batch sends bvid objects')
+  includes(html, x.D.accountWriteBatchUnknown.replace('{total}', '2'), 'no-success batch reports outcome unknown for both objects')
+  includes(html, 'data-write-status="batch-unknown"', 'top status is batch-unknown')
+  includes(html, x.D.accountWriteBatchStoppedCount.replace('{count}', '1'), 'omitted second object is counted as not sent')
+  let rows = x.runtime.elements().filter((el) => el.tag === 'div' && el.props['data-batch-result'] !== undefined)
+  eq(rows.length, 2, 'missing backend row is still rendered')
+  eq(rows.map((el) => el.props['data-batch-tone']).join(','), 'error,warn', 'unconfirmed row red, omitted row amber')
+  eq(rows.map((el) => el.props['data-batch-status']).join(','), 'unconfirmed,cancelled', 'omitted row is explicitly cancelled/not sent')
+  includes(textOf(rows[1].children), WRITE_BV_D, 'synthesized row names the object that was not sent')
+  includes(textOf(rows[1].children), x.D.accountWriteStatusNotSent, 'synthesized row says not sent')
+  eq(find(x, submitPred, 'blocked submit').props.disabled, true, 'unconfirmed item blocks resubmission')
+  eq(callsOf(x, 'write_action').length, 1, 'client sent exactly one batch request')
+  html = await click(x, reconcilePred, 'reconcile via operationId')
+  html = await settleWriteUi(x)
+  eq(reconcileCalls.length, 1, 'first reconcile call made')
+  eq(JSON.stringify(reconcileCalls[0]), JSON.stringify({ operationId: 'op_watch_1' }), 'when no seq exists, reconcile uses operationId')
+  rows = x.runtime.elements().filter((el) => el.tag === 'div' && el.props['data-batch-result'] !== undefined)
+  eq(rows[0].props['data-batch-status'], 'reconciled-unresolved', 'unresolved classification keeps row unresolved')
+  includes(textOf(rows[0].children), x.D.accountWriteReconcileUnresolvedShort, 'unresolved short label shown')
+  includes(html, x.D.accountWriteReconcileUnresolved, 'unresolved guidance tells user not to retry writes')
+  eq(find(x, submitPred, 'still blocked submit').props.disabled, true, 'unresolved result still blocks resubmission')
+  eq(chips().join(','), [WRITE_BV_C, WRITE_BV_D].join(','), 'unresolved object and unsent object stay in composer')
+  includes(html, 'data-batch-blocked="true"', 'blocked marker persists')
+  includes(html, 'data-batch-stopped="true"', 'stop reason persists while outcome unresolved')
+  reconcileMode = 'not-applied'
+  html = await click(x, reconcilePred, 'reconcile again not-applied')
+  html = await settleWriteUi(x)
+  eq(reconcileCalls.length, 2, 'second reconcile call made')
+  eq(JSON.stringify(reconcileCalls[1]), JSON.stringify({ seq: 21 }), 'second reconcile uses the seq returned by the first check')
+  eq(callsOf(x, 'write_action').length, 1, 'neither reconcile click resends any write')
+  rows = x.runtime.elements().filter((el) => el.tag === 'div' && el.props['data-batch-result'] !== undefined)
+  eq(rows[0].props['data-batch-status'], 'reconciled-not-applied', 'not-applied classification shown')
+  includes(textOf(rows[0].children), x.D.accountWriteReconcileNotAppliedShort, 'not-applied short label shown')
+  includes(html, x.D.accountWriteBatchChecked.replace('{ok}', '0').replace('{other}', '2').replace('{total}', '2'), 'summary reflects no applied item after check')
+  excludes(html, 'data-batch-blocked', 'blocked marker clears after deterministic not-applied')
+  excludes(html, 'data-batch-stopped', 'stop reason clears once uncertainty is resolved')
+  eq(chips().join(','), [WRITE_BV_C, WRITE_BV_D].join(','), 'not-applied objects remain available for a deliberate retry')
+  eq(find(x, submitPred, 'submit after not-applied').props.disabled, false, 'not-applied unblocks a new intentional submission')
+  eq(textOf(find(x, submitPred, 'submit after not-applied').children).trim(), x.D.accountBatchSubmitCount.replace('{count}', '2'), 'both objects remain ready for intentional retry')
+  eq(x.runtime.elements().filter((el) => el.tag === 'button' && el.props['data-batch-action'] === 'reconcile').length, 0, 'resolved row no longer offers reconcile')
+})
+
+await test('自动同步设置: 回显自动状态与时间/阻塞原因；非法间隔不发请求，保存写 collections.autoSyncMinutes，手动同步不改自动状态', async () => {
+  const x = await fresh({
+    ui: { page: 'settings' },
+    autoSync: { enabled: true, intervalMinutes: 30, nextDueAt: '2026-12-18T03:30:00.000Z', lastAttemptAt: '2026-12-18T03:00:00.000Z', lastSuccessAt: '2026-12-18T02:30:00.000Z', lastOutcome: 'ok', blockedReason: 'rate_limited', backoffUntil: '2026-12-18T04:00:00.000Z' }
+  })
+  const inputPred = (el) => el.tag === 'input' && el.props['data-auto-sync-input'] === 'minutes'
+  const root = () => x.runtime.elements().find((el) => el.props && el.props['data-auto-sync'] === 'true')
+  const byAttr = (key) => x.runtime.elements().find((el) => el.props && el.props[key] === 'true')
+  let html = await settleWriteUi(x)
+  assert(root(), 'auto-sync block rendered')
+  eq(root().props['data-enabled'], 'true', 'status comes from bootstrap.autoSync enabled')
+  includes(textOf(root().children), x.D.accountAutoSyncOn.replace('{minutes}', '30'), 'on-state names interval')
+  eq(x.runtime.elements().find(inputPred).props.value, '30', 'input reflects bootstrap interval')
+  includes(html, 'data-auto-sync-details="true"', 'details block rendered')
+  includes(textOf(byAttr('data-auto-sync-next').children), x.D.accountAutoSyncNext, 'next due labelled')
+  includes(textOf(byAttr('data-auto-sync-last-success').children), x.D.accountAutoSyncLastSuccess, 'last success labelled')
+  includes(textOf(byAttr('data-auto-sync-last-attempt').children), x.D.accountAutoSyncLastAttempt, 'last attempt labelled')
+  includes(textOf(byAttr('data-auto-sync-outcome').children), x.D.accountAutoSyncOutcomeOk, 'ok outcome localised')
+  includes(textOf(byAttr('data-auto-sync-blocked').children), 'rate_limited', 'blocked reason shown verbatim')
+  includes(textOf(byAttr('data-auto-sync-backoff').children), x.D.accountAutoSyncBackoff, 'backoff labelled')
+  await change(x, inputPred, '4321', 'invalid auto interval')
+  html = await click(x, by('data-auto-sync-action', 'save'), 'save invalid auto interval')
+  html = await settleWriteUi(x)
+  eq(callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.collections).length, 0, 'invalid interval sends no settings write')
+  eq(x.state.autoSync.intervalMinutes, 30, 'server interval unchanged after invalid input')
+  includes(textOf(byAttr('data-auto-sync-notice').children), x.D.accountAutoSyncInvalid, 'invalid interval explained inline')
+  eq(root().props['data-enabled'], 'true', 'state stays on after rejected local validation')
+  await change(x, inputPred, '15', 'valid auto interval')
+  await click(x, by('data-auto-sync-action', 'save'), 'save valid auto interval')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  const autoSaves = () => callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.collections && typeof call.payload.collections.autoSyncMinutes === 'number')
+  eq(autoSaves().length, 1, 'one auto-sync settings write')
+  eq(JSON.stringify(autoSaves()[0].payload), JSON.stringify({ collections: { autoSyncMinutes: 15 } }), 'save payload uses collections.autoSyncMinutes only')
+  eq(x.state.autoSync.enabled, true, 'server enabled after save')
+  eq(x.state.autoSync.intervalMinutes, 15, 'server interval updated after save')
+  eq(root().props['data-enabled'], 'true', 'read-back keeps block on')
+  includes(textOf(root().children), x.D.accountAutoSyncOn.replace('{minutes}', '15'), 'read-back shows new interval')
+  eq(x.runtime.elements().find(inputPred).props.value, '15', 'input shows saved interval')
+  includes(textOf(byAttr('data-auto-sync-notice').children), x.D.accountAutoSyncSaved, 'save success notice shown')
+  eq(callsOf(x, 'sync_favorites').length, 0, 'saving settings does not trigger a manual sync')
+  const nextBeforeManual = textOf(byAttr('data-auto-sync-next').children)
+  await click(x, textButton(x.D.accountSync), 'manual favourites sync')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  html = await x.runtime.settle(x.root)
+  eq(callsOf(x, 'sync_favorites').length, 1, 'manual sync calls sync_favorites')
+  eq(autoSaves().length, 1, 'manual sync does not write auto-sync settings')
+  eq(root().props['data-enabled'], 'true', 'manual sync keeps automatic sync on')
+  includes(textOf(root().children), x.D.accountAutoSyncOn.replace('{minutes}', '15'), 'manual sync leaves automatic interval text unchanged')
+  eq(x.runtime.elements().find(inputPred).props.value, '15', 'manual sync leaves interval draft unchanged')
+  eq(textOf(byAttr('data-auto-sync-next').children), nextBeforeManual, 'manual sync does not move the next automatic due time')
+  await change(x, inputPred, '0', 'disable automatic sync')
+  await click(x, by('data-auto-sync-action', 'save'), 'save zero interval')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(autoSaves().length, 2, 'zero save sends another settings write')
+  eq(autoSaves()[1].payload.collections.autoSyncMinutes, 0, 'zero disables automatic sync')
+  eq(x.state.autoSync.enabled, false, 'server disabled after zero save')
+  eq(root().props['data-enabled'], 'false', 'block reflects disabled state')
+  includes(textOf(root().children), x.D.accountAutoSyncOff, 'off state copy shown')
+  eq(x.runtime.elements().find((el) => el.props && el.props['data-auto-sync-next'] === 'true'), undefined, 'no next due time when disabled')
+  eq(find(x, textButton(x.D.accountSync), 'manual sync after disabling automatic').props.disabled, false, 'manual sync remains available when auto is off')
+})
+
+await test('自动同步设置: 关闭状态手动同步不开启自动；保存失败保留草稿且不改状态，重试成功后回读新状态', async () => {
+  let reject = true
+  const x = await fresh({
+    ui: { page: 'settings' },
+    api: async (action, payload) => {
+      if (reject && action === 'set_settings' && payload && payload.collections && payload.collections.autoSyncMinutes === 45) {
+        const error = new Error('offline')
+        error.code = 'NETWORK'
+        throw error
+      }
+      return null
+    }
+  })
+  const inputPred = (el) => el.tag === 'input' && el.props['data-auto-sync-input'] === 'minutes'
+  const root = () => x.runtime.elements().find((el) => el.props && el.props['data-auto-sync'] === 'true')
+  const notice = () => x.runtime.elements().find((el) => el.props && el.props['data-auto-sync-notice'] === 'true')
+  const autoSaves = () => callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.collections && typeof call.payload.collections.autoSyncMinutes === 'number')
+  let html = await settleWriteUi(x)
+  eq(root().props['data-enabled'], 'false', 'starts disabled from bootstrap')
+  includes(textOf(root().children), x.D.accountAutoSyncOff, 'off copy shown initially')
+  eq(x.runtime.elements().find(inputPred).props.value, '0', 'zero interval reflected in input')
+  await click(x, textButton(x.D.accountSync), 'manual sync while auto is off')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  html = await x.runtime.settle(x.root)
+  eq(callsOf(x, 'sync_favorites').length, 1, 'manual sync still works while automatic is off')
+  eq(autoSaves().length, 0, 'manual sync never enables automatic sync via settings')
+  eq(x.state.autoSync.enabled, false, 'automatic sync stays off after manual sync')
+  eq(root().props['data-enabled'], 'false', 'block remains off after manual sync')
+  await change(x, inputPred, '45', 'draft new interval')
+  await click(x, by('data-auto-sync-action', 'save'), 'save interval rejected')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  html = await settleWriteUi(x)
+  eq(autoSaves().length, 1, 'one failed save attempted')
+  eq(autoSaves()[0].payload.collections.autoSyncMinutes, 45, 'attempt used typed interval')
+  eq(x.state.autoSync.enabled, false, 'failed save leaves backend automatic sync off')
+  eq(x.state.autoSync.intervalMinutes, 0, 'failed save leaves backend interval unchanged')
+  eq(root().props['data-enabled'], 'false', 'UI does not falsely switch on after failure')
+  includes(textOf(root().children), x.D.accountAutoSyncOff, 'off state copy remains after failure')
+  eq(x.runtime.elements().find(inputPred).props.value, '45', 'typed draft retained for retry')
+  assert(notice(), 'failure notice shown')
+  includes(textOf(notice().children), x.D.errorNetwork, 'network failure reason shown')
+  excludes(textOf(notice().children), x.D.accountAutoSyncSaved, 'failure never claims saved')
+  reject = false
+  await click(x, by('data-auto-sync-action', 'save'), 'retry save interval')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(autoSaves().length, 2, 'retry sends settings write again')
+  eq(x.state.autoSync.enabled, true, 'retry enables backend automatic sync')
+  eq(x.state.autoSync.intervalMinutes, 45, 'retry saves typed interval')
+  eq(root().props['data-enabled'], 'true', 'UI reads back enabled after retry')
+  includes(textOf(root().children), x.D.accountAutoSyncOn.replace('{minutes}', '45'), 'on-state shows saved interval after retry')
+  eq(x.runtime.elements().find(inputPred).props.value, '45', 'input stays at saved value')
+  includes(textOf(notice().children), x.D.accountAutoSyncSaved, 'success notice shown after retry')
+})
+
+async function openAiProfile(x, feature) {
+  const pred = (el) => el.tag === 'details' && el.props['data-ai-profile'] === feature
+  const handled = x.runtime.callHandler(pred, 'onToggle', { currentTarget: { open: true }, target: { open: true } })
+  assert(handled, 'AI details toggle handler exists for ' + feature)
+  await x.runtime.settle(x.root)
+  await new Promise((resolve) => setTimeout(resolve, 12))
+  return x.runtime.settle(x.root)
+}
+
+async function closeAiProfile(x, feature) {
+  const pred = (el) => el.tag === 'details' && el.props['data-ai-profile'] === feature
+  const handled = x.runtime.callHandler(pred, 'onToggle', { currentTarget: { open: false }, target: { open: false } })
+  assert(handled, 'AI details close handler exists for ' + feature)
+  await x.runtime.settle(x.root)
+  return x.runtime.settle(x.root)
+}
+
+await test('AI 设置: 展开才加载；默认提示词全文只读；编辑校验/保存/取消/恢复默认，失败保留草稿', async () => {
+  let reject = false
+  const x = await fresh({
+    ui: { page: 'settings' },
+    api: async (action, payload) => {
+      if (reject && action === 'set_settings' && payload && payload.editorial) return { __handled: true, value: { ok: false, error: { code: 'AI_REJECTED', message: '模拟拒绝' } } }
+      return null
+    }
+  })
+  await settleWriteUi(x)
+  eq(x.state.aiCalls, 0, 'AI settings are not fetched before the profile is expanded')
+  let html = await openAiProfile(x, 'assessment')
+  eq(x.state.aiCalls, 1, 'first expand fetches AI settings once')
+  const textarea = (field) => (el) => el.tag === 'textarea' && el.props['data-ai-field'] === 'prompt-' + field
+  const promptBtn = (action, field) => (el) => el.tag === 'button' && el.props['data-ai-action'] === action && el.props['data-ai-prompt'] === field
+  const promptBadge = (field) => x.runtime.elements().find((el) => el.props && el.props['data-ai-prompt-badge'] === field)
+  const promptNotice = (field) => x.runtime.elements().find((el) => el.props && el.props['data-ai-prompt-notice'] === field)
+  const promptError = (field) => x.runtime.elements().find((el) => el.props && el.props['data-ai-prompt-error'] === field)
+  const editorialSaves = () => callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.editorial)
+  let sys = x.runtime.elements().find(textarea('system'))
+  let usr = x.runtime.elements().find(textarea('user'))
+  assert(sys && usr, 'both prompt textareas rendered')
+  eq(sys.props.value, 'ASSESS_SYSTEM_DEFAULT 全文', 'system prompt shows the full server default')
+  eq(usr.props.value, 'ASSESS_USER_DEFAULT {{evidenceJson}}', 'user prompt shows the full server default with placeholder')
+  eq(sys.props.readOnly, true, 'system default is read-only before choosing edit')
+  eq(usr.props.readOnly, true, 'user default is read-only before choosing edit')
+  eq(usr.props['aria-readonly'], 'true', 'user prompt exposes readonly semantics')
+  eq(usr.props['data-ai-prompt-mode'], 'default', 'prompt mode is default')
+  eq(promptBadge('user').props['data-custom'], 'false', 'default prompt badge is not custom')
+  includes(textOf(promptBadge('user').children), x.D.aiPromptDefault, 'badge names default prompt')
+  eq(x.runtime.elements().filter((el) => el.tag === 'button' && el.props['data-ai-action'] === 'reset-prompt').length, 0, 'default prompts do not offer reset')
+  await click(x, promptBtn('edit-prompt', 'user'), 'edit user prompt')
+  usr = x.runtime.elements().find(textarea('user'))
+  eq(usr.props.readOnly, false, 'editing makes the prompt editable')
+  eq(usr.props['aria-readonly'], 'false', 'editing clears readonly semantics')
+  eq(usr.props['data-ai-prompt-mode'], 'editing', 'mode becomes editing')
+  await change(x, textarea('user'), '   ', 'blank prompt')
+  await click(x, promptBtn('save-prompt', 'user'), 'save blank prompt')
+  html = await settleWriteUi(x)
+  eq(editorialSaves().length, 0, 'blank prompt never calls set_settings')
+  assert(promptError('user'), 'blank prompt error shown')
+  includes(textOf(promptError('user').children), x.D.aiPromptEmpty, 'blank prompt error explains requirement')
+  eq(x.runtime.elements().find(textarea('user')).props['data-ai-prompt-mode'], 'editing', 'blank prompt stays in editing mode')
+  const customText = '自定义用户提示：{{evidenceJson}} 必须保留引用'
+  await change(x, textarea('user'), customText, 'custom prompt text')
+  await click(x, promptBtn('save-prompt', 'user'), 'save custom prompt')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(editorialSaves().length, 1, 'valid prompt save calls set_settings once')
+  eq(JSON.stringify(editorialSaves()[0].payload), JSON.stringify({ editorial: { assessment: { prompt: { user: customText } } } }), 'prompt save carries only the edited assessment user field')
+  usr = x.runtime.elements().find(textarea('user'))
+  eq(usr.props.value, customText, 'saved custom prompt shown')
+  eq(usr.props.readOnly, true, 'saved prompt returns to read-only')
+  eq(usr.props['data-ai-prompt-mode'], 'custom', 'mode becomes custom')
+  eq(promptBadge('user').props['data-custom'], 'true', 'custom badge shown')
+  includes(textOf(promptBadge('user').children), x.D.aiPromptCustom, 'badge names custom prompt')
+  assert(promptNotice('user'), 'prompt saved notice shown')
+  includes(textOf(promptNotice('user').children), x.D.aiPromptSaved, 'save confirmation shown')
+  eq(find(x, promptBtn('reset-prompt', 'user'), 'reset custom prompt').props.disabled, false, 'custom prompt offers reset')
+  await click(x, promptBtn('edit-prompt', 'system'), 'edit system prompt')
+  await change(x, textarea('system'), '应被取消丢弃的系统草稿', 'dirty system draft')
+  html = await click(x, promptBtn('cancel-prompt', 'system'), 'cancel system edit')
+  sys = x.runtime.elements().find(textarea('system'))
+  eq(sys.props.value, 'ASSESS_SYSTEM_DEFAULT 全文', 'cancel restores the displayed prompt')
+  eq(sys.props.readOnly, true, 'cancel returns to read-only')
+  eq(sys.props['data-ai-prompt-mode'], 'default', 'cancel returns to default mode')
+  eq(editorialSaves().length, 1, 'cancel sends no settings request')
+  await click(x, promptBtn('reset-prompt', 'user'), 'reset user prompt to default')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(editorialSaves().length, 2, 'reset sends one settings request')
+  eq(JSON.stringify(editorialSaves()[1].payload), JSON.stringify({ editorial: { assessment: { prompt: { user: null } } } }), 'reset sends explicit null for the one field')
+  usr = x.runtime.elements().find(textarea('user'))
+  eq(usr.props.value, 'ASSESS_USER_DEFAULT {{evidenceJson}}', 'reset displays full default again')
+  eq(usr.props.readOnly, true, 'reset prompt is read-only')
+  eq(usr.props['data-ai-prompt-mode'], 'default', 'reset returns to default mode')
+  eq(promptBadge('user').props['data-custom'], 'false', 'reset clears custom badge')
+  eq(x.runtime.elements().filter((el) => el.tag === 'button' && el.props['data-ai-action'] === 'reset-prompt').length, 0, 'reset action hidden again for default prompt')
+  includes(textOf(promptNotice('user').children), x.D.aiPromptResetDone, 'reset confirmation shown')
+  reject = true
+  await click(x, promptBtn('edit-prompt', 'user'), 'edit for failing save')
+  await change(x, textarea('user'), '失败后仍要保留的草稿', 'failing prompt draft')
+  await click(x, promptBtn('save-prompt', 'user'), 'save prompt rejected')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(editorialSaves().length, 3, 'failed save attempted once')
+  assert(promptError('user'), 'prompt save failure shown inline')
+  includes(textOf(promptError('user').children), x.D.aiPromptSaveFailed, 'failure uses prompt-save copy')
+  usr = x.runtime.elements().find(textarea('user'))
+  eq(usr.props['data-ai-prompt-mode'], 'editing', 'failed save stays in editing mode')
+  eq(usr.props.value, '失败后仍要保留的草稿', 'failed save retains typed draft')
+  eq(usr.props.readOnly, false, 'failed prompt remains editable for retry')
+  eq(usr.props.disabled, false, 'failed prompt is no longer busy')
+  eq(promptBadge('user').props['data-custom'], 'false', 'failed save leaves saved mode unchanged')
+  reject = false
+  await click(x, promptBtn('save-prompt', 'user'), 'retry save prompt')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(editorialSaves().length, 4, 'retry attempts save again')
+  eq(JSON.stringify(editorialSaves()[3].payload), JSON.stringify({ editorial: { assessment: { prompt: { user: '失败后仍要保留的草稿' } } } }), 'retry sends retained draft')
+  usr = x.runtime.elements().find(textarea('user'))
+  eq(usr.props.value, '失败后仍要保留的草稿', 'retried prompt shown as saved')
+  eq(usr.props.readOnly, true, 'retried prompt returns to read-only')
+  eq(promptBadge('user').props['data-custom'], 'true', 'retried prompt becomes custom')
+  eq(promptError('user'), undefined, 'error cleared after success')
+  includes(textOf(promptNotice('user').children), x.D.aiPromptSaved, 'success confirmation after retry')
+})
+
+await test('AI 设置: 模型/思考强度下拉跟随与自定义；保存带正确模型补丁，失败保留草稿，团队不可用时禁选且不误改', async () => {
+  let reject = false
+  const x = await fresh({
+    ui: { page: 'settings' },
+    api: async (action, payload) => {
+      if (reject && action === 'set_settings' && payload && payload.editorial) return { __handled: true, value: { ok: false, error: { code: 'AI_REJECTED', message: '模拟拒绝' } } }
+      return null
+    }
+  })
+  await settleWriteUi(x)
+  let html = await openAiProfile(x, 'assessment')
+  const select = (field) => (el) => el.tag === 'select' && el.props['data-ai-field'] === field
+  const modelStatus = () => x.runtime.elements().find((el) => el.props && el.props['data-ai-model-status'] === 'true')
+  const summaryBadge = () => x.runtime.elements().find((el) => el.props && el.props['data-ai-summary'] === 'assessment')
+  const modelSaves = () => callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.editorial && call.payload.editorial.assessment && call.payload.editorial.assessment.model)
+  eq(x.runtime.elements().find(select('provider')).props.value, '__host_default__', 'provider starts on host default')
+  eq(x.runtime.elements().find(select('model')).props.value, '__host_model__', 'model shows host-follow sentinel')
+  eq(x.runtime.elements().find(select('model')).props.disabled, true, 'model select disabled while following host')
+  eq(x.runtime.elements().find(select('reasoning')).props.disabled, true, 'reasoning select disabled while following host')
+  includes(textOf(modelStatus().children), x.D.aiFollowHostBadge, 'host-default badge shown initially')
+  includes(textOf(summaryBadge().children), x.D.aiSummaryHost, 'summary says host default')
+  const teamPred = (el) => el.tag === 'input' && el.props['data-ai-field'] === 'team-collaboration'
+  let team = x.runtime.elements().find(teamPred)
+  assert(team, 'team checkbox rendered')
+  eq(team.props.disabled, true, 'team checkbox disabled when host reports unavailable')
+  eq(team.props.checked, false, 'unavailable team is not shown checked')
+  let teamReason = x.runtime.elements().find((el) => el.props && el.props['data-ai-team-reason'] === 'true')
+  includes(textOf(teamReason.children), x.D.aiTeamUnavailable.replace('{reason}', x.state.ai.capabilities.teamCollaboration.reason), 'unavailable reason uses server reason')
+  const perm = x.runtime.elements().find((el) => el.props && el.props['data-ai-permission'] === 'workspace-write')
+  assert(perm, 'fixed workspace permission shown')
+  includes(textOf(perm.children), 'workspace-write', 'workspace-write permission named')
+  includes(textOf(perm.children), x.D.aiWorkspacePermission, 'fixed-permission explanation shown')
+  includes(textOf(perm.children), x.state.ai.capabilities.workspaceWrite.reason, 'workspace unavailable reason shown')
+  includes(textOf(x.runtime.elements().find((el) => el.props && el.props['data-ai-team-cost'] === 'true').children), x.D.aiTeamCostNote, 'team cost note shown')
+  await change(x, select('provider'), 'magpie', 'choose custom provider')
+  await settleWriteUi(x)
+  eq(x.runtime.elements().find(select('model')).props.value, 'model-a', 'custom provider selects its first model')
+  eq(x.runtime.elements().find(select('model')).props.disabled, false, 'custom provider enables model select')
+  eq(x.runtime.elements().find(select('reasoning')).props.disabled, false, 'custom model enables reasoning select')
+  eq(x.runtime.elements().find(select('reasoning')).props.value, '', 'custom reasoning starts at model-default sentinel')
+  await change(x, select('model'), 'model-b', 'choose second model')
+  await settleWriteUi(x)
+  eq(x.runtime.elements().find(select('model')).props.value, 'model-b', 'model choice updated')
+  eq(x.runtime.elements().find(select('reasoning')).props.value, '', 'changing model resets effort to model default')
+  await change(x, select('reasoning'), 'high', 'choose high reasoning')
+  await settleWriteUi(x)
+  eq(x.runtime.elements().find(select('reasoning')).props.value, 'high', 'effort choice updated')
+  reject = true
+  await click(x, by('data-ai-action', 'save-model'), 'save custom model rejected')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(modelSaves().length, 1, 'failed model save attempted once')
+  const err = x.runtime.elements().find((el) => el.props && el.props['data-ai-error'] === 'model')
+  assert(err, 'model error shown inline')
+  includes(textOf(err.children), x.D.aiModelSaveFailed, 'failure uses model-save copy')
+  includes(textOf(modelStatus().children), x.D.aiFollowHostBadge, 'failed save does not falsely mark custom model saved')
+  includes(textOf(summaryBadge().children), x.D.aiSummaryHost, 'summary remains host default after failure')
+  eq(x.runtime.elements().find(select('provider')).props.value, 'magpie', 'provider draft retained after failure')
+  eq(x.runtime.elements().find(select('model')).props.value, 'model-b', 'model draft retained after failure')
+  eq(x.runtime.elements().find(select('reasoning')).props.value, 'high', 'effort draft retained after failure')
+  reject = false
+  await click(x, by('data-ai-action', 'save-model'), 'retry save custom model')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(modelSaves().length, 2, 'retry sends model save again')
+  let patch = modelSaves()[1].payload.editorial.assessment
+  eq(JSON.stringify(patch), JSON.stringify({ model: { provider: 'magpie', model: 'model-b', reasoningEffort: 'high' } }), 'custom model patch contains provider/model/effort and no unavailable team flag')
+  eq(x.state.ai.settings.assessment.model.provider, 'magpie', 'backend mock stored custom provider')
+  eq(x.state.ai.settings.assessment.model.model, 'model-b', 'backend mock stored custom model')
+  eq(x.state.ai.settings.assessment.model.reasoningEffort, 'high', 'backend mock stored custom effort')
+  includes(textOf(modelStatus().children), x.D.aiCustomBadge, 'custom badge shown after save')
+  includes(textOf(summaryBadge().children), x.D.aiSummaryCustom.replace('{model}', 'model-b'), 'summary shows saved custom model')
+  includes(html, 'data-ai-saved="model"', 'saved marker shown')
+  assert(x.runtime.elements().find((el) => el.props && el.props['data-ai-error'] === 'model') === undefined, 'model error cleared after success')
+  await change(x, select('provider'), '__host_default__', 'return to host default')
+  await settleWriteUi(x)
+  eq(x.runtime.elements().find(select('model')).props.disabled, true, 'host-follow disables model select again')
+  eq(x.runtime.elements().find(select('reasoning')).props.disabled, true, 'host-follow disables reasoning select again')
+  await click(x, by('data-ai-action', 'save-model'), 'save host-default assessment')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  html = await settleWriteUi(x)
+  eq(modelSaves().length, 3, 'host-default save sent')
+  patch = modelSaves()[2].payload.editorial.assessment
+  eq(JSON.stringify(patch), JSON.stringify({ model: { provider: null, model: null, reasoningEffort: null } }), 'follow-host assessment sends explicit nulls without team override')
+  includes(textOf(modelStatus().children), x.D.aiFollowHostBadge, 'badge returns to host default')
+  includes(textOf(summaryBadge().children), x.D.aiSummaryHost, 'summary returns to host default')
+})
+
+await test('AI 设置: 宿主可用时团队协作可显式勾选并随模型保存；synthesis 跟随宿主时保持默认 low', async () => {
+  const ai = {
+    settings: {
+      assessment: { model: { provider: null, model: null, reasoningEffort: null }, teamCollaboration: false, prompt: { system: null, user: null } },
+      synthesis: { model: { provider: null, model: null, reasoningEffort: 'low' }, teamCollaboration: false, prompt: { system: null, user: null } }
+    },
+    providers: [{ id: 'magpie', name: 'Magpie', models: [{ id: 'model-a', name: 'Model A', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }], defaultEffort: 'medium' } }] }],
+    hostDefault: { provider: 'magpie', model: 'model-a', reasoningEffort: 'high' },
+    catalog: { ok: true, code: null, message: null, errors: [] },
+    defaults: { assessment: { system: 'ASSESS_SYSTEM_DEFAULT 全文', user: 'ASSESS_USER_DEFAULT {{evidenceJson}}' }, synthesis: { system: 'SYNTH_SYSTEM_DEFAULT 全文', user: 'SYNTH_USER_DEFAULT {{evidenceJson}}' } },
+    stages: ['assessment', 'synthesis'],
+    capabilities: { teamCollaboration: { available: true, reason: '宿主团队运行可用' }, workspaceWrite: { available: true, permission: 'workspace-write', reason: '工作区可写' }, model: { available: true }, web: { available: true } }
+  }
+  const x = await fresh({ ui: { page: 'settings' }, ai })
+  await settleWriteUi(x)
+  await openAiProfile(x, 'assessment')
+  const teamPred = (el) => el.tag === 'input' && el.props['data-ai-field'] === 'team-collaboration'
+  let team = x.runtime.elements().find(teamPred)
+  eq(team.props.disabled, false, 'team checkbox enabled when host reports available')
+  eq(team.props.checked, false, 'team checkbox not prechecked')
+  let teamReason = x.runtime.elements().find((el) => el.props && el.props['data-ai-team-reason'] === 'true')
+  includes(textOf(teamReason.children), x.D.aiTeamAvailableNote, 'available note shown')
+  const toggled = x.runtime.callHandler(teamPred, 'onChange', { target: { checked: true } })
+  assert(toggled, 'team checkbox change handled')
+  await settleWriteUi(x)
+  eq(x.runtime.elements().find(teamPred).props.checked, true, 'team checkbox can be checked')
+  await click(x, by('data-ai-action', 'save-model'), 'save assessment with team collaboration')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  await settleWriteUi(x)
+  const assessmentSaves = callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.editorial && call.payload.editorial.assessment && call.payload.editorial.assessment.model)
+  eq(assessmentSaves.length, 1, 'assessment model save sent')
+  let patch = assessmentSaves[0].payload.editorial.assessment
+  eq(JSON.stringify(patch.model), JSON.stringify({ provider: null, model: null, reasoningEffort: null }), 'host-follow assessment model uses nulls')
+  eq(patch.teamCollaboration, true, 'team collaboration explicitly saved true')
+  eq(Object.keys(patch).sort().join(','), 'model,teamCollaboration', 'assessment patch contains only model and team flag')
+  eq(x.state.ai.settings.assessment.teamCollaboration, true, 'backend mock stored enabled team collaboration')
+  await closeAiProfile(x, 'assessment')
+  let html = await openAiProfile(x, 'synthesis')
+  eq(x.state.aiCalls, 2, 'each profile loads AI settings once when first expanded')
+  const select = (field) => (el) => el.tag === 'select' && el.props['data-ai-field'] === field
+  eq(x.runtime.elements().find(select('provider')).props.value, '__host_default__', 'synthesis starts following host')
+  eq(x.runtime.elements().find(select('reasoning')).props.value, '__follow_effort__', 'synthesis effort select follows host/default')
+  eq(x.runtime.elements().find(select('reasoning')).props.disabled, true, 'synthesis effort not editable while following host')
+  includes(html, x.D.aiEffortSynthDefault.replace('{effort}', 'low'), 'synthesis copy names default low instead of host high')
+  includes(html, 'SYNTH_SYSTEM_DEFAULT 全文', 'synthesis shows its own default prompt full text')
+  team = x.runtime.elements().find(teamPred)
+  eq(team.props.disabled, false, 'synthesis team checkbox also available')
+  eq(team.props.checked, false, 'assessment team selection does not leak into synthesis')
+  await click(x, by('data-ai-action', 'save-model'), 'save synthesis host-default model')
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  await settleWriteUi(x)
+  const synthesisSaves = callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.editorial && call.payload.editorial.synthesis && call.payload.editorial.synthesis.model)
+  eq(synthesisSaves.length, 1, 'synthesis model save sent')
+  patch = synthesisSaves[0].payload.editorial.synthesis
+  eq(JSON.stringify(patch.model), JSON.stringify({ provider: null, model: null, reasoningEffort: 'low' }), 'follow-host synthesis keeps explicit low default')
+  eq(patch.teamCollaboration, false, 'synthesis team flag saved independently as false')
+  eq(x.state.ai.settings.synthesis.model.reasoningEffort, 'low', 'backend synthesis effort remains low')
+  eq(x.state.ai.settings.synthesis.teamCollaboration, false, 'synthesis team flag remains false')
+  eq(x.state.ai.settings.assessment.teamCollaboration, true, 'assessment team flag remains true')
+})
+
 
 await test('账号写入界面: 刷新结果截断与失败分别给出诚实提示，失败不冒充刷新成功', async () => {
   let mode = 'truncated'

@@ -249,10 +249,7 @@ test('buildRollbackPlan inverts fav-add/fav-remove/move and flags irreversible a
   assert.equal(badMove.reversible, false)
   assert.equal(badMove.code, 'ROLLBACK_UNSUPPORTED')
 
-  const unknown = bySeq.get(6)
-  assert.equal(unknown.reversible, true)
-  assert.equal(unknown.requestSent, 'unknown')
-  assert.equal(unknown.action, 'fav-remove')
+  assert.equal(bySeq.has(6), false, 'an unsettled/unknown write never enters rollback until reconciled')
 
   const other = bySeq.get(8)
   assert.equal(other.reversible, false)

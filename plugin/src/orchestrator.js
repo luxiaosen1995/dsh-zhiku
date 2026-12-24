@@ -96,16 +96,18 @@ import {
   EDITORIAL_POLICY_VERSION,
   callEditorialModel,
   editorialCapabilities,
+  editorialProfileCacheFingerprint,
+  editorialPromptTemplateHash,
   editorialSettingsActive,
   editorialSettingsOf,
+  editorialStageProfileFingerprint,
   editorialTierOf,
   normaliseAssessment,
   parseEditorialJson,
+  renderEditorialPrompt,
+  resolveEditorialRoute,
+  editorialTeamCapability as editorialTeamCapabilityOf,
 } from './editorial.js'
-import {
-  buildAssessmentPrompt,
-  buildSynthesisPrompt,
-} from './editorial-prompts.js'
 import {
   editorialFingerprint,
   findAssessment,
@@ -1842,37 +1844,90 @@ export function createOrchestrator(options = {}) {
     const tier = editorialTierOf(settings)
     const threshold = settings.assessment.threshold
     const warnings = []
-    const caps = editorialCapabilities(ctx, { threshold })
-    if (!caps.model.available) {
-      return fail(
-        'EDITORIAL_MODEL_UNAVAILABLE',
-        '当前宿主没有可用的默认 DeepSeek 模型路由，无法判断或写作；本次未生成笔记。',
-        {
-          capabilities: caps,
-          warnings,
-          provider: caps.model.provider,
-          model: caps.model.model,
-          retryable: true,
-          tier,
-          notice: '默认模型当前不可用（提供方 ' + String(caps.model.provider ?? '未配置') + ' / 模型 ' + String(caps.model.model ?? '未配置') + ' / 档位 ' + tier + '），无法判断或写作。这是模型调用失败，不是视频不值得；未生成笔记、快照或原片备份，也未写入“未收录”记录。请先在宿主配置可用的默认模型后重试。',
-        },
-      )
+    const baseCaps = editorialCapabilities(ctx, { threshold })
+    const stageLabels = { assessment: '收录判断', synthesis: '成文写作' }
+    const stages = {}
+    for (const stage of ['assessment', 'synthesis']) {
+      if (settings[stage].enabled !== true) continue
+      const label = stageLabels[stage]
+      if (settings[stage].teamCollaboration === true) {
+        const team = editorialTeamCapabilityOf(ctx)
+        if (!team.available) {
+          return fail('EDITORIAL_TEAM_UNAVAILABLE', team.message, {
+            capabilities: baseCaps, warnings, provider: null, model: null, retryable: false, tier,
+            stage, team,
+            notice: label + '已配置为团队协作模式，但当前宿主无法安全运行团队：' + team.reason + '。这是能力或配置问题，不是视频不值得；本次没有退回直连模型，未生成笔记、快照或原片备份，也未写入“未收录”记录。',
+          })
+        }
+      }
+      const resolved = await resolveEditorialRoute(ctx, settings[stage].model, { stage })
+      if (!resolved.ok) {
+        const notice = label + '模型当前不可用（不是视频不值得）：' + resolved.message + ' [提供方 ' + String(resolved.provider ?? '未配置') + ' / 模型 ' + String(resolved.model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”记录；请到设置页检查这一阶段的模型与推理等级。'
+        return fail('EDITORIAL_MODEL_UNAVAILABLE', label + '模型当前不可用：' + resolved.message, {
+          capabilities: baseCaps, warnings, provider: resolved.provider ?? null, model: resolved.model ?? null,
+          retryable: resolved.code === 'EDITORIAL_MODEL_UNAVAILABLE' || resolved.code === 'EDITORIAL_CATALOG_UNAVAILABLE',
+          tier, stage, routeErrorCode: resolved.code, notice,
+        })
+      }
+      const templateHash = editorialPromptTemplateHash(settings, stage)
+      stages[stage] = {
+        ...resolved,
+        teamCollaboration: settings[stage].teamCollaboration === true,
+        templateHash,
+        profileFingerprint: editorialStageProfileFingerprint(stage, settings, resolved),
+      }
     }
-    const provider = caps.model.provider
-    const model = caps.model.model
+    const primaryStage = settings.synthesis.enabled ? 'synthesis' : 'assessment'
+    const primaryMeta = stages[primaryStage]
+    if (!primaryMeta) {
+      return fail('EDITORIAL_MODEL_UNAVAILABLE', '没有启用的编辑阶段可执行。', {
+        capabilities: baseCaps, warnings, provider: null, model: null, retryable: false, tier,
+        notice: '当前没有启用的判断或成文阶段，本次未生成笔记。',
+      })
+    }
+    const provider = primaryMeta.provider
+    const model = primaryMeta.model
+    function profileView(meta) {
+      return {
+        source: meta.source, provider: meta.provider, model: meta.model,
+        reasoningEffort: meta.reasoningEffort, effortSource: meta.effortSource,
+        teamCollaboration: meta.teamCollaboration === true, templateHash: meta.templateHash,
+        profileFingerprint: meta.profileFingerprint,
+      }
+    }
+    const profiles = {
+      assessment: stages.assessment ? profileView(stages.assessment) : null,
+      synthesis: stages.synthesis ? profileView(stages.synthesis) : null,
+    }
+    const caps = {
+      ...baseCaps,
+      model: { available: true, provider, model },
+      stages,
+    }
+    const assessmentMeta = stages.assessment ?? primaryMeta
+    const cacheProfiles = {
+      assessment: assessmentMeta.profileFingerprint,
+      ...(stages.synthesis ? { synthesis: stages.synthesis.profileFingerprint } : {}),
+    }
 
     function failureNotice(result) {
       const code = String(result?.code ?? 'EDITORIAL_FAILED')
       const detail = String(result?.message ?? '模型调用失败')
-      const isUnavailable = code === 'EDITORIAL_MODEL_UNAVAILABLE'
+      const stageKey = result?.modelStage === 'assessment' ? 'assessment' : 'synthesis'
+      const meta = stages[stageKey] ?? primaryMeta
+      const label = stageLabels[stageKey] ?? '编辑'
+      const isUnavailable = code === 'EDITORIAL_MODEL_UNAVAILABLE' || code === 'EDITORIAL_TEAM_UNAVAILABLE'
       const isValidation = code === 'EDITORIAL_OUTPUT_INVALID'
       const lead = isValidation
-        ? '模型输出未通过编辑校验（不是视频不值得）'
-        : (isUnavailable ? '默认模型当前不可用（不是视频不值得）' : '编辑模型调用失败（不是视频不值得）')
-      return lead + '：' + detail + ' [提供方 ' + String(result?.provider ?? provider ?? '未配置') + ' / 模型 ' + String(result?.model ?? model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”负面记录；内容没有被判定为低价值。' + (isValidation ? '请查看下面的具体校验错误定位问题；' : '') + '可稍后直接重试。'
+        ? label + '输出未通过编辑校验（不是视频不值得）'
+        : (isUnavailable ? label + '模型当前不可用（不是视频不值得）' : label + '模型调用失败（不是视频不值得）')
+      const effort = result?.reasoningEffort ?? meta?.reasoningEffort ?? '模型默认'
+      const collaboration = meta?.teamCollaboration === true ? '团队协作' : '直连'
+      return lead + '：' + detail + ' [提供方 ' + String(result?.provider ?? meta?.provider ?? '未配置') + ' / 模型 ' + String(result?.model ?? meta?.model ?? '未配置') + ' / 推理等级 ' + String(effort) + ' / ' + collaboration + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”负面记录；内容没有被判定为低价值。' + (isValidation ? '请查看下面的具体校验错误定位问题；' : '') + '可稍后直接重试。'
     }
 
-    async function askJson({ system, prompt, check, maxTokens = 4096, timeoutMs = 180000, reasoningEffort, stage = '编辑输出' }) {
+    async function askJson({ system, prompt, check, maxTokens = 4096, timeoutMs = 180000, stage = '编辑输出', modelStage = primaryStage }) {
+      const meta = stages[modelStage] ?? primaryMeta
       let currentPrompt = prompt
       let lastErrors = []
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1881,16 +1936,20 @@ export function createOrchestrator(options = {}) {
           prompt: currentPrompt,
           maxTokens,
           timeoutMs,
-          ...(reasoningEffort ? { reasoningEffort } : {}),
+          stage: modelStage,
+          route: meta.route,
+          teamCollaboration: meta.teamCollaboration === true,
         })
         if (!called.ok) {
           const failed = {
             ...called,
-            provider: called.provider ?? provider,
-            model: called.model ?? model,
+            provider: called.provider ?? meta.provider,
+            model: called.model ?? meta.model,
+            reasoningEffort: called.reasoningEffort ?? meta.reasoningEffort ?? null,
+            modelStage,
             tier,
             warnings,
-            retryable: called.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && called.code !== 'EDITORIAL_MODEL_ABORTED',
+            retryable: called.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && called.code !== 'EDITORIAL_MODEL_ABORTED' && called.code !== 'EDITORIAL_TEAM_UNAVAILABLE',
           }
           return { ...failed, notice: failureNotice(failed) }
         }
@@ -1907,7 +1966,11 @@ export function createOrchestrator(options = {}) {
             value: checked.value,
             provider: called.provider,
             model: called.model,
+            reasoningEffort: called.reasoningEffort ?? null,
             usage: called.usage,
+            modelStage,
+            profileFingerprint: meta.profileFingerprint,
+            templateHash: meta.templateHash,
           }
         }
         lastErrors = (Array.isArray(checked?.errors) ? checked.errors : [checked?.error ?? '输出未通过校验']).map(
@@ -1917,8 +1980,8 @@ export function createOrchestrator(options = {}) {
       }
       const invalid = fail(
         'EDITORIAL_OUTPUT_INVALID',
-        'DeepSeek 在' + stage + '阶段连续三次输出未通过校验：' + lastErrors.join('；'),
-        { errors: lastErrors, provider, model, tier, warnings, retryable: true, errorsStage: stage },
+        '模型在' + stage + '阶段连续三次输出未通过校验：' + lastErrors.join('；'),
+        { errors: lastErrors, provider: meta.provider, model: meta.model, reasoningEffort: meta.reasoningEffort ?? null, modelStage, tier, warnings, retryable: true, errorsStage: stage },
       )
       return { ...invalid, notice: failureNotice(invalid) }
     }
@@ -2036,18 +2099,22 @@ export function createOrchestrator(options = {}) {
         rubricVersion: EDITORIAL_POLICY_VERSION,
         policyVersion: EDITORIAL_POLICY_VERSION,
         tier,
-        provider,
-        model,
-        fingerprint: editorialFingerprint({
+        provider: assessmentMeta.provider,
+        model: assessmentMeta.model,
+        reasoningEffort: assessmentMeta.reasoningEffort ?? null,
+        teamCollaboration: assessmentMeta.teamCollaboration === true,
+        templateHash: assessmentMeta.templateHash,
+        profileFingerprint: assessmentMeta.profileFingerprint,
+        fingerprint: editorialProfileCacheFingerprint(editorialFingerprint({
           policyVersion: EDITORIAL_POLICY_VERSION,
           threshold,
           tier,
-          provider,
-          model,
+          provider: assessmentMeta.provider,
+          model: assessmentMeta.model,
           bvid: video.bvid,
           part,
           materialHash: sha256(JSON.stringify({ title: video.title, description: video.description ?? '', transcript: false })),
-        }),
+        }), cacheProfiles),
         reasonCode: subtitles?.code === 'NO_SUBTITLE' ? 'NO_SUBTITLE' : (subtitles?.code || 'MATERIAL_INSUFFICIENT'),
       }
       const written = recordAssessment(store.paths, record, { now })
@@ -2169,16 +2236,16 @@ export function createOrchestrator(options = {}) {
       comments: comments.map((row) => row.text),
       external: [],
     }))
-    const fingerprint = editorialFingerprint({
+    const fingerprint = editorialProfileCacheFingerprint(editorialFingerprint({
       policyVersion: EDITORIAL_POLICY_VERSION,
       threshold,
       tier,
-      provider,
-      model,
+      provider: assessmentMeta.provider,
+      model: assessmentMeta.model,
       bvid: video.bvid,
       part,
       materialHash,
-    })
+    }), cacheProfiles)
 
     const cached = findAssessment(store.paths, { bvid: video.bvid, part, fingerprint })
     if (cached && (cached.status === 'not_worthy' || cached.status === 'insufficient')) {
@@ -2187,11 +2254,18 @@ export function createOrchestrator(options = {}) {
 
     let assessment = null
     if (settings.assessment.enabled) {
-      const prompt = buildAssessmentPrompt(pack, { tier, threshold })
+      const prompt = renderEditorialPrompt('assessment', settings, pack, { tier, threshold })
+      if (!prompt.ok) {
+        return fail('EDITORIAL_TEMPLATE_INVALID', '收录判断提示词无法渲染：' + prompt.message, {
+          warnings, provider: assessmentMeta.provider, model: assessmentMeta.model, retryable: false, tier,
+          notice: '收录判断提示词配置无效，本次未调用模型，也未生成笔记。请到设置页修正或恢复默认提示词。',
+        })
+      }
       const answer = await askJson({
         system: prompt.system,
         prompt: prompt.prompt,
         stage: '收录判断',
+        modelStage: 'assessment',
         maxTokens: 2048,
         timeoutMs: 120000,
         check: (value) => {
@@ -2218,14 +2292,18 @@ export function createOrchestrator(options = {}) {
           status: 'insufficient',
           score: null,
           scores: null,
-          reasons: ['DeepSeek 认为现有材料不足以判断或成文。'],
+          reasons: ['判断模型认为现有材料不足以判断或成文。'],
           missing: answer.value.missing,
           threshold,
           rubricVersion: EDITORIAL_POLICY_VERSION,
           policyVersion: EDITORIAL_POLICY_VERSION,
           tier,
-          provider,
-          model,
+          provider: assessmentMeta.provider,
+          model: assessmentMeta.model,
+          reasoningEffort: assessmentMeta.reasoningEffort ?? null,
+          teamCollaboration: assessmentMeta.teamCollaboration === true,
+          templateHash: assessmentMeta.templateHash,
+          profileFingerprint: assessmentMeta.profileFingerprint,
           fingerprint,
           reasonCode: 'MODEL_INSUFFICIENT_MATERIAL',
         }
@@ -2250,8 +2328,12 @@ export function createOrchestrator(options = {}) {
           rubricVersion: assessment.rubricVersion,
           policyVersion: EDITORIAL_POLICY_VERSION,
           tier,
-          provider,
-          model,
+          provider: assessmentMeta.provider,
+          model: assessmentMeta.model,
+          reasoningEffort: assessmentMeta.reasoningEffort ?? null,
+          teamCollaboration: assessmentMeta.teamCollaboration === true,
+          templateHash: assessmentMeta.templateHash,
+          profileFingerprint: assessmentMeta.profileFingerprint,
           fingerprint,
           reasonCode: 'BELOW_THRESHOLD',
         }
@@ -2282,20 +2364,25 @@ export function createOrchestrator(options = {}) {
     }
     const templateInfo = candidateTemplateId ? readTemplateById(candidateTemplateId) : null
     const templatePromptText = templateInfo && templateInfo.ok ? templateInfo.prompt : ''
-    const synthesisPrompt = buildSynthesisPrompt(pack, {
+    const synthesisPrompt = renderEditorialPrompt('synthesis', settings, pack, {
       tier,
       templateId: candidateTemplateId ?? '',
       templatePrompt: templatePromptText,
     })
+    if (!synthesisPrompt.ok) {
+      return fail('EDITORIAL_TEMPLATE_INVALID', '成文写作提示词无法渲染：' + synthesisPrompt.message, {
+        warnings, provider: stages.synthesis?.provider ?? provider, model: stages.synthesis?.model ?? model,
+        retryable: false, tier,
+        notice: '成文写作提示词配置无效，本次未调用模型，也未生成笔记。请到设置页修正或恢复默认提示词。',
+      })
+    }
     const synthAnswer = await askJson({
       system: synthesisPrompt.system,
       prompt: synthesisPrompt.prompt,
       stage: '成文写作',
-      // Evidence-bound drafts for longer tutorials need room beyond 16k; a
-      // max-effort reasoning setting can otherwise spend the cap on thinking
-      // and leave an empty reply. Synthesis uses a bounded low effort and
-      // enough headroom for the QwenWork route (393k output capability).
-      reasoningEffort: 'low',
+      modelStage: 'synthesis',
+      // The stage profile decides the effort. A null effort uses the model's
+      // default; the old hard-coded low override is gone.
       maxTokens: 65536,
       timeoutMs: 240000,
       check: (value) => mapEditorialDraft(value, pack, { tier, fetchedAt: isoOf(now) }),
@@ -2305,7 +2392,7 @@ export function createOrchestrator(options = {}) {
     const citedExternalRefs = draft.references.filter((row) => row.kind === 'external' && typeof row.sourceUrl === 'string' && row.sourceUrl)
     const citedExternalUrls = new Set(citedExternalRefs.map((row) => row.sourceUrl))
     if (tier === 'web' && citedExternalUrls.size === 0) {
-      const missingNotice = '联网档（web）没有取得可引用的外部来源：模型本次未返回任何合法的 external 引用（需要 url、quote，title 可省略时取域名），因此不会输出假装联网的稿子。这不是视频不值得；未生成笔记、快照或原片备份，也未写入“未收录”记录，没有降档或伪造引用。请确认默认模型支持并实际使用自带网络搜索后重试，或到设置页把多信源改为 basic / community 档。'
+      const missingNotice = '联网档（web）没有取得可引用的外部来源：模型本次未返回任何合法的 external 引用（需要 url、quote，title 可省略时取域名），因此不会输出假装联网的稿子。这不是视频不值得；未生成笔记、快照或原片备份，也未写入“未收录”记录，没有降档或伪造引用。请确认所选成文模型支持并实际使用自带网络搜索后重试，或到设置页把多信源改为 basic / community 档。'
       return fail('EDITORIAL_WEB_SOURCES_MISSING', missingNotice, {
         notice: missingNotice,
         warnings,
@@ -2549,8 +2636,12 @@ export function createOrchestrator(options = {}) {
       rubricVersion: EDITORIAL_POLICY_VERSION,
       policyVersion: EDITORIAL_POLICY_VERSION,
       tier,
-      provider,
-      model,
+      provider: assessmentMeta.provider,
+      model: assessmentMeta.model,
+      reasoningEffort: assessmentMeta.reasoningEffort ?? null,
+      teamCollaboration: assessmentMeta.teamCollaboration === true,
+      templateHash: assessmentMeta.templateHash,
+      profileFingerprint: assessmentMeta.profileFingerprint,
       fingerprint,
       reasonCode: 'INCLUDED',
       noteId: finalNote.id,
@@ -2566,6 +2657,10 @@ export function createOrchestrator(options = {}) {
       demo: false,
       provider,
       model,
+      reasoningEffort: primaryMeta.reasoningEffort ?? null,
+      teamCollaboration: primaryMeta.teamCollaboration === true,
+      profileFingerprint: primaryMeta.profileFingerprint,
+      modelProfiles: profiles,
       noteId: finalNote.id,
       notePath: saved.jsonPath,
       note: finalNote,
@@ -2588,6 +2683,10 @@ export function createOrchestrator(options = {}) {
         tier,
         provider,
         model,
+        reasoningEffort: stages.synthesis?.reasoningEffort ?? null,
+        teamCollaboration: stages.synthesis?.teamCollaboration === true,
+        templateHash: stages.synthesis?.templateHash ?? null,
+        profileFingerprint: stages.synthesis?.profileFingerprint ?? null,
         claimCount: Array.isArray(finalNote.claims) ? finalNote.claims.length : 0,
         anchorCount: Array.isArray(finalNote.anchors) ? finalNote.anchors.length : 0,
         referenceCount: Array.isArray(finalNote.references) ? finalNote.references.length : 0,
@@ -2603,6 +2702,11 @@ export function createOrchestrator(options = {}) {
         tier,
         provider,
         model,
+        profiles,
+        executionFingerprint: editorialProfileCacheFingerprint('result', {
+          assessment: profiles.assessment?.profileFingerprint ?? null,
+          synthesis: profiles.synthesis?.profileFingerprint ?? null,
+        }),
       },
       notice: null,
     }

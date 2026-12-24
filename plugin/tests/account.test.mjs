@@ -232,6 +232,15 @@ function makeSnapshot() {
   }
 }
 
+/** Complete the persistent two-step grant before a test that performs writes. */
+async function activateGrant(account, mid = MID) {
+  const begun = await account.beginWriteGrant({ mid })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const active = await account.confirmWriteGrant({ challengeId: begun.challengeId, mid })
+  assert.equal(active.ok, true, JSON.stringify(active))
+  return active
+}
+
 // ---------------------------------------------------------------------------
 // Cookie parsing and ids (pure)
 // ---------------------------------------------------------------------------
@@ -937,6 +946,7 @@ test('account gate off returns TOTAL_GATE_OFF without reading the cookie or call
 
 test('a gated fav-add reaches the deal endpoint and journals only a target hash', async (t) => {
   const h = createHarness(t, { accountWrites: true })
+  await activateGrant(h.account)
   const result = await h.account.writeAction({
     action: 'fav-add',
     object: { aid: VIDEO_A.aid, bvid: VIDEO_A.bvid, folderId: 222 },
@@ -958,26 +968,21 @@ test('a gated fav-add reaches the deal endpoint and journals only a target hash'
   assertNoSecrets(journalText, 'write journal')
 })
 
-test('folder-create is a real gated transport action with two confirmations', async (t) => {
+test('folder-create is a real gated transport action: grant covers it without per-write confirm', async (t) => {
   const h = createHarness(t, {
     accountWrites: true,
-    routes: [{
+    routes: [
+      { pathname: PATHS.nav, respond: () => navOk() },
+      {
       pathname: PATHS.folderAdd,
       respond: () => jsonResponse(200, { code: 0, data: { id: 555, title: '真机实测收藏夹', privacy: 1 } }),
     }],
   })
   assert.ok(h.account.status().supportedActions.includes('folder-create'))
-  const noConfirm = await h.account.writeAction({
-    action: 'folder-create',
-    object: { title: '真机实测收藏夹', privacy: 1 },
-  })
-  assert.equal(noConfirm.ok, false)
-  assert.equal(noConfirm.code, 'NEEDS_TWO_CONFIRMATIONS')
-  assert.equal(noConfirm.requestSent, false)
+  await activateGrant(h.account)
   const result = await h.account.writeAction({
     action: 'folder-create',
     object: { title: '真机实测收藏夹', privacy: 1 },
-    confirm: [true, true],
   })
   assert.equal(result.ok, true)
   assert.equal(result.folderId, 555)
@@ -1035,6 +1040,7 @@ function statefulDealRoutes(state, { failRemove = false } = {}) {
 test('fav-move adds to the target before removing the source, uses fast membership reads, and rolls back both steps', async (t) => {
   const state = { folders: { 111: [VIDEO_A, VIDEO_B], 222: [VIDEO_C] } }
   const h = createHarness(t, { accountWrites: true, routes: statefulDealRoutes(state) })
+  await activateGrant(h.account)
   const result = await h.account.writeAction({
     action: 'fav-move',
     object: { bvid: VIDEO_A.bvid, aid: VIDEO_A.aid, fromFolderId: 111, toFolderId: 222 },
@@ -1074,6 +1080,7 @@ test('fav-move adds to the target before removing the source, uses fast membersh
 test('fav-move reports partial and keeps both memberships when the source removal fails', async (t) => {
   const state = { folders: { 111: [VIDEO_A], 222: [] } }
   const h = createHarness(t, { accountWrites: true, routes: statefulDealRoutes(state, { failRemove: true }) })
+  await activateGrant(h.account)
   const result = await h.account.writeAction({
     action: 'fav-move',
     object: { bvid: VIDEO_A.bvid, aid: VIDEO_A.aid, fromFolderId: 111, toFolderId: 222 },
@@ -1092,8 +1099,12 @@ test('fav-move reports partial and keeps both memberships when the source remova
 test('a 412 through the gatekeeper opens the breaker and blocks the next write', async (t) => {
   const h = createHarness(t, {
     accountWrites: true,
-    routes: [{ pathname: PATHS.deal, respond: () => jsonResponse(412, 'blocked') }],
+    routes: [
+      { pathname: PATHS.nav, respond: () => navOk() },
+      { pathname: PATHS.deal, respond: () => jsonResponse(412, 'blocked') },
+    ],
   })
+  await activateGrant(h.account)
   const first = await h.account.writeAction({
     action: 'fav-add',
     object: { aid: VIDEO_A.aid, folderId: 222 },
@@ -1245,6 +1256,7 @@ test('organizeFavorites apply without a keep target refuses PLAN_NEEDS_TARGET wi
 
 test('organizeFavorites apply adds the keep target before removing any other folder', async (t) => {
   const h = createHarness(t, { accountWrites: true })
+  await activateGrant(h.account)
   const preview = await h.account.organizeFavorites({ keep: 333 })
   assert.equal(preview.ok, true)
   const result = await h.account.organizeFavorites({
@@ -1303,6 +1315,7 @@ test('organizeFavorites apply stops on the first failure and never sends later r
       },
     }),
   })
+  await activateGrant(h.account)
   const preview = await h.account.organizeFavorites({ keep: 333 })
   assert.equal(preview.ok, true)
   assert.equal(dealCount, 0, 'a dry run never touches the deal endpoint')
@@ -1356,8 +1369,9 @@ test('organizeFavorites apply with the gate off stops at TOTAL_GATE_OFF without 
   )
 })
 
-test('organizeFavorites apply without confirmations is refused before any request', async (t) => {
+test('organizeFavorites apply needs no per-write confirmations once the grant is active', async (t) => {
   const h = createHarness(t, { accountWrites: true })
+  await activateGrant(h.account)
   const preview = await h.account.organizeFavorites({ keep: 333 })
   assert.equal(preview.ok, true)
   const result = await h.account.organizeFavorites({
@@ -1365,18 +1379,15 @@ test('organizeFavorites apply without confirmations is refused before any reques
     keep: 333,
     planId: preview.planId,
   })
-  assert.equal(result.ok, false)
-  assert.equal(result.steps.length, 1)
-  assert.equal(result.steps[0].code, 'NEEDS_TWO_CONFIRMATIONS')
-  assert.equal(result.steps[0].requestSent, false)
-  assert.equal(
-    h.fetchImpl.calls.some((call) => call.pathname === PATHS.deal),
-    false,
-  )
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.completedCount, 3)
+  assert.equal(result.steps.every((step) => step.ok && step.requestSent === true), true)
+  assert.equal(h.fetchImpl.calls.filter((call) => call.pathname === PATHS.deal).length, 3)
 })
 
 test('organizeFavorites resolves per-video targets through targetByBvid', async (t) => {
   const h = createHarness(t, { accountWrites: true })
+  await activateGrant(h.account)
   const preview = await h.account.organizeFavorites({
     targetByBvid: { [VIDEO_A.bvid]: '222' },
   })

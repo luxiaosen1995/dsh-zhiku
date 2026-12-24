@@ -775,7 +775,10 @@ test('gate on with no transport refuses with NOT_CONFIGURED, never a fake succes
   const config = { workspacePath: directory, accountWrites: false }
   const paths = resolvePaths(config)
   const account = createAccount({ paths, config })
-  account.setGate('accountWrites', true)
+  const begun = await account.beginWriteGrant({ mid: 42 })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const confirmed = await account.confirmWriteGrant({ challengeId: begun.challengeId, mid: 42 })
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
   assert.equal(account.getGates().accountWrites, true)
 
   const result = await account.writeAction({
@@ -803,10 +806,14 @@ test('an explicitly injected transport receives one gated write and stores only 
     random: () => 0,
     sleep: async () => {},
   })
+  const begun = await account.beginWriteGrant({ mid: 42 })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const confirmed = await account.confirmWriteGrant({ challengeId: begun.challengeId, mid: 42 })
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
 
   const result = await account.writeAction({
     action: 'fav-add',
-    object: { bvid: BVID },
+    object: { bvid: BVID, aid: 123456, folderId: 222 },
     confirm: [true, true],
   })
   assert.equal(result.ok, true)

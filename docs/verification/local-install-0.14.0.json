@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "public-deidentified-summary",
+  "recordedOn": "2026-12-25",
+  "source": "本机正式 0.14.0 候选包提交前验收：官方 DSH CLI 解包安装到 desktop profile，在本机真实 DSH Desktop 的已安装插件中读取运行态。原始截图只留本机，不入库；本文件仅收录去敏事实。",
+  "artifact": {
+    "filename": "dsh-zhiku-0.14.0.tgz",
+    "sha256": "8dcd89e4462d4891db57b3360b5b0f0161a58d1679ca500d6eaf772bdcdae831",
+    "bytes": 771313,
+    "files": 62,
+    "unpackedBytes": 3256604,
+    "checksumFile": "dsh-zhiku-0.14.0.tgz.sha256",
+    "checksumFileMatches": true,
+    "packageManifest": {
+      "name": "dsh-zhiku",
+      "version": "0.14.0"
+    },
+    "buildCommand": "npm pack --ignore-scripts",
+    "buildScriptsIgnored": true
+  },
+  "contentAudit": {
+    "allPackagedFilesByteMatchRepository": true,
+    "missingFilesInExtraction": [],
+    "extraFilesInExtraction": [],
+    "testsOrDevDocsOrLogsOrArchivesIncluded": false,
+    "secretAndLocalPathScanHits": [],
+    "newModulesIncluded": [
+      "model-profiles.js",
+      "model-runner.js",
+      "team-runner.js",
+      "write-grants.js",
+      "bili-write-actions.js",
+      "collection-autosync.js"
+    ],
+    "packagedReadmeVersion": "0.14.0",
+    "packagedReadmeExplainsTeamUnavailable": true
+  },
+  "buildGate": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "verifySteps": "6/6",
+    "unitTests": {
+      "pass": 712,
+      "fail": 0,
+      "skipped": 0
+    },
+    "clientSmoke": "PASS",
+    "i18nKeys": 1510,
+    "interactionTests": {
+      "pass": 128,
+      "fail": 0
+    },
+    "chromeSmoke": {
+      "pass": 112,
+      "fail": 0,
+      "pageSkip": 0,
+      "keyboardOnlyStaticSkip": 9,
+      "notCountedAsPassed": true,
+      "chromeVersion": "157.0.8103.38"
+    },
+    "typecheck": "passed",
+    "clientBundle": {
+      "bytes": 1433719,
+      "budgetBytes": 1572864,
+      "budgetMiB": 1.5,
+      "previousBudgetMiB": 1.24,
+      "remainingBytes": 139145
+    }
+  },
+  "localInstall": {
+    "host": "Windows 上的 DSH Desktop 0.3.0-rc.5",
+    "profile": "desktop",
+    "officialCliOnly": true,
+    "removePreviousExitCode": 0,
+    "addCandidateExitCode": 0,
+    "installedVersion": "0.14.0",
+    "installedPathIsRealDirectory": true,
+    "installedPathIsSymlink": false,
+    "installedFiles": 62,
+    "installedFilesMissing": [],
+    "installedFilesExtra": [],
+    "installedFilesMismatchingRepository": [],
+    "installedClientSha256": "7195e0ec5c804918578b36d2dc046896462a5f76b0a1acb8373cd6a6888df271",
+    "dependencies": {
+      "before": "dsh-zhiku 0.13.9",
+      "after": "dsh-zhiku 0.14.0",
+      "otherDependencyEntriesUnchanged": true,
+      "otherDependencyCount": 20,
+      "profileLockUsesNewTarballIntegrity": true,
+      "malformedAttemptResidue": false
+    },
+    "profileCordisPatchUnchanged": true,
+    "profileMetadataBackup": "仅留本机系统临时目录，不入库"
+  },
+  "runtimeAcceptance": {
+    "installedUiOpenedInRunningDesktop": true,
+    "uiEvidenceCollectedBy": "原生窗口无障碍树与截屏；原始截图不入库",
+    "existingLocalLibraryOpenedReadOnly": true,
+    "batchComposer": {
+      "visible": true,
+      "label": "批量写入（多个对象）",
+      "observed": "真实已安装界面显示批量动作选择、目标选择、对象列表与「批量执行」按钮，以及逐项结果和只读核对的说明；未勾选对象或点击执行。"
+    },
+    "autoSync": {
+      "controlsVisible": true,
+      "observed": "已安装界面显示独立自动同步间隔输入、保存按钮、下次同步与至少一个独立状态提示；未点击立即同步或保存。"
+    },
+    "editorial": {
+      "independentProfilesVisible": true,
+      "judgmentProfile": {
+        "controls": [
+          "模型提供方",
+          "模型",
+          "思考强度",
+          "保存模型设置",
+          "团队协作",
+          "系统提示词",
+          "用户提示词"
+        ],
+        "observedThinking": "跟随宿主当前等级（max）",
+        "teamCheckboxDisabled": true
+      },
+      "synthesisProfile": {
+        "controls": [
+          "模型提供方",
+          "模型",
+          "思考强度",
+          "保存模型设置",
+          "团队协作",
+          "系统提示词",
+          "用户提示词"
+        ],
+        "observedThinking": "默认：low",
+        "teamCheckboxDisabled": true
+      },
+      "hostCatalogLoadedLazilyFromInstalledBackend": true,
+      "hostWorkModeNoteShown": "workspace-write",
+      "teamUnavailableReasonShown": true,
+      "modelCallMade": false,
+      "settingsSaved": false
+    },
+    "promptEditor": {
+      "defaultFullTextVisible": true,
+      "defaultsReadOnly": true,
+      "clickedEditWithoutTyping": true,
+      "editStateShown": true,
+      "observedEditNotice": "正在编辑；保存成功后才替换服务端模板。",
+      "saveAndCancelButtonsShown": true,
+      "clickedCancel": true,
+      "restoredReadOnly": true,
+      "persistedChanges": false
+    }
+  },
+  "sideEffects": {
+    "businessSettingsSaved": false,
+    "modelGenerationStarted": false,
+    "manualSyncStarted": false,
+    "duplicateCheckStarted": false,
+    "accountWriteExecuted": false,
+    "promptModified": false,
+    "uiExpansionStateRestored": true,
+    "pluginOverlayClosedAfterAcceptance": true
+  },
+  "notVerifiedOnline": [
+    "未向真实 B 站账号发起写入、回滚或手动同步；真实写动作、批量、核对与回滚仍仅由离线 fake transport/fetch 覆盖。",
+    "未执行真实计费模型判断或成文调用；只验证真实宿主模型目录的加载与设置界面。",
+    "团队协作实际执行未验证且当前宿主不可用：安装后界面禁用开关并解释缺少受控隔离入口，服务端拒绝路径由自动化覆盖。",
+    "未推送 Git 远程、未创建 GitHub Release、未上传任何新资产；0.14.0 是本机验收候选。"
+  ]
+}

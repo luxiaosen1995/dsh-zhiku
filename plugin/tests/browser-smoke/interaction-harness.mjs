@@ -74,6 +74,27 @@ export async function fresh(options = {}) {
     qrState: options.qrState || 'waiting',
     previews: 0
   }
+  state.grant = options.grant || { state: state.gates.accountWrites ? 'active' : 'inactive', grantId: state.gates.accountWrites ? 'grant_fixture_0001' : null, accountMid: 10001, actions: ['fav-add', 'fav-move', 'folder-create', 'folder-rename', 'folder-delete', 'follow', 'unfollow', 'group-create', 'group-rename', 'group-delete', 'group-move', 'toview-add', 'toview-remove'], firstConfirmedAt: state.gates.accountWrites ? '2026-12-18T02:00:00.000Z' : null, secondConfirmedAt: state.gates.accountWrites ? '2026-12-18T02:00:05.000Z' : null, pending: null }
+  state.autoSync = JSON.parse(JSON.stringify(options.autoSync || { enabled: false, intervalMinutes: 0, nextDueAt: null, lastAttemptAt: null, lastSuccessAt: null, lastOutcome: null, blockedReason: null, backoffUntil: null }))
+  state.ai = JSON.parse(JSON.stringify(options.ai || {
+    settings: {
+      assessment: { model: { provider: null, model: null, reasoningEffort: null }, teamCollaboration: false, prompt: { system: null, user: null } },
+      synthesis: { model: { provider: null, model: null, reasoningEffort: 'low' }, teamCollaboration: false, prompt: { system: null, user: null } }
+    },
+    providers: [
+      { id: 'magpie', name: 'Magpie', models: [
+        { id: 'model-a', name: 'Model A', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }], defaultEffort: 'medium' } },
+        { id: 'model-b', name: 'Model B', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'low' } }
+      ] },
+      { id: 'local', name: 'Local', models: [{ id: 'plain', name: 'Plain', reasoning: { efforts: [], defaultEffort: null } }] }
+    ],
+    hostDefault: { provider: 'magpie', model: 'model-a', reasoningEffort: 'medium' },
+    catalog: { ok: true, code: null, message: null, errors: [] },
+    defaults: { assessment: { system: 'ASSESS_SYSTEM_DEFAULT 全文', user: 'ASSESS_USER_DEFAULT {{evidenceJson}}' }, synthesis: { system: 'SYNTH_SYSTEM_DEFAULT 全文', user: 'SYNTH_USER_DEFAULT {{evidenceJson}}' } },
+    stages: ['assessment', 'synthesis'],
+    capabilities: { teamCollaboration: { available: false, code: 'TEAM_RUNNER_UNAVAILABLE', reason: '宿主没有安全隔离的团队运行入口' }, workspaceWrite: { available: false, permission: 'workspace-write', reason: '团队运行不可用，因此工作区写入不可用' }, model: { available: true }, web: { available: true } }
+  }))
+  state.aiCalls = 0
   state.account.gate = state.gates
   if (!Array.isArray(state.account.supportedActions)) {
     state.account.supportedActions = options.supportedActions || ['fav-add', 'fav-remove', 'fav-move', 'folder-create', 'folder-rename', 'folder-delete']
@@ -95,10 +116,40 @@ export async function fresh(options = {}) {
         sources: options.sources,
         settings: Object.assign({}, state.settings, { editorial: JSON.parse(JSON.stringify(state.editorial)) }),
         editorialCapabilities: state.editorialCapabilities,
+        autoSync: JSON.parse(JSON.stringify(state.autoSync)),
         journal: state.journal
       })
     }
-    if (action === 'refresh') return Object.assign({}, fixtures.bootData, { gates: state.gates, collections: state.collections, settings: state.settings, journal: state.journal })
+    if (action === 'refresh') return Object.assign({}, fixtures.bootData, { gates: state.gates, collections: state.collections, settings: state.settings, autoSync: JSON.parse(JSON.stringify(state.autoSync)), journal: state.journal })
+    if (action === 'get_write_grant') {
+      return { ok: true, authorization: JSON.parse(JSON.stringify(state.grant)), gates: Object.assign({}, state.gates) }
+    }
+    if (action === 'begin_write_grant') {
+      state.grant = { state: 'pending', grantId: state.grant.grantId || null, accountMid: 10001, actions: state.grant.actions || [], pending: { id: 'challenge_fixture_1', expiresAt: '2099-01-01T00:00:00.000Z', firstConfirmedAt: '2026-12-18T02:10:00.000Z' }, challengeId: 'challenge_fixture_1', expiresAt: '2099-01-01T00:00:00.000Z', firstConfirmedAt: '2026-12-18T02:10:00.000Z' }
+      return { ok: true, challengeId: 'challenge_fixture_1', expiresAt: '2099-01-01T00:00:00.000Z', firstConfirmedAt: '2026-12-18T02:10:00.000Z', gates: Object.assign({}, state.gates) }
+    }
+    if (action === 'confirm_write_grant') {
+      if (!state.grant.pending || payload.challengeId !== state.grant.pending.id) {
+        const error = new Error('challenge expired'); error.code = 'GRANT_CHALLENGE_EXPIRED'; throw error
+      }
+      state.grant = { state: 'active', grantId: 'grant_fixture_0001', accountMid: 10001, actions: state.grant.actions || [], firstConfirmedAt: state.grant.pending.firstConfirmedAt, secondConfirmedAt: '2026-12-18T02:10:05.000Z', pending: null }
+      state.gates.accountWrites = true
+      state.account.gate = state.gates
+      return { ok: true, authorization: JSON.parse(JSON.stringify(state.grant)), gates: Object.assign({}, state.gates) }
+    }
+    if (action === 'revoke_write_grant') {
+      state.grant = { state: 'revoked', grantId: state.grant.grantId || null, accountMid: 10001, actions: [], firstConfirmedAt: null, secondConfirmedAt: null, pending: null }
+      state.gates.accountWrites = false
+      state.account.gate = state.gates
+      return { ok: true, authorization: JSON.parse(JSON.stringify(state.grant)), gates: Object.assign({}, state.gates) }
+    }
+    if (action === 'get_ai_settings') {
+      state.aiCalls += 1
+      return JSON.parse(JSON.stringify(Object.assign({ ok: true }, state.ai)))
+    }
+    if (action === 'reconcile_account_write') {
+      return { ok: true, classification: 'confirmed', reconciled: true, seq: payload && payload.seq, action: 'fav-add', entry: {} }
+    }
     if (action === 'set_gate') {
       state.gates[payload.gate] = payload.value
       state.account.gate = state.gates
@@ -106,6 +157,10 @@ export async function fresh(options = {}) {
     }
     if (action === 'set_settings') {
       if (payload && payload.snapshot) Object.assign(state.settings.snapshot, payload.snapshot)
+      if (payload && payload.collections && typeof payload.collections.autoSyncMinutes === 'number') {
+        const minutes = payload.collections.autoSyncMinutes
+        state.autoSync = Object.assign({}, state.autoSync, { enabled: minutes > 0, intervalMinutes: minutes, nextDueAt: minutes > 0 ? '2026-12-18T03:30:00.000Z' : null })
+      }
       if (payload && payload.editorial) {
         if (payload.editorial.assessment) {
           if (typeof payload.editorial.assessment.enabled === 'boolean') {
@@ -119,6 +174,14 @@ export async function fresh(options = {}) {
         if (payload.editorial.synthesis) {
           if (typeof payload.editorial.synthesis.enabled === 'boolean') state.editorial.synthesis.enabled = payload.editorial.synthesis.enabled
           if (typeof payload.editorial.synthesis.tier === 'string') state.editorial.synthesis.tier = payload.editorial.synthesis.tier
+        }
+        for (const feature of ['assessment', 'synthesis']) {
+          const patch = payload.editorial[feature]
+          if (!patch || typeof patch !== 'object') continue
+          const target = state.ai.settings[feature]
+          if (patch.model && typeof patch.model === 'object') target.model = Object.assign({}, target.model, patch.model)
+          if (typeof patch.teamCollaboration === 'boolean') target.teamCollaboration = patch.teamCollaboration
+          if (patch.prompt && typeof patch.prompt === 'object') target.prompt = Object.assign({}, target.prompt, patch.prompt)
         }
       }
       return { ok: true, persisted: true, settings: { reading: { receiptDefaultOpen: true }, snapshot: Object.assign({}, state.settings.snapshot), editorial: JSON.parse(JSON.stringify(state.editorial)) }, editorialCapabilities: JSON.parse(JSON.stringify(state.editorialCapabilities)) }

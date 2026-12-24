@@ -121,7 +121,7 @@ function fakeTransportState(initialFolders) {
   return { transport, folders, writes }
 }
 
-function makeAccount(t, initialFolders) {
+async function makeAccount(t, initialFolders) {
   const workspacePath = tempDir(t)
   const config = { mode: 'demo', workspacePath, accountWrites: false }
   const paths = resolvePaths(config)
@@ -131,7 +131,11 @@ function makeAccount(t, initialFolders) {
     paths, config, store, bilibiliTransport: fake.transport,
     now: NOW, sleep: async () => {}, random: () => 0,
   })
-  assert.equal(account.setGate('accountWrites', true).ok, true)
+  const begun = await account.beginWriteGrant({ mid: 1 })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const confirmed = await account.confirmWriteGrant({ challengeId: begun.challengeId, mid: 1 })
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
+  assert.equal(account.getGates().accountWrites, true)
   return { paths, store, account, fake }
 }
 
@@ -229,7 +233,7 @@ test('get_note and bootstrap expose the real relative noteFile path', async (t) 
 // ---------------------------------------------------------------------------
 
 test('rolling back a multi-step batch on one video succeeds against the batch final state', async (t) => {
-  const h = makeAccount(t, {
+  const h = await makeAccount(t, {
     111: { title: '默认', entries: [{ bvid: BVID, aid: 1001, title: 'v' }] },
     222: { title: '餐饮', entries: [] },
   })
@@ -244,15 +248,15 @@ test('rolling back a multi-step batch on one video succeeds against the batch fi
   assert.equal(h.fake.folders.get(111).entries.some((e) => e.bvid === BVID), false)
   assert.equal(h.fake.folders.get(222).entries.some((e) => e.bvid === BVID), true)
 
-  const rolled = await h.account.rollbackAccountBatch({ batchId: 'batch_multi', confirm: CONFIRM })
+  const rolled = await h.account.rollbackAccountBatch({ batchId: 'batch_multi' })
   assert.equal(rolled.ok, true, JSON.stringify(rolled))
   assert.equal(rolled.rolledBack.length, 2)
   assert.equal(h.fake.folders.get(111).entries.some((e) => e.bvid === BVID), true)
   assert.equal(h.fake.folders.get(222).entries.some((e) => e.bvid === BVID), false)
 })
 
-test('rollback refuses unknown-result writes without confirmUnknown', async (t) => {
-  const h = makeAccount(t, { 111: { title: '默认', entries: [] } })
+test('rollback refuses unknown-result writes until a read-only reconcile confirms them', async (t) => {
+  const h = await makeAccount(t, { 111: { title: '默认', entries: [] } })
   const batchId = 'batch_unknown_review'
   appendJournalEntry(h.paths, {
     seq: 9001, batchId, phase: 'intent', at: NOW().toISOString(), action: 'fav-add',
@@ -264,11 +268,16 @@ test('rollback refuses unknown-result writes without confirmUnknown', async (t) 
     batchId, kind: 'single', createdAt: NOW().toISOString(), status: 'pending', reversible: true,
     items: [{ action: 'fav-add', object: { bvid: BVID, folderId: 111 } }],
   })
-  const refused = await h.account.rollbackAccountBatch({ batchId, confirm: CONFIRM })
+  const refused = await h.account.rollbackAccountBatch({
+    batchId,
+    confirm: CONFIRM,
+    confirmUnknown: true,
+  })
   assert.equal(refused.ok, false)
-  assert.equal(refused.code, 'ROLLBACK_UNKNOWN_CONFIRM_REQUIRED')
+  assert.equal(refused.code, 'ROLLBACK_NEEDS_RECONCILE')
+  assert.equal(refused.requestSent, false)
   assert.ok(Array.isArray(refused.unknown) && refused.unknown.length === 1)
-  assert.equal(h.fake.writes.length, 0, 'no write is sent before the extra confirmation')
+  assert.equal(h.fake.writes.length, 0, 'no write is sent before read-only reconciliation')
 })
 
 test('collector resolves the live timeout as a number on every request', async (t) => {

@@ -199,6 +199,7 @@ function makeAccount(t, options = {}) {
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.getCookie ? { getCookie: options.getCookie } : {}),
     ...(options.resolveCookie ? { resolveCookie: options.resolveCookie } : {}),
+    ...(options.auth ? { auth: options.auth } : {}),
     now: fixedNow,
     sleep: options.sleep ?? (async () => {}),
     random: () => 0,
@@ -208,6 +209,20 @@ function makeAccount(t, options = {}) {
 
 function authOk(mid = 42, uname = '测试账号') {
   return { ok: true, authenticated: true, mid, uname, requestSent: true }
+}
+
+function authProvider(mid = 42) {
+  return () => ({ authenticated: true, mid })
+}
+
+/** Complete the persisted two-step backend write grant. */
+async function activateWriteGrant(account, mid = 42) {
+  const begun = await account.beginWriteGrant({ mid })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const confirmed = await account.confirmWriteGrant({ challengeId: begun.challengeId, mid })
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
+  assert.equal(account.getGates().accountWrites, true)
+  return confirmed
 }
 
 /** Fail any real fetch attempted while an index-level test is running. */
@@ -357,10 +372,11 @@ test('HOST-01: a queued write cannot pass a 429 opened by the previous item', as
       return calls === 1 ? { status: 429 } : { status: 200, data: { code: 0 } }
     },
   })
+  await activateWriteGrant(account, 42)
 
   const [first, second] = await Promise.all([
-    account.writeAction({ action: 'fav-add', object: { bvid: BVID }, confirm: [true, true] }),
-    account.writeAction({ action: 'fav-add', object: { bvid: BVID }, confirm: [true, true] }),
+    account.writeAction({ action: 'fav-add', object: { bvid: BVID, aid: 123456, folderId: 222 } }),
+    account.writeAction({ action: 'fav-add', object: { bvid: BVID, aid: 123456, folderId: 222 } }),
   ])
   assert.equal(first.code, 'HTTP_429')
   assert.equal(first.requestSent, true)
@@ -372,8 +388,11 @@ test('HOST-01: a queued write cannot pass a 429 opened by the previous item', as
   const journal = JSON.parse(
     fs.readFileSync(path.join(paths.localDir, 'write-journal.json'), 'utf8'),
   )
-  assert.equal(journal.entries.length, 1)
-  assert.equal(journal.entries[0].outcome, 'HTTP_429')
+  assert.equal(journal.entries.length, 2)
+  const sent = journal.entries.find((entry) => entry.requestSent === true)
+  const cancelled = journal.entries.find((entry) => entry.requestSent === false)
+  assert.equal(sent.outcome, 'HTTP_429')
+  assert.equal(cancelled.outcome, 'CIRCUIT_OPEN')
 })
 
 test('HOST-01: closing the gate during the jitter cancels the queued write', async (t) => {
@@ -387,12 +406,13 @@ test('HOST-01: closing the gate during the jitter cancels the queued write', asy
     sleep: () =>
       new Promise((resolve) => {
         releaseSleep = resolve
-      }),
+    }),
   })
+  await activateWriteGrant(account, 42)
 
   const pending = account.writeAction({
     action: 'fav-add',
-    object: { bvid: BVID },
+    object: { bvid: BVID, aid: 123456, folderId: 222 },
     confirm: [true, true],
   })
   await new Promise((resolve) => setImmediate(resolve))
@@ -402,10 +422,23 @@ test('HOST-01: closing the gate during the jitter cancels the queued write', asy
 
   const result = await pending
   assert.equal(result.ok, false)
-  assert.equal(result.code, 'GATE_CLOSED_WHILE_QUEUED')
+  assert.equal(result.code, 'AUTHORIZATION_REVOKED')
   assert.equal(result.requestSent, false)
   assert.equal(transportCalls, 0)
-  assert.equal(fs.existsSync(path.join(paths.localDir, 'write-journal.json')), false)
+  const gateJournal = JSON.parse(
+    fs.readFileSync(path.join(paths.localDir, 'write-journal.json'), 'utf8'),
+  )
+  assert.equal(gateJournal.entries.length, 1)
+  assert.equal(gateJournal.entries[0].outcome, 'AUTHORIZATION_REVOKED')
+  assert.equal(gateJournal.entries[0].requestSent, false)
+  const accountJournal = fs
+    .readFileSync(paths.accountJournalFile, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  assert.equal(accountJournal.some((entry) => entry.phase === 'intent'), false)
+  assert.ok(accountJournal.length > 0)
+  assert.ok(accountJournal.every((entry) => entry.requestSent === false))
 })
 
 test('HOST-01: an unsupported action is refused before the jitter', async (t) => {
@@ -414,24 +447,34 @@ test('HOST-01: an unsupported action is refused before the jitter', async (t) =>
   const { account } = makeAccount(t, {
     fetchImpl,
     getCookie: () => COOKIE,
+    auth: authProvider(42),
     sleep: async (milliseconds) => {
       sleeps.push(milliseconds)
     },
   })
+  await activateWriteGrant(account, 42)
   const result = await account.writeAction({
-    action: 'follow',
+    action: 'follow-all',
     object: { mid: '12345' },
     confirm: [true, true],
   })
   assert.equal(result.ok, false)
-  assert.equal(result.code, 'UNSUPPORTED_TRANSPORT_ACTION')
+  assert.equal(result.code, 'ACTION_NOT_ALLOWED')
   assert.equal(result.requestSent, false)
-  assert.deepEqual(result.supportedActions, [
+  assert.deepEqual(result.allowedActions, [
     'fav-add',
     'fav-remove',
     'folder-create',
     'folder-rename',
     'folder-delete',
+    'follow',
+    'unfollow',
+    'group-create',
+    'group-rename',
+    'group-delete',
+    'group-move',
+    'toview-add',
+    'toview-remove',
   ])
   assert.deepEqual(sleeps, [])
   assert.equal(fetchImpl.calls.length, 0)
@@ -738,7 +781,12 @@ test('HOST-03: a missing cookie is AUTH_REQUIRED with requestSent:false and no f
   const fetchImpl = createFakeFetch([
     { pathname: PATHS.deal, respond: () => jsonResponse(200, { code: 0 }) },
   ])
-  const { account, paths } = makeAccount(t, { fetchImpl, getCookie: () => '' })
+  const { account, paths } = makeAccount(t, {
+    fetchImpl,
+    getCookie: () => '',
+    auth: authProvider(42),
+  })
+  await activateWriteGrant(account, 42)
   const result = await account.writeAction({
     action: 'fav-add',
     object: { aid: 123456, folderId: 222 },
@@ -755,18 +803,23 @@ test('HOST-03: a missing cookie is AUTH_REQUIRED with requestSent:false and no f
   assert.equal(journal.entries[0].requestSent, false)
 })
 
-test('HOST-03: a missing aid keeps AID_REQUIRED without inventing a sent request', async (t) => {
+test('HOST-03: a missing aid is INVALID_AID without inventing a sent request', async (t) => {
   const fetchImpl = createFakeFetch([
     { pathname: PATHS.deal, respond: () => jsonResponse(200, { code: 0 }) },
   ])
-  const { account } = makeAccount(t, { fetchImpl, getCookie: () => COOKIE })
+  const { account } = makeAccount(t, {
+    fetchImpl,
+    getCookie: () => COOKIE,
+    auth: authProvider(42),
+  })
+  await activateWriteGrant(account, 42)
   const result = await account.writeAction({
     action: 'fav-add',
     object: { bvid: BVID, folderId: 222 },
     confirm: [true, true],
   })
   assert.equal(result.ok, false)
-  assert.equal(result.code, 'AID_REQUIRED')
+  assert.equal(result.code, 'INVALID_AID')
   assert.equal(result.requestSent, false)
   assert.equal(fetchImpl.calls.length, 0)
 })
@@ -782,7 +835,12 @@ test('HOST-03: API -101 and -111 keep their code, apiCode and message', async (t
         respond: () => jsonResponse(200, { code, message: '业务拒绝' }),
       },
     ])
-    const { account } = makeAccount(t, { fetchImpl, getCookie: () => COOKIE })
+    const { account } = makeAccount(t, {
+      fetchImpl,
+      getCookie: () => COOKIE,
+      auth: authProvider(42),
+    })
+    await activateWriteGrant(account, 42)
     const result = await account.writeAction({
       action: 'fav-remove',
       object: { aid: 123456, folderId: 222 },
@@ -803,6 +861,7 @@ test('HOST-03: a thrown transport reports requestSent unknown, not true', async 
       throw new Error('socket closed')
     },
   })
+  await activateWriteGrant(account, 42)
   const result = await account.writeAction({
     action: 'follow',
     object: { mid: '12345' },
@@ -811,7 +870,8 @@ test('HOST-03: a thrown transport reports requestSent unknown, not true', async 
   assert.equal(result.ok, false)
   assert.equal(result.code, 'TRANSPORT_ERROR')
   assert.equal(result.requestSent, 'unknown')
-  assert.equal(result.outcomeUnknown, true)
+  assert.equal(result.status, 'unknown')
+  assert.equal(result.outcome, 'unknown')
   assert.equal(result.journal.requestSent, 'unknown')
   const journal = JSON.parse(
     fs.readFileSync(path.join(paths.localDir, 'write-journal.json'), 'utf8'),
@@ -822,7 +882,6 @@ test('HOST-03: a thrown transport reports requestSent unknown, not true', async 
 test('HOST-03: gatekeeper passthrough keeps a structured refusal verbatim', async () => {
   const calls = []
   const gatekeeper = createGatekeeper({
-    gates: { accountWrites: true },
     transport: async (call) => {
       calls.push(call)
       return {
@@ -837,6 +896,10 @@ test('HOST-03: gatekeeper passthrough keeps a structured refusal verbatim', asyn
     random: () => 0,
     now: () => Date.parse('2026-12-10T00:00:00.000Z'),
   })
+  const begun = await gatekeeper.beginGrant({ mid: 42 })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const confirmed = await gatekeeper.confirmGrant({ challengeId: begun.challengeId, mid: 42 })
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
   const result = await gatekeeper.authorizeWrite({
     action: 'fav-add',
     object: { bvid: BVID },
@@ -854,7 +917,7 @@ test('HOST-03: gatekeeper passthrough keeps a structured refusal verbatim', asyn
 // HOST-04: persistence and auth-state honesty
 // ---------------------------------------------------------------------------
 
-test('HOST-04: a failed gates write is GATE_PERSIST_FAILED and memory stays unchanged', (t) => {
+test('HOST-04: a failed gates write is GATE_PERSIST_FAILED and memory stays unchanged', async (t) => {
   const workspacePath = tempDir(t)
   const config = { workspacePath, accountWrites: false }
   const paths = resolvePaths(config)
@@ -864,10 +927,25 @@ test('HOST-04: a failed gates write is GATE_PERSIST_FAILED and memory stays unch
   const account = createAccount({ paths, config, now: fixedNow })
 
   assert.throws(
-    () => account.setGate('accountWrites', true),
+    () => account.setGate('noteMaking', false),
     (error) => error?.code === 'GATE_PERSIST_FAILED',
   )
+  assert.equal(account.getGates().noteMaking, true)
+  // Account writes cannot be switched on directly at all.
+  assert.throws(
+    () => account.setGate('accountWrites', true),
+    (error) => error?.code === 'TWO_STEP_REQUIRED',
+  )
   assert.equal(account.getGates().accountWrites, false)
+  // A two-step grant whose gates.json cannot be persisted also stays off in
+  // memory and withdraws the partially written grant record.
+  const begun = await account.beginWriteGrant({ mid: 42 })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const failedGrant = await account.confirmWriteGrant({ mid: 42, challengeId: begun.challengeId })
+  assert.equal(failedGrant.ok, false)
+  assert.equal(failedGrant.code, 'GATE_PERSIST_FAILED')
+  assert.equal(account.getGates().accountWrites, false)
+  assert.equal((await account.getWriteGrantStatus()).active, false)
   assert.equal(fs.statSync(paths.gatesFile).isDirectory(), true)
 })
 
@@ -941,19 +1019,23 @@ test('HOST-04: account_status reports authenticated/expired/unknown honestly', a
 // HOST-05: one local writer for sync + organize
 // ---------------------------------------------------------------------------
 
-test('HOST-05: a running sync makes organize/sync return ACCOUNT_BUSY', async (t) => {
+test('HOST-05: concurrent sync callers share one in-flight result and one transport read', async (t) => {
   let releaseRead = null
-  let firstRead = true
+  let reads = 0
+  let writes = 0
   const snapshot = { ok: true, mid: 9007199, truncated: false, collections: [], requestSent: true }
   const bilibiliTransport = {
     favRead: () => {
-      if (!firstRead) return Promise.resolve(snapshot)
-      firstRead = false
+      reads += 1
+      if (reads > 1) return Promise.resolve(snapshot)
       return new Promise((resolve) => {
         releaseRead = () => resolve(snapshot)
       })
     },
-    write: async () => ({ ok: true, code: 'OK', requestSent: true }),
+    write: async () => {
+      writes += 1
+      return { ok: true, code: 'OK', requestSent: true }
+    },
   }
   const workspacePath = tempDir(t)
   const config = { workspacePath, accountWrites: true }
@@ -963,16 +1045,23 @@ test('HOST-05: a running sync makes organize/sync return ACCOUNT_BUSY', async (t
 
   const syncing = account.syncFavorites()
   await new Promise((resolve) => setImmediate(resolve))
-  const organize = await account.organizeFavorites({ dryRun: true })
-  assert.equal(organize.ok, false)
-  assert.equal(organize.code, 'ACCOUNT_BUSY')
-  assert.equal(organize.requestSent, false)
-  const secondSync = await account.syncFavorites()
-  assert.equal(secondSync.code, 'ACCOUNT_BUSY')
+  assert.equal(account.status().syncing, true)
+  const secondSync = account.syncFavorites()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(reads, 1, 'joining callers must not issue another transport read')
 
   releaseRead()
-  const synced = await syncing
-  assert.equal(synced.ok, true)
+  const [first, second] = await Promise.all([syncing, secondSync])
+  assert.equal(first.ok, true)
+  assert.equal(second.ok, true)
+  assert.equal(second.shared, true)
+  assert.equal(second.joined, true)
+  assert.equal(reads, 1, 'two concurrent syncs read the transport once')
+  assert.equal(writes, 0, 'sync itself never writes the account')
+  assert.equal(account.status().syncing, false)
+  const fresh = await account.syncFavorites()
+  assert.equal(fresh.ok, true)
+  assert.equal(reads, 2, 'the completed flight releases the slot for a later sync')
   // The lock is released after the operation, so the next dry run works.
   const preview = await account.organizeFavorites({ dryRun: true })
   assert.equal(preview.ok, true)
@@ -999,6 +1088,10 @@ test('HOST-05: two concurrent applies cannot both plan a write', async (t) => {
 
   const first = account.organizeFavorites({ keep: 222 })
   await new Promise((resolve) => setImmediate(resolve))
+  const syncWhileOrganizing = await account.syncFavorites()
+  assert.equal(syncWhileOrganizing.ok, false)
+  assert.equal(syncWhileOrganizing.code, 'ACCOUNT_BUSY')
+  assert.equal(syncWhileOrganizing.requestSent, false)
   const second = await account.organizeFavorites({ keep: 222, planId: 'plan_x', dryRun: false, confirm: [true, true] })
   assert.equal(second.code, 'ACCOUNT_BUSY')
   assert.equal(reads, 1)

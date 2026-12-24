@@ -4,21 +4,25 @@
  * Defaults: accountWrites=false, allowDownloads=true, noteMaking=true.
  *
  * An account write requires, in this order:
- *   1. end-level gate on;
- *   2. an action from the authoritative 13-action allowlist;
- *   3. exactly one target object;
- *   4. two explicit confirmations;
- *   5. a closed circuit breaker;
- *   6. a serialized queue with a 2-5 second jitter before the transport call.
+ *   1. an active, backend-recorded authorisation grant bound to the logged-in mid;
+ *   2. an action from the authoritative 13-action allowlist that the transport supports;
+ *   3. one or an ordered list of credential-free target objects (up to 100);
+ *   4. a closed circuit breaker;
+ *   5. a serialized queue with a 2-5 second jitter before each transport call.
  *
- * A 412/429 response opens the breaker and is never retried in this path.
- * The gatekeeper performs no network or credential access itself: the caller
- * injects a transport callback, and credential-shaped payloads are refused
- * before that callback is invoked. Journal entries store a target hash, never
- * the raw target or any secret.
+ * Two explicit backend confirmations enable the accountWrites gate; after that,
+ * covered writes do not ask again per object. Closing the gate revokes the grant
+ * immediately and queued unsent items re-check it before sending. A 412/429
+ * response opens the breaker for ten minutes and is never retried here.
+ *
+ * Bilibili has no server-side idempotency key. The optional local key protects
+ * only calls that went through this plugin and were durably recorded; unknown
+ * outcomes must be reconciled read-only before that key can be reused.
  */
 
 import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 
 import {
   assertCredentialFree,
@@ -27,6 +31,20 @@ import {
   safeJsonWrite,
   sha256Hex,
 } from './contracts.js'
+import {
+  GRANT_CHALLENGE_TTL_MS,
+  GRANT_SCHEMA_VERSION,
+  GrantError,
+  GrantStore,
+} from './write-grants.js'
+import {
+  IDEMPOTENCY_SCHEMA_VERSION,
+  IdempotencyError,
+  IdempotencyLedger,
+} from './write-idempotency.js'
+
+export { GRANT_CHALLENGE_TTL_MS, GRANT_SCHEMA_VERSION, GrantError, GrantStore }
+export { IDEMPOTENCY_SCHEMA_VERSION, IdempotencyError, IdempotencyLedger }
 
 export const WRITE_ACTIONS = Object.freeze([
   'fav-add',
@@ -52,11 +70,39 @@ export const DEFAULT_GATES = Object.freeze({
   noteMaking: true,
 })
 
+/** Kept as a compatibility export for older imports. Writes no longer ask per object. */
 export const CONFIRMATIONS_REQUIRED = 2
+export const GRANT_CONFIRMATIONS_REQUIRED = 2
+export const GRANT_CONFIRMATION_STAGES = Object.freeze(['begin', 'confirm'])
 
 export const JITTER_MS = Object.freeze({ min: 2000, max: 5000 })
-
 export const BREAKER_COOLDOWN_MS = 10 * 60 * 1000
+export const MAX_BATCH_OBJECTS = 100
+export const MAX_IDEMPOTENCY_KEY_LENGTH = 256
+/** Non-secret transport metadata forwarded to account snapshots/rollback. */
+export const TRANSPORT_SNAPSHOT_FIELDS = Object.freeze([
+  'before',
+  'afterExpected',
+  'afterActual',
+  'mid',
+  'fid',
+  'tagId',
+  'groupId',
+  'fromTagId',
+  'toTagId',
+  'beforeTagIds',
+  'afterTagIds',
+  'bvid',
+  'aid',
+  'name',
+  'oldName',
+  'newName',
+  'previousName',
+  'memberCount',
+  'alreadyApplied',
+  'outcomeLower',
+  'transportOutcome',
+])
 
 export class GateError extends Error {
   constructor(code, message, details = {}) {
@@ -81,20 +127,18 @@ function isoFromMillis(milliseconds) {
   return new Date(milliseconds).toISOString()
 }
 
+function positiveMid(value) {
+  const number = Number(value)
+  return Number.isSafeInteger(number) && number > 0 ? number : null
+}
+
 function isConfirmed(value) {
-  // Confirmation is a deliberate boolean signal, never "any non-empty text".
-  // Strings such as "yes" or "no" used to pass; that made two confirmations
-  // indistinguishable from one because a caller could send arbitrary labels.
   if (value === true) return true
   if (isPlainObject(value) && value.confirmed === true) return true
   return false
 }
 
-/**
- * Count explicit confirmations. Accepted shapes:
- *   [true, true] / {first: true, second: true}
- *   {confirm1: true, confirm2: true} / {stage1: true, stage2: true}
- */
+/** Legacy pure helper. Current writes do not require per-object confirmations. */
 export function countConfirmations(confirm) {
   if (Array.isArray(confirm)) {
     return confirm.filter((value) => isConfirmed(value)).length
@@ -137,7 +181,7 @@ export function readGates(gatesFile) {
   return normalizeGates(result.data)
 }
 
-/** Persist gates atomically. Only local state; never a credential. */
+/** Persist gates atomically. This low-level helper does not create a grant. */
 export function writeGates(gatesFile, gates, { now = () => Date.now() } = {}) {
   const normalized = normalizeGates(gates)
   const payload = {
@@ -149,7 +193,7 @@ export function writeGates(gatesFile, gates, { now = () => Date.now() } = {}) {
   return normalized
 }
 
-/** Pure single-gate update. Throws GateError for unknown gates or non-boolean values. */
+/** Pure single-gate update. A gatekeeper must still enforce the two-step grant. */
 export function setGate(gates, gate, value) {
   if (!GATE_NAMES.includes(gate)) {
     throw new GateError('INVALID_GATE', `unknown gate ${String(gate)}`)
@@ -202,6 +246,13 @@ function normalizeTarget(object) {
   return { ok: true, target: value, serialized }
 }
 
+function normalizeBatchTarget(object) {
+  if (Array.isArray(object)) {
+    return { ok: false, code: 'OBJECT_TYPE', message: 'each objects[] entry must be one target, not an array' }
+  }
+  return normalizeTarget(object)
+}
+
 function extractStatus(response) {
   if (!response || typeof response !== 'object') return null
   for (const key of ['status', 'httpStatus', 'statusCode']) {
@@ -214,9 +265,6 @@ function extractStatus(response) {
   return null
 }
 
-/** The transport's own account of whether a request left the process. A
- * missing declaration is reported as `'unknown'`; the gatekeeper never invents
- * `true` for a call it cannot verify. */
 function declaredRequestSent(response) {
   if (response && typeof response === 'object' && typeof response.requestSent === 'boolean') {
     return response.requestSent
@@ -233,11 +281,31 @@ function safeText(value, maxLength = 400) {
 
 function safeApiCode(value) {
   const number = Number(value)
-  return Number.isFinite(number) && Number.isInteger(number) ? number : undefined
+  return value !== null && value !== undefined && value !== '' && Number.isFinite(number) && Number.isInteger(number)
+    ? number
+    : undefined
 }
 
-/** Recognize a rate-limit response from its status, httpStatus or Bilibili
- * HTTP_412/HTTP_429 code even when no numeric status was declared. */
+/** A detached, credential-free copy of a transport's extra metadata. Used only
+ * for the in-process result/hook; the local gate journal and idempotency ledger
+ * never store it. */
+function safeTransportMetadata(response) {
+  if (!isPlainObject(response)) return null
+  const out = {}
+  for (const key of TRANSPORT_SNAPSHOT_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(response, key)) continue
+    const value = response[key]
+    if (!assertCredentialFree({ [key]: value }, 'transport').ok) continue
+    try {
+      out[key] = JSON.parse(JSON.stringify(value))
+    } catch {
+      // Non-JSON metadata is not needed for logs or rollback snapshots.
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** Recognize a rate-limit response from status, httpStatus, code or apiCode. */
 function rateLimitStatusOf(response, status) {
   if (status === 412 || status === 429) return status
   if (!response || typeof response !== 'object') return null
@@ -246,10 +314,21 @@ function rateLimitStatusOf(response, status) {
   const code = typeof response.code === 'string' ? response.code : ''
   if (code === 'HTTP_412') return 412
   if (code === 'HTTP_429') return 429
+  const apiCode = safeApiCode(response.apiCode)
+  if (apiCode === -412) return 412
+  if (apiCode === -429) return 429
   return null
 }
 
-/** Journal-safe flag: `true`/`false` when declared, otherwise `'unknown'`. */
+function authFailureCode(code) {
+  return (
+    typeof code === 'string' &&
+    /^(AUTH_REQUIRED|AUTH_[A-Z_]+|GRANT_ACCOUNT_MISMATCH|LOGIN_[A-Z_]+|NOT_LOGGED_IN|CSRF_[A-Z_]+|INVALID_CSRF|COOKIE_[A-Z_]+|NOT_CONFIGURED)$/.test(
+      code,
+    )
+  )
+}
+
 function journalRequestSent(value) {
   if (value === true || value === false) return value
   return 'unknown'
@@ -283,6 +362,13 @@ const defaultSleep = (milliseconds) =>
  *   gates?: object,
  *   gatesPath?: string,
  *   journalPath?: string,
+ *   grantsPath?: string,
+ *   idempotencyPath?: string,
+ *   grantStore?: GrantStore,
+ *   idempotencyLedger?: IdempotencyLedger,
+ *   auth?: () => ({authenticated: boolean, mid?: number|string}) | Promise<{authenticated: boolean, mid?: number|string}>,
+ *   accountMid?: number|string,
+ *   idGenerator?: () => string,
  *   transport?: (call: {action: string, object: unknown, payload?: unknown}) => Promise<any>,
  *   now?: () => number|Date|string,
  *   random?: () => number,
@@ -307,27 +393,59 @@ export function createGatekeeper(options = {}) {
     jitterMaxMs = JITTER_MS.max,
   } = options
 
-  // The allowlist above is the product contract; the transport may support
-  // fewer actions (the real Bilibili transport only writes favourites). An
-  // unsupported action is refused before any jitter or transport call instead
-  // of pretending a request was sent.
+  const idGenerator =
+    typeof options.idGenerator === 'function'
+      ? () => String(options.idGenerator())
+      : () => randomUUID()
+
   const supportedActions = Object.freeze(
     (Array.isArray(options.supportedActions) ? options.supportedActions : WRITE_ACTIONS)
       .filter((action) => typeof action === 'string' && WRITE_ACTIONS.includes(action)),
   )
 
-  let currentGates = normalizeGates(gates ?? (gatesPath ? readGates(gatesPath) : DEFAULT_GATES))
+  const directory = gatesPath ? path.dirname(gatesPath) : journalPath ? path.dirname(journalPath) : null
+  const grantsPath =
+    options.grantsPath === undefined
+      ? directory
+        ? path.join(directory, 'account-write-grants.json')
+        : null
+      : options.grantsPath
+  const idempotencyPath =
+    options.idempotencyPath === undefined
+      ? directory
+        ? path.join(directory, 'account-write-idempotency.json')
+        : null
+      : options.idempotencyPath
+  const grantStore =
+    options.grantStore instanceof GrantStore
+      ? options.grantStore
+      : new GrantStore({ path: grantsPath || null, now, idGenerator })
+  const idempotencyLedger =
+    options.idempotencyLedger instanceof IdempotencyLedger
+      ? options.idempotencyLedger
+      : new IdempotencyLedger({ path: idempotencyPath || null, now })
+
+  const rawGates = normalizeGates(gates ?? (gatesPath ? readGates(gatesPath) : DEFAULT_GATES))
+  let currentGates = {
+    ...rawGates,
+    // A bare true without a recorded grant is not an active authorisation.
+    accountWrites: rawGates.accountWrites === true && grantStore.activeGrant() !== null,
+  }
+  let legacyNeedsReauthorization = rawGates.accountWrites === true && grantStore.activeGrant() === null
+
   const journalEntries = loadJournal(journalPath)
   let queue = Promise.resolve()
   let queueDepth = 0
   let breaker = { open: false, status: null, openedAt: null, resumeAt: null }
+  let lastRevocation = null
 
   const min = Math.max(0, Math.min(jitterMinMs, jitterMaxMs))
   const max = Math.max(0, Math.max(jitterMinMs, jitterMaxMs))
 
   function jitter() {
     const span = max - min
-    return min + Math.floor(Math.abs(Number(random()) || 0) * (span + 1))
+    const value = min + Math.floor(Math.abs(Number(random()) || 0) * span)
+    return Math.max(min, Math.min(max, value))
   }
 
   function breakerState() {
@@ -372,264 +490,1066 @@ export function createGatekeeper(options = {}) {
     }
   }
 
-  async function execute({ action, target, targetHash, payload, delayMs }) {
-    await sleep(delayMs)
-    // The queue may have waited seconds. Re-read the live gate and breaker so a
-    // write that was authorized before a user closed the gate (or before the
-    // previous item opened the 412/429 breaker) is cancelled instead of being
-    // sent on a stale snapshot. Rejections are not journaled as network facts.
+  function persistEffectiveGates() {
+    if (!gatesPath) return { ok: true }
+    try {
+      writeGates(gatesPath, currentGates, { now })
+      return { ok: true }
+    } catch (cause) {
+      return { ok: false, message: cause instanceof Error ? cause.message : 'unknown error' }
+    }
+  }
+
+  async function providerAuth() {
+    if (typeof options.auth === 'function') {
+      try {
+        const value = await options.auth()
+        if (isPlainObject(value) && value.authenticated === true) {
+          const mid = positiveMid(value.mid)
+          if (mid) return { provided: true, authenticated: true, mid }
+        }
+        // A numeric return is accepted only as an authenticated mid, never as 0/null.
+        const numeric = typeof value === 'number' || typeof value === 'string' ? positiveMid(value) : null
+        if (numeric) return { provided: true, authenticated: true, mid: numeric }
+        return { provided: true, authenticated: false, mid: null }
+      } catch {
+        return { provided: true, authenticated: false, mid: null }
+      }
+    }
+    if (options.accountMid !== undefined) {
+      const mid = positiveMid(options.accountMid)
+      return mid
+        ? { provided: true, authenticated: true, mid }
+        : { provided: true, authenticated: false, mid: null }
+    }
+    return { provided: false, authenticated: false, mid: null }
+  }
+
+  async function resolveConfirmedMid(inputMid) {
+    const auth = await providerAuth()
+    const requested = positiveMid(inputMid)
+    if (auth.provided) {
+      if (!auth.authenticated) {
+        return { ok: false, code: 'AUTH_REQUIRED', message: '请先登录 B 站账号，再确认账号写入授权', requestSent: false }
+      }
+      if (requested && requested !== auth.mid) {
+        return { ok: false, code: 'GRANT_ACCOUNT_MISMATCH', message: '确认的账号与当前登录账号不一致', requestSent: false }
+      }
+      return { ok: true, mid: auth.mid }
+    }
+    // Without a provider the authenticated account layer supplies the proven mid.
+    if (!requested) {
+      return { ok: false, code: 'AUTH_REQUIRED', message: '需要已登录账号的 mid 才能确认授权', requestSent: false }
+    }
+    return { ok: true, mid: requested }
+  }
+
+  function getGrantStatus() {
+    const activeGrant = grantStore.activeGrant()
+    const effectiveActive = currentGates.accountWrites === true && activeGrant !== null
+    const pendingInfo = grantStore.pendingInfo()
+    const publicActive = effectiveActive ? grantStore.publicGrant(activeGrant) : null
+    return {
+      gate: 'accountWrites',
+      active: effectiveActive,
+      enabled: effectiveActive,
+      grantId: publicActive?.id ?? null,
+      accountMid: publicActive?.accountMid ?? null,
+      actions: publicActive ? [...publicActive.actions] : [],
+      firstConfirmedAt: publicActive?.firstConfirmedAt ?? null,
+      secondConfirmedAt: publicActive?.secondConfirmedAt ?? null,
+      confirmations: publicActive ? publicActive.confirmations : [],
+      pending: pendingInfo,
+      legacyNeedsReauthorization,
+      gates: { ...currentGates },
+      breaker: breakerState(),
+    }
+  }
+
+  async function beginGrant(input = {}) {
+    const request = isPlainObject(input) ? input : {}
+    if (request.action !== undefined && request.action !== 'accountWrites') {
+      return { ok: false, code: 'INVALID_GATE', message: '授权只适用于 accountWrites 总闸', requestSent: false }
+    }
+    const identity = await resolveConfirmedMid(request.mid)
+    if (!identity.ok) return identity
+    try {
+      const active = grantStore.activeGrant()
+      if (active && currentGates.accountWrites === true) {
+        return {
+          ok: false,
+          code: 'GRANT_ALREADY_ACTIVE',
+          message: '账号写入授权已经生效；如需重新授权，请先关闭总闸',
+          requestSent: false,
+          authorization: getGrantStatus(),
+        }
+      }
+      if (active) {
+        // Inconsistent leftover: gate is off but a grant file still says active.
+        grantStore.revoke({ reason: 'gate_mismatch', grantId: active.id })
+      }
+      const started = grantStore.begin({
+        accountMid: identity.mid,
+        actions: [...WRITE_ACTIONS],
+        requireNoActive: false,
+      })
+      return {
+        ok: true,
+        status: 'awaiting_second_confirmation',
+        gate: 'accountWrites',
+        confirmationStage: 1,
+        confirmations: 1,
+        ...started,
+        authorization: getGrantStatus(),
+      }
+    } catch (cause) {
+      if (cause instanceof GrantError) return { ok: false, code: cause.code, message: cause.message, requestSent: false }
+      throw cause
+    }
+  }
+
+  async function confirmGrant(input = {}) {
+    const request = isPlainObject(input) ? input : {}
+    const identity = await resolveConfirmedMid(request.mid)
+    if (!identity.ok) return identity
+    // The second call must use the server-issued challenge; booleans alone never grant.
+    if (request.confirm === true && !request.challengeId) {
+      return { ok: false, code: 'GRANT_CHALLENGE_INVALID', message: '需要第一步返回的一次性 challengeId', requestSent: false }
+    }
+    if (typeof request.challengeId !== 'string' || !request.challengeId) {
+      return { ok: false, code: 'GRANT_CHALLENGE_INVALID', message: '缺少一次性 challengeId', requestSent: false }
+    }
+    try {
+      const active = grantStore.activeGrant()
+      if (active && currentGates.accountWrites === true) {
+        return { ok: false, code: 'GRANT_ALREADY_ACTIVE', message: '账号写入授权已经生效', requestSent: false }
+      }
+      const grant = grantStore.confirm({ challengeId: request.challengeId, accountMid: identity.mid })
+      currentGates = { ...currentGates, accountWrites: true }
+      legacyNeedsReauthorization = false
+      const persisted = persistEffectiveGates()
+      if (!persisted.ok) {
+        // The grant file was written first; withdraw it if the gate file could
+        // not reflect the active state, so restart cannot silently enable writes.
+        try {
+          grantStore.revoke({ reason: 'gate_persist_failed', grantId: grant.id })
+        } catch {
+          // The effective in-memory gate below is still off.
+        }
+        currentGates = { ...currentGates, accountWrites: false }
+        throw new GateError('GATE_PERSIST_FAILED', `could not persist gates.json: ${persisted.message}`, { gate: 'accountWrites' })
+      }
+      return {
+        ok: true,
+        status: 'active',
+        gate: 'accountWrites',
+        grantId: grant.id,
+        accountMid: grant.accountMid,
+        actions: [...grant.actions],
+        createdAt: grant.createdAt,
+        firstConfirmedAt: grant.firstConfirmedAt,
+        secondConfirmedAt: grant.secondConfirmedAt,
+        confirmations: grant.confirmations,
+        authorization: getGrantStatus(),
+      }
+    } catch (cause) {
+      if (cause instanceof GrantError || cause instanceof GateError) {
+        return { ok: false, code: cause.code, message: cause.message, requestSent: false, authorization: getGrantStatus() }
+      }
+      throw cause
+    }
+  }
+
+  async function grantStatus() {
+    return getGrantStatus()
+  }
+
+  function revokeGrant(input = {}) {
+    const reasonValue = typeof input === 'string' ? input : isPlainObject(input) ? input.reason : 'user'
+    const reason = typeof reasonValue === 'string' && reasonValue.trim() ? reasonValue.trim().slice(0, 80) : 'user'
+    const active = grantStore.activeGrant()
+    let revoked = null
+    let warning = null
+    try {
+      revoked = grantStore.revoke({ reason })
+    } catch (cause) {
+      // Store mutates memory before a persistence failure, so revocation is
+      // still effective for this process; report that the record may not be durable.
+      warning = cause instanceof Error ? cause.message : String(cause)
+    }
+    const grantId = revoked?.id ?? active?.id ?? null
+    currentGates = { ...currentGates, accountWrites: false }
+    lastRevocation = { grantId, reason, at: isoFromMillis(nowMillis(now())) }
+    const persistedGate = persistEffectiveGates()
+    if (!persistedGate.ok && !warning) warning = `could not persist gates.json: ${persistedGate.message}`
+    return {
+      ok: true,
+      code: 'GRANT_REVOKED',
+      revoked: grantId !== null,
+      grantId,
+      reason,
+      ...(warning ? { warning, persisted: false } : { persisted: true }),
+      authorization: getGrantStatus(),
+    }
+  }
+
+  async function checkAuthorization(action, expectedGrantId = null) {
     const gatesSnapshot = { ...currentGates }
     if (gatesSnapshot.accountWrites !== true) {
       return {
         ok: false,
-        code: 'GATE_CLOSED_WHILE_QUEUED',
+        code: expectedGrantId ? 'AUTHORIZATION_REVOKED' : 'TOTAL_GATE_OFF',
+        message: '账号写入授权未启用或已撤销，未发送请求',
         requestSent: false,
-        retried: false,
         gates: gatesSnapshot,
       }
     }
-    const breakerSnapshot = breakerState()
-    if (breakerSnapshot.open) {
+    const grant = grantStore.activeGrant()
+    if (!grant || grant.status !== 'active') {
+      currentGates = { ...currentGates, accountWrites: false }
       return {
         ok: false,
-        code: 'CIRCUIT_OPEN',
+        code: expectedGrantId ? 'AUTHORIZATION_REVOKED' : 'GRANT_REQUIRED',
+        message: '没有有效的账号写入授权记录，请重新完成两步确认',
         requestSent: false,
-        retried: false,
-        breakerOpen: true,
-        breakerResumeAt: breakerSnapshot.resumeAt,
+        gates: { ...currentGates },
       }
     }
-    let response
-    let transportError = null
-    try {
-      const call = { action, object: target }
-      if (payload !== undefined) call.payload = payload
-      response = await transport(call)
-    } catch (cause) {
-      transportError = cause
+    if (expectedGrantId && grant.id !== expectedGrantId) {
+      return {
+        ok: false,
+        code: 'AUTHORIZATION_REVOKED',
+        message: '原授权已撤销或被新授权取代，未发送请求',
+        requestSent: false,
+        gates: gatesSnapshot,
+      }
     }
-    const status = extractStatus(response)
-    const structured = isPlainObject(response) ? response : null
-    const rateStatus = transportError ? null : rateLimitStatusOf(structured, status)
-    let result
-    if (transportError) {
-      result = {
-        ok: false,
-        code: 'TRANSPORT_ERROR',
-        requestSent: 'unknown',
-        outcomeUnknown: true,
-        retried: false,
-        causeName:
-          transportError && typeof transportError.name === 'string'
-            ? transportError.name
-            : 'Error',
-      }
-    } else if (rateStatus !== null) {
-      const state = openBreaker(rateStatus)
-      result = {
-        ok: false,
-        code: rateStatus === 429 ? 'HTTP_429' : 'HTTP_412',
-        requestSent: true,
-        retried: false,
-        status: rateStatus,
-        httpStatus: rateStatus,
-        ...(safeApiCode(structured?.apiCode) !== undefined
-          ? { apiCode: safeApiCode(structured.apiCode) }
-          : {}),
-        breakerOpen: state.open,
-        breakerResumeAt: state.resumeAt,
-      }
-    } else if (structured && structured.ok === false) {
-      // A structured transport refusal keeps its real code, message and
-      // requestSent. Missing cookie / aid / csrf are not rewritten into a fake
-      // "sent" network error.
-      const requestSent = declaredRequestSent(structured)
-      result = {
-        ok: false,
-        code: safeText(structured.code) ?? 'TRANSPORT_REJECTED',
-        requestSent,
-        retried: structured.retried === true,
-        ...(safeApiCode(structured.apiCode) !== undefined
-          ? { apiCode: safeApiCode(structured.apiCode) }
-          : {}),
-        ...(status !== null ? { status } : {}),
-        ...(safeText(structured.message) ? { message: safeText(structured.message) } : {}),
-      }
-      if (requestSent === 'unknown') result.outcomeUnknown = true
-    } else if (status !== null) {
-      if (status >= 200 && status < 300) {
-        result = {
-          ok: true,
-          code: 'OK',
-          requestSent: declaredRequestSent(structured) === 'unknown'
-            ? true
-            : declaredRequestSent(structured),
-          retried: false,
-          status,
-          data: isPlainObject(response) ? response.data ?? null : null,
-        }
-      } else {
-        const requestSent = declaredRequestSent(structured)
-        result = {
+    const auth = await providerAuth()
+    if (auth.provided) {
+      if (!auth.authenticated) {
+        return {
           ok: false,
-          code: safeText(structured?.code) ?? 'TRANSPORT_STATUS',
-          requestSent,
-          retried: false,
-          status,
-          ...(safeApiCode(structured?.apiCode) !== undefined
-            ? { apiCode: safeApiCode(structured.apiCode) }
-            : {}),
-          ...(safeText(structured?.message) ? { message: safeText(structured.message) } : {}),
+          code: 'AUTH_REQUIRED',
+          message: 'B 站登录态不可用，未发送账号写入',
+          requestSent: false,
+          gates: gatesSnapshot,
         }
-        if (requestSent === 'unknown') result.outcomeUnknown = true
       }
-    } else {
-      result = {
-        ok: true,
-        code: 'OK',
-        requestSent: true,
-        retried: false,
-        status: null,
-        data: isPlainObject(response) ? response.data ?? null : null,
+      if (auth.mid !== grant.accountMid) {
+        // Switching accounts must never inherit the previous account's authorisation.
+        const revoked = revokeGrant({ reason: 'account_mismatch' })
+        return {
+          ok: false,
+          code: 'GRANT_ACCOUNT_MISMATCH',
+          message: '当前登录账号与授权绑定的账号不一致，授权已撤销',
+          requestSent: false,
+          gates: { ...currentGates },
+          authorization: revoked.authorization,
+        }
       }
     }
+    if (!Array.isArray(grant.actions) || !grant.actions.includes(action)) {
+      return {
+        ok: false,
+        code: 'GRANT_ACTION_NOT_IN_SCOPE',
+        message: '该写入动作不在本次授权范围内',
+        requestSent: false,
+        gates: gatesSnapshot,
+      }
+    }
+    return { ok: true, grantId: grant.id, accountMid: grant.accountMid, actions: [...grant.actions] }
+  }
 
-    const journalEntry = {
+  function journalSnapshot(result, { action, targetHash, delayMs, batchId, index, grantId, accountMid }) {
+    return {
       at: isoFromMillis(nowMillis(now())),
       action,
       targetHash,
       outcome: result.code,
+      state: result.status,
       requestSent: journalRequestSent(result.requestSent),
-      status: result.status ?? null,
+      httpStatus: result.httpStatus ?? null,
       ...(result.apiCode !== undefined ? { apiCode: result.apiCode } : {}),
       delayMs,
+      ...(batchId ? { batchId } : {}),
+      ...(Number.isInteger(index) ? { index } : {}),
+      ...(grantId ? { grantId } : {}),
+      ...(accountMid ? { accountMid } : {}),
     }
-    const persisted = appendJournal(journalEntry)
-    result.journal = journalEntry
+  }
+
+  function withJournal(base, journal, persisted) {
+    const result = { ...base, journal }
     if (!persisted) result.journalPersisted = false
     return result
   }
 
-  /**
-   * Authorize and run one account write. Never throws for invalid input; every
-   * rejected path returns `{ok:false, code, requestSent:false}` and never calls
-   * the transport.
-   */
-  async function authorizeWrite(request = {}) {
-    const snapshot = { ...currentGates }
-    if (snapshot.accountWrites !== true) {
+  function requestBody(target, payload) {
+    const call = { action: target.action, object: target.target }
+    if (payload !== undefined) call.payload = payload
+    return call
+  }
+
+  /** Turn one transport response into a definite success/rejection or uncertainty. */
+  function interpretTransport({ action, targetHash, response, transportError }) {
+    const base = { action, targetHash, retried: false }
+    const structured = isPlainObject(response) ? response : null
+    if (transportError) {
       return {
+        ...base,
         ok: false,
-        code: 'TOTAL_GATE_OFF',
-        requestSent: false,
-        gates: snapshot,
+        status: 'unknown',
+        outcome: 'unknown',
+        code: 'TRANSPORT_ERROR',
+        requestSent: 'unknown',
+        causeName: transportError && typeof transportError.name === 'string' ? transportError.name : 'Error',
+        stopReason: 'unknown',
       }
     }
-    const action = isPlainObject(request) ? request.action : undefined
-    if (typeof action !== 'string' || !WRITE_ACTIONS.includes(action)) {
+    const httpStatus = extractStatus(response)
+    const rateStatus = rateLimitStatusOf(structured, httpStatus)
+    if (rateStatus !== null) {
+      const state = openBreaker(rateStatus)
       return {
+        ...base,
         ok: false,
-        code: 'ACTION_NOT_ALLOWED',
-        requestSent: false,
-        allowedActions: [...WRITE_ACTIONS],
+        status: 'rejected',
+        outcome: 'not_applied',
+        code: rateStatus === 429 ? 'HTTP_429' : 'HTTP_412',
+        requestSent: true,
+        httpStatus: rateStatus,
+        ...(safeApiCode(structured?.apiCode) !== undefined ? { apiCode: safeApiCode(structured.apiCode) } : {}),
+        ...(safeText(structured?.message) ? { message: safeText(structured.message) } : {}),
+        breakerOpen: state.open,
+        breakerResumeAt: state.resumeAt,
+        rateLimited: true,
+        stopReason: 'rate_limit',
       }
     }
-    if (!supportedActions.includes(action)) {
+    if (structured && (structured.outcome === 'unknown' || structured.outcomeUnknown === true)) {
       return {
+        ...base,
         ok: false,
-        code: 'UNSUPPORTED_TRANSPORT_ACTION',
-        requestSent: false,
-        action,
-        supportedActions: [...supportedActions],
-        message: '当前账号 transport 不支持该写动作，未发送请求',
+        status: 'unknown',
+        outcome: 'unknown',
+        code: safeText(structured.code) ?? 'OUTCOME_UNKNOWN',
+        requestSent: declaredRequestSent(structured),
+        ...(safeApiCode(structured.apiCode) !== undefined ? { apiCode: safeApiCode(structured.apiCode) } : {}),
+        ...(httpStatus !== null ? { httpStatus } : {}),
+        ...(safeText(structured.message) ? { message: safeText(structured.message) } : {}),
+        stopReason: 'unknown',
       }
     }
-    const targetResult = normalizeTarget(isPlainObject(request) ? request.object : undefined)
-    if (!targetResult.ok) {
+    if (structured && (structured.outcome === 'unconfirmed' || structured.unconfirmed === true)) {
+      const declared = declaredRequestSent(structured)
       return {
+        ...base,
         ok: false,
-        code: targetResult.code,
-        message: targetResult.message,
-        requestSent: false,
+        status: 'unconfirmed',
+        outcome: 'unconfirmed',
+        code: safeText(structured.code) ?? 'OUTCOME_UNCONFIRMED',
+        requestSent: declared === 'unknown' ? true : declared,
+        ...(safeApiCode(structured.apiCode) !== undefined ? { apiCode: safeApiCode(structured.apiCode) } : {}),
+        ...(httpStatus !== null ? { httpStatus } : {}),
+        ...(safeText(structured.message) ? { message: safeText(structured.message) } : {}),
+        stopReason: 'unconfirmed',
       }
     }
-    const confirmations = countConfirmations(isPlainObject(request) ? request.confirm : undefined)
-    if (confirmations < CONFIRMATIONS_REQUIRED) {
+    if (structured?.ok === true && structured.alreadyApplied === true && structured.requestSent === false) {
       return {
-        ok: false,
-        code: 'NEEDS_TWO_CONFIRMATIONS',
+        ...base,
+        ok: true,
+        status: 'succeeded',
+        outcome: 'succeeded',
+        code: safeText(structured.code) ?? 'ALREADY_APPLIED',
         requestSent: false,
-        confirmations,
-        required: CONFIRMATIONS_REQUIRED,
+        alreadyApplied: true,
+        ...(httpStatus !== null ? { httpStatus } : {}),
+        data: structured.data ?? null,
       }
     }
-    let payload
-    if (isPlainObject(request) && request.payload !== undefined) {
-      const credentials = assertCredentialFree(request.payload, 'payload')
-      if (!credentials.ok) {
+    if (structured && structured.ok === false) {
+      const requestSent = declaredRequestSent(structured)
+      const baseFailure = {
+        ...base,
+        ok: false,
+        requestSent,
+        ...(safeApiCode(structured.apiCode) !== undefined ? { apiCode: safeApiCode(structured.apiCode) } : {}),
+        ...(httpStatus !== null ? { httpStatus } : {}),
+        ...(safeText(structured.message) ? { message: safeText(structured.message) } : {}),
+      }
+      if (requestSent === false) {
         return {
-          ok: false,
-          code: 'CREDENTIAL_IN_PAYLOAD',
-          message: 'credentials must never appear in a write payload',
-          path: credentials.path,
-          requestSent: false,
+          ...baseFailure,
+          status: 'rejected',
+          outcome: 'not_applied',
+          code: safeText(structured.code) ?? 'TRANSPORT_REJECTED',
+          ...(authFailureCode(structured.code) ? { stopReason: 'auth' } : {}),
         }
       }
-      try {
-        if (canonicalJson(request.payload).length > 8000) {
+      if (requestSent === 'unknown') {
+        return {
+          ...baseFailure,
+          status: 'unknown',
+          outcome: 'unknown',
+          code: safeText(structured.code) ?? 'OUTCOME_UNKNOWN',
+          stopReason: 'unknown',
+        }
+      }
+      // The transport says the request left the process but no definite
+      // business result is available (5xx, timeout or an explicitly ambiguous error).
+      const code = safeText(structured.code) ?? 'TRANSPORT_REJECTED'
+      const ambiguous =
+        (Number.isInteger(httpStatus) && httpStatus >= 500) ||
+        /TRANSPORT_ERROR|TIMEOUT|NETWORK|UNKNOWN|UNCONFIRMED/i.test(code)
+      if (ambiguous) {
+        return {
+          ...baseFailure,
+          status: 'unconfirmed',
+          outcome: 'unconfirmed',
+          code,
+          stopReason: 'unconfirmed',
+        }
+      }
+      return {
+        ...baseFailure,
+        status: 'rejected',
+        outcome: 'not_applied',
+        code,
+        ...(authFailureCode(code) || httpStatus === 401 || httpStatus === 403 ? { stopReason: 'auth' } : {}),
+      }
+    }
+    if (httpStatus !== null) {
+      if (httpStatus >= 200 && httpStatus < 300) {
+        const declared = declaredRequestSent(structured)
+        if (structured?.requestSent === false) {
+          // "Accepted" but explicitly not sent is not a successful write. A
+          // genuine already-applied no-op was handled above with its explicit flag.
           return {
+            ...base,
             ok: false,
-            code: 'PAYLOAD_TOO_LARGE',
+            status: 'rejected',
+            outcome: 'not_applied',
+            code: safeText(structured.code) ?? 'NOT_SENT',
             requestSent: false,
-            message: 'payload must stay under 8000 bytes',
+            httpStatus,
+            message: 'transport 声明未发送请求，不能记为写入成功',
+          }
+        }
+        return {
+          ...base,
+          ok: true,
+          status: 'succeeded',
+          outcome: 'succeeded',
+          code: 'OK',
+          requestSent: declared === 'unknown' ? true : declared,
+          httpStatus,
+          data: structured ? structured.data ?? null : null,
+        }
+      }
+      const requestSent = declaredRequestSent(structured)
+      const code = safeText(structured?.code) ?? 'TRANSPORT_STATUS'
+      const authStop = authFailureCode(code) || httpStatus === 401 || httpStatus === 403
+      if (httpStatus >= 500) {
+        return {
+          ...base,
+          ok: false,
+          status: 'unconfirmed',
+          outcome: 'unconfirmed',
+          code,
+          requestSent,
+          httpStatus,
+          ...(safeApiCode(structured?.apiCode) !== undefined ? { apiCode: safeApiCode(structured.apiCode) } : {}),
+          ...(safeText(structured?.message) ? { message: safeText(structured.message) } : {}),
+          stopReason: 'unconfirmed',
+        }
+      }
+      return {
+        ...base,
+        ok: false,
+        status: 'rejected',
+        outcome: 'not_applied',
+        code,
+        requestSent,
+        httpStatus,
+        ...(safeApiCode(structured?.apiCode) !== undefined ? { apiCode: safeApiCode(structured.apiCode) } : {}),
+        ...(safeText(structured?.message) ? { message: safeText(structured.message) } : {}),
+        ...(authStop ? { stopReason: 'auth' } : {}),
+      }
+    }
+    if (structured && structured.ok === true && structured.requestSent === false) {
+      return {
+        ...base,
+        ok: false,
+        status: 'rejected',
+        outcome: 'not_applied',
+        code: safeText(structured.code) ?? 'NOT_SENT',
+        requestSent: false,
+        message: 'transport 声明未发送请求，不能记为写入成功',
+      }
+    }
+    // Contract of the injected transport: an ordinary return with no failure
+    // status means the request was sent and accepted.
+    return {
+      ...base,
+      ok: true,
+      status: 'succeeded',
+      outcome: 'succeeded',
+      code: 'OK',
+      requestSent: true,
+      data: structured ? structured.data ?? null : null,
+    }
+  }
+
+  function cancelledResult({ action, targetHash, code, message, extra = {} }) {
+    return {
+      action,
+      targetHash,
+      ok: false,
+      status: 'cancelled',
+      outcome: 'cancelled',
+      code,
+      requestSent: false,
+      retried: false,
+      ...(message ? { message } : {}),
+      ...extra,
+    }
+  }
+
+  function summarize({ action, batchId, grantId, results }) {
+    const counts = {
+      total: results.length,
+      succeeded: results.filter((item) => item.ok === true).length,
+      failed: results.filter((item) => !item.ok && item.status !== 'cancelled').length,
+      cancelled: results.filter((item) => item.status === 'cancelled').length,
+      unknown: results.filter((item) => item.status === 'unknown').length,
+      unconfirmed: results.filter((item) => item.status === 'unconfirmed').length,
+      alreadyApplied: results.filter((item) => item.alreadyApplied === true).length,
+    }
+    let status = 'failed'
+    if (counts.succeeded === counts.total) status = 'succeeded'
+    else if (counts.succeeded > 0) status = 'partial'
+    else if (counts.cancelled === counts.total) status = 'cancelled'
+    const sent = results.some((item) => item.requestSent === true)
+      ? true
+      : results.some((item) => item.requestSent === 'unknown')
+        ? 'unknown'
+        : false
+    return {
+      ok: status === 'succeeded',
+      status,
+      action,
+      batchId,
+      grantId,
+      counts,
+      results,
+      requestSent: sent,
+      retried: false,
+    }
+  }
+
+  async function runBatch({ action, targets, payload, batchId, grantId, accountMid, onEvent, onItem }) {
+    const results = []
+    let stop = null
+    const callOnItem = (finalized, object) => {
+      if (typeof onItem !== 'function') return finalized
+      try {
+        const verdict = onItem({
+          ...finalized,
+          object,
+          ...(finalized.transport ? { transport: finalized.transport } : {}),
+        })
+        if (verdict && verdict.ok === false) {
+          finalized.eventWarning = {
+            code: safeText(verdict.code) ?? 'ON_ITEM_FAILED',
+            message: safeText(verdict.message) ?? 'onItem reported a failure after the item was finalized',
           }
         }
       } catch (cause) {
-        return {
-          ok: false,
-          code: 'PAYLOAD_INVALID',
-          message: cause instanceof Error ? cause.message : 'payload cannot be serialized',
-          requestSent: false,
+        finalized.eventWarning = {
+          code: 'ON_ITEM_FAILED',
+          message: cause instanceof Error ? cause.message : 'onItem failed after the item was finalized',
         }
       }
-      payload = request.payload
+      return finalized
     }
-    const state = breakerState()
-    if (state.open) {
-      return {
-        ok: false,
-        code: 'CIRCUIT_OPEN',
-        requestSent: false,
-        breakerOpen: true,
-        breakerResumeAt: state.resumeAt,
+    for (let index = 0; index < targets.length; index += 1) {
+      const normalized = targets[index]
+      const targetHash = normalized.hash
+      const makeCancelled = (code, message, extra = {}) => {
+        const base = {
+          index,
+          ...cancelledResult({ action, targetHash, code, message, extra }),
+        }
+        base.batchId = batchId
+        base.grantId = grantId
+        if (stop?.index !== undefined) base.stoppedByIndex = stop.index
+        const journal = journalSnapshot(base, {
+          action,
+          targetHash,
+          delayMs: 0,
+          batchId,
+          index,
+          grantId,
+          accountMid,
+        })
+        const persisted = appendJournal(journal)
+        return callOnItem(withJournal(base, journal, persisted), normalized.target)
+      }
+      if (stop) {
+        results.push(makeCancelled(stop.code, stop.message))
+        continue
+      }
+      const before = await checkAuthorization(action, grantId)
+      if (!before.ok) {
+        const item = makeCancelled(before.code, before.message)
+        results.push(item)
+        stop = {
+          index,
+          code: before.code,
+          message: before.message,
+          reason: before.code === 'AUTHORIZATION_REVOKED' ? 'authorization' : 'auth',
+        }
+        continue
+      }
+      let open = breakerState()
+      if (open.open) {
+        const item = makeCancelled('CIRCUIT_OPEN', '限流熔断尚未恢复，未发送请求', {
+          breakerOpen: true,
+          breakerResumeAt: open.resumeAt,
+        })
+        results.push(item)
+        stop = { index, code: 'CIRCUIT_OPEN', message: '限流熔断尚未恢复' }
+        continue
+      }
+
+      const delayMs = jitter()
+      await sleep(delayMs)
+
+      // Re-check after the delay: a close during the jitter interval must cancel
+      // this item before it reaches the transport. Breaker and account are re-read too.
+      const after = await checkAuthorization(action, grantId)
+      if (!after.ok) {
+        const item = makeCancelled(after.code, after.message)
+        results.push(item)
+        stop = { index, code: after.code, message: after.message, reason: 'authorization' }
+        continue
+      }
+      open = breakerState()
+      if (open.open) {
+        const item = makeCancelled('CIRCUIT_OPEN', '限流熔断尚未恢复，未发送请求', {
+          breakerOpen: true,
+          breakerResumeAt: open.resumeAt,
+        })
+        results.push(item)
+        stop = { index, code: 'CIRCUIT_OPEN', message: '限流熔断尚未恢复' }
+        continue
+      }
+
+      // Account-layer intent logging happens here, after every authorization
+      // and breaker check and immediately before the transport call. A veto
+      // (durable intent could not be recorded) cancels this and remaining items.
+      if (typeof onEvent === 'function') {
+        let verdict = { ok: true }
+        try {
+          verdict = await onEvent({
+            type: 'before-send',
+            at: isoFromMillis(nowMillis(now())),
+            action,
+            index,
+            object: normalized.target,
+            targetHash,
+            delayMs,
+            batchId,
+            grantId,
+            accountMid,
+          })
+        } catch (cause) {
+          verdict = { ok: false, code: 'EVENT_HOOK_FAILED', message: cause instanceof Error ? cause.message : 'before-send hook failed' }
+        }
+        if (verdict && verdict.ok === false) {
+          const code = safeText(verdict.code) ?? 'EVENT_REJECTED'
+          const message = safeText(verdict.message) ?? '写入前事件处理失败，未发送请求'
+          const item = makeCancelled(code, message, { eventVeto: true })
+          results.push(item)
+          stop = { index, code, message, reason: 'event' }
+          continue
+        }
+      }
+
+      let response
+      let transportError = null
+      try {
+        response = await transport(requestBody({ action, target: normalized.target }, payload))
+      } catch (cause) {
+        transportError = cause
+      }
+      const interpreted = interpretTransport({ action, targetHash, response, transportError })
+      if (interpreted.data === undefined && isPlainObject(response) && response.data !== undefined) {
+        interpreted.data = response.data
+      }
+      const stopReason = interpreted.stopReason
+      delete interpreted.stopReason
+      const item = { index, ...interpreted, batchId, grantId }
+      const transportMetadata = safeTransportMetadata(response)
+      if (transportMetadata) item.transport = transportMetadata
+      const journal = journalSnapshot(item, {
+        action,
+        targetHash,
+        delayMs,
+        batchId,
+        index,
+        grantId,
+        accountMid,
+      })
+      const persisted = appendJournal(journal)
+      const finalized = withJournal(item, journal, persisted)
+      callOnItem(finalized, normalized.target)
+      if (typeof onEvent === 'function') {
+        try {
+          const verdict = await onEvent({
+            type: 'finalized',
+            at: isoFromMillis(nowMillis(now())),
+            action,
+            index,
+            object: normalized.target,
+            targetHash,
+            batchId,
+            grantId,
+            accountMid,
+            item: { ...finalized },
+            transport: transportMetadata,
+          })
+          if (verdict && verdict.ok === false) {
+            finalized.eventWarning = {
+              code: safeText(verdict.code) ?? 'FINALIZE_HOOK_FAILED',
+              message: safeText(verdict.message) ?? 'finalized hook reported a failure after the transport call',
+            }
+          }
+        } catch (cause) {
+          finalized.eventWarning = {
+            code: 'FINALIZE_HOOK_FAILED',
+            message: cause instanceof Error ? cause.message : 'finalized hook failed after the transport call',
+          }
+        }
+      }
+      results.push(finalized)
+
+      if (stopReason === 'rate_limit') {
+        stop = { index, code: 'CIRCUIT_OPEN', message: '上一项触发限流熔断，本批剩余项已取消', reason: 'rate_limit' }
+      } else if (stopReason === 'unknown') {
+        stop = { index, code: 'PREVIOUS_OUTCOME_UNKNOWN', message: '上一项结果未知，剩余项已取消且不会自动重试', reason: 'unknown' }
+      } else if (stopReason === 'unconfirmed') {
+        stop = { index, code: 'PREVIOUS_OUTCOME_UNCONFIRMED', message: '上一项未能确认结果，剩余项已取消且不会自动重试', reason: 'unconfirmed' }
+      } else if (stopReason === 'auth') {
+        stop = { index, code: item.code, message: '账号登录态或权限不可用，剩余项已取消', reason: 'auth' }
       }
     }
-    if (typeof transport !== 'function') {
-      return { ok: false, code: 'TRANSPORT_MISSING', requestSent: false }
-    }
+    return summarize({ action, batchId, grantId, results })
+  }
 
-    const delayMs = jitter()
-    const targetHash = sha256Hex(targetResult.serialized).slice(0, 20)
+  function enqueue(work) {
     queueDepth += 1
-    const task = queue.then(
-      () =>
-        execute({ action, target: targetResult.target, targetHash, payload, delayMs }).finally(
-          () => {
-            queueDepth = Math.max(0, queueDepth - 1)
-          },
-        ),
-      () =>
-        execute({ action, target: targetResult.target, targetHash, payload, delayMs }).finally(
-          () => {
-            queueDepth = Math.max(0, queueDepth - 1)
-          },
-        ),
-    )
+    const task = queue.then(work, work)
     queue = task.then(
       () => undefined,
       () => undefined,
     )
-    return task
+    return task.finally(() => {
+      queueDepth = Math.max(0, queueDepth - 1)
+    })
+  }
+
+  function envelopeFailure(code, message, extra = {}) {
+    return {
+      ok: false,
+      status: 'failed',
+      code,
+      ...(message ? { message } : {}),
+      requestSent: false,
+      results: [],
+      counts: { total: 0, succeeded: 0, failed: 0, cancelled: 0, unknown: 0, unconfirmed: 0, alreadyApplied: 0 },
+      retried: false,
+      ...extra,
+    }
+  }
+
+  function hasExplicitCredentialKey(value, seen = new WeakSet()) {
+    if (value === null || typeof value !== 'object') return false
+    if (seen.has(value)) return false
+    seen.add(value)
+    for (const [key, child] of Object.entries(value)) {
+      if (/csrf|sessdata|bili_jct|dedeuserid|ac_time_value|refresh_token|access_token|authorization/i.test(key)) return true
+      if (hasExplicitCredentialKey(child, seen)) return true
+    }
+    return false
+  }
+
+  function validatePayload(payload) {
+    if (payload === undefined) return { ok: true }
+    if (hasExplicitCredentialKey(payload)) {
+      return {
+        ok: false,
+        code: 'CREDENTIAL_IN_PAYLOAD',
+        message: 'credentials must never appear in a write payload',
+      }
+    }
+    const credentials = assertCredentialFree(payload, 'payload')
+    if (!credentials.ok) {
+      return {
+        ok: false,
+        code: 'CREDENTIAL_IN_PAYLOAD',
+        message: 'credentials must never appear in a write payload',
+        path: credentials.path,
+      }
+    }
+    try {
+      if (canonicalJson(payload).length > 8000) {
+        return { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'payload must stay under 8000 bytes' }
+      }
+    } catch (cause) {
+      return {
+        ok: false,
+        code: 'PAYLOAD_INVALID',
+        message: cause instanceof Error ? cause.message : 'payload cannot be serialized',
+      }
+    }
+    return { ok: true }
+  }
+
+  /**
+   * Ordered, single-action batch entrypoint. All input is validated before any
+   * request is queued; each item then passes its own pre-send authorization,
+   * breaker and jitter checks inside one serialized queue slot.
+   */
+  async function executeBatch(request = {}) {
+    const input = isPlainObject(request) ? request : {}
+    const onEvent = typeof input.onEvent === 'function' ? input.onEvent : typeof options.onEvent === 'function' ? options.onEvent : null
+    const onItem = typeof input.onItem === 'function' ? input.onItem : typeof options.onItem === 'function' ? options.onItem : null
+    if (currentGates.accountWrites !== true) {
+      return envelopeFailure('TOTAL_GATE_OFF', '账号写入总闸关闭，未发送请求', { gates: { ...currentGates } })
+    }
+    const action = input.action
+    if (typeof action !== 'string' || !WRITE_ACTIONS.includes(action)) {
+      return envelopeFailure('ACTION_NOT_ALLOWED', 'action is not in the authoritative allowlist', {
+        allowedActions: [...WRITE_ACTIONS],
+      })
+    }
+    if (!supportedActions.includes(action)) {
+      return envelopeFailure('UNSUPPORTED_TRANSPORT_ACTION', '当前账号 transport 不支持该写动作，未发送请求', {
+        action,
+        supportedActions: [...supportedActions],
+      })
+    }
+    if (!Array.isArray(input.objects)) {
+      return envelopeFailure('OBJECTS_REQUIRED', 'objects[] is required for a batch write')
+    }
+    if (input.objects.length === 0) {
+      return envelopeFailure('OBJECT_REQUIRED', 'at least one target object is required')
+    }
+    if (input.objects.length > MAX_BATCH_OBJECTS) {
+      return envelopeFailure('BATCH_TOO_LARGE', `a batch may contain at most ${MAX_BATCH_OBJECTS} objects`, {
+        maxObjects: MAX_BATCH_OBJECTS,
+        received: input.objects.length,
+      })
+    }
+    const normalized = []
+    for (let index = 0; index < input.objects.length; index += 1) {
+      const target = normalizeBatchTarget(input.objects[index])
+      if (!target.ok) {
+        return envelopeFailure(target.code, target.message, {
+          index,
+          ...(target.path ? { path: target.path } : {}),
+        })
+      }
+      normalized.push({
+        target: target.target,
+        serialized: target.serialized,
+        hash: sha256Hex(target.serialized).slice(0, 20),
+      })
+    }
+    const payloadResult = validatePayload(input.payload)
+    if (!payloadResult.ok) return envelopeFailure(payloadResult.code, payloadResult.message, payloadResult.path ? { path: payloadResult.path } : {})
+    const payload = input.payload
+
+    let idempotencyKey = null
+    if (input.idempotencyKey !== undefined && input.idempotencyKey !== null) {
+      if (typeof input.idempotencyKey !== 'string' || !input.idempotencyKey.trim() || input.idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+        return envelopeFailure('IDEMPOTENCY_KEY_INVALID', `idempotencyKey must be a non-empty string of at most ${MAX_IDEMPOTENCY_KEY_LENGTH} characters`)
+      }
+      idempotencyKey = input.idempotencyKey
+    }
+    const authorized = await checkAuthorization(action)
+    if (!authorized.ok) {
+      return envelopeFailure(authorized.code, authorized.message, {
+        ...(authorized.gates ? { gates: authorized.gates } : {}),
+        ...(authorized.authorization ? { authorization: authorized.authorization } : {}),
+      })
+    }
+    if (typeof transport !== 'function') {
+      return envelopeFailure('TRANSPORT_MISSING', '账号 transport 未配置，未发送请求')
+    }
+    // Re-read after async auth in case the gate was revoked meanwhile.
+    const afterAuth = await checkAuthorization(action, authorized.grantId)
+    if (!afterAuth.ok) return envelopeFailure(afterAuth.code, afterAuth.message, { gates: afterAuth.gates ?? { ...currentGates } })
+
+    const batchId = idGenerator()
+    let fingerprint = null
+    if (idempotencyKey !== null) {
+      fingerprint = sha256Hex(
+        canonicalJson({
+          action,
+          objects: normalized.map((item) => item.target),
+          payload: payload === undefined ? null : payload,
+        }),
+      )
+      let reserve
+      try {
+        reserve = idempotencyLedger.begin({
+          accountMid: authorized.accountMid,
+          key: idempotencyKey,
+          action,
+          fingerprint,
+          batchId,
+        })
+      } catch (cause) {
+        return envelopeFailure(cause?.code ?? 'IDEMPOTENCY_PERSIST_FAILED', cause instanceof Error ? cause.message : 'could not persist idempotency reservation')
+      }
+      if (reserve.state === 'conflict') {
+        return envelopeFailure('IDEMPOTENCY_CONFLICT', '该幂等键已用于不同动作或不同对象顺序')
+      }
+      if (reserve.state === 'in-progress') {
+        return envelopeFailure('IDEMPOTENCY_IN_PROGRESS', '相同幂等键的写入仍在执行，未重复发送')
+      }
+      if (reserve.state === 'unresolved') {
+        return envelopeFailure('IDEMPOTENCY_UNRESOLVED', '相同幂等键的上一笔结果未知或未确认，请先只读核对，不能直接重放')
+      }
+      if (reserve.state === 'replay') {
+        const stored = reserve.record.result
+        return {
+          ...(isPlainObject(stored) ? stored : {}),
+          ok: stored?.ok === true,
+          status: stored?.status ?? 'failed',
+          action,
+          batchId: reserve.record.batchId ?? batchId,
+          grantId: authorized.grantId,
+          results: Array.isArray(stored?.results) ? stored.results.map((item) => ({ ...item })) : [],
+          replayed: true,
+          requestSent: false,
+        }
+      }
+    }
+
+    let result
+    try {
+      result = await enqueue(() =>
+        runBatch({
+          action,
+          targets: normalized,
+          payload,
+          batchId,
+          grantId: authorized.grantId,
+          accountMid: authorized.accountMid,
+          onEvent,
+          onItem,
+        }),
+      )
+    } catch (cause) {
+      // An unexpected internal failure after reserving the key must stay
+      // unresolved rather than inviting a blind retry.
+      result = envelopeFailure('INTERNAL_ERROR', cause instanceof Error ? cause.message : 'unexpected batch failure', {
+        action,
+        batchId,
+        grantId: authorized.grantId,
+        results: [
+          {
+            index: 0,
+            action,
+            targetHash: normalized[0]?.hash ?? null,
+            ok: false,
+            status: 'unknown',
+            outcome: 'unknown',
+            code: 'INTERNAL_ERROR',
+            requestSent: 'unknown',
+            batchId,
+            grantId: authorized.grantId,
+          },
+        ],
+      })
+    }
+    if (idempotencyKey !== null) {
+      try {
+        idempotencyLedger.complete(authorized.accountMid, idempotencyKey, result)
+      } catch (cause) {
+        result.idempotencyPersisted = false
+        result.idempotencyWarning = cause instanceof Error ? cause.message : 'could not persist idempotency result'
+      }
+    }
+    return result
+  }
+
+  /**
+   * Legacy single-object entrypoint. Returns batch/summary fields flattened with
+   * the single item. Per-object confirmations are accepted for wire compatibility
+   * but ignored; the active grant is the only writes authority.
+   */
+  async function authorizeWrite(request = {}) {
+    const input = isPlainObject(request) ? request : {}
+    const object = input.object
+    let objects
+    let mappedCode = null
+    if (object === undefined || object === null) {
+      mappedCode = 'OBJECT_REQUIRED'
+    } else if (Array.isArray(object)) {
+      if (object.length === 0) mappedCode = 'OBJECT_REQUIRED'
+      else if (object.length > 1) mappedCode = 'ONE_OBJECT_ONLY'
+      else objects = [object[0]]
+    } else {
+      objects = [object]
+    }
+    if (mappedCode) {
+      return {
+        ok: false,
+        code: mappedCode,
+        message: mappedCode === 'ONE_OBJECT_ONLY' ? 'authorizeWrite 只执行一个对象；请用 executeBatch({action, objects}) 发送有序批量' : 'one target object is required',
+        requestSent: false,
+      }
+    }
+    const top = await executeBatch({
+      action: input.action,
+      objects,
+      ...(input.payload !== undefined ? { payload: input.payload } : {}),
+      ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
+      ...(input.mid !== undefined ? { mid: input.mid } : {}),
+    })
+    if (Array.isArray(top.results) && top.results.length === 1) {
+      const item = top.results[0]
+      const single = { ...top, ...item }
+      delete single.results
+      delete single.index
+      return single
+    }
+    return { ...top }
+  }
+
+  function markReconciled(input = {}) {
+    const request = isPlainObject(input) ? input : {}
+    const key = request.idempotencyKey ?? request.key
+    const mid = positiveMid(request.mid ?? request.accountMid)
+    if (!key) return { ok: false, code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'idempotencyKey is required' }
+    if (request.resolution !== 'applied' && request.resolution !== 'not-applied' && request.resolution !== 'unresolved') {
+      return { ok: false, code: 'IDEMPOTENCY_RESOLUTION_REQUIRED', message: 'resolution must be applied, not-applied or unresolved' }
+    }
+    // Reconciliation never permits a resend: unknown keys remain replay-blocked
+    // after being marked, because the stored terminal result is still unknown.
+    const lookupMid = mid ?? idempotencyLedger.records.find((record) => record.key === key)?.accountMid
+    if (!lookupMid) return { ok: false, code: 'IDEMPOTENCY_KEY_NOT_FOUND', message: 'no idempotency record matches this key' }
+    try {
+      const record = idempotencyLedger.markReconciled({ accountMid: lookupMid, idempotencyKey: key, resolution: request.resolution })
+      return { ok: true, record: { ...record, result: undefined } }
+    } catch (cause) {
+      return { ok: false, code: cause?.code ?? 'IDEMPOTENCY_RECONCILE_FAILED', message: cause instanceof Error ? cause.message : String(cause) }
+    }
   }
 
   function status() {
@@ -637,16 +1557,28 @@ export function createGatekeeper(options = {}) {
       gates: { ...currentGates },
       actions: [...supportedActions],
       declaredActions: [...WRITE_ACTIONS],
+      authorization: getGrantStatus(),
       breaker: breakerState(),
       queueDepth,
       transportConfigured: typeof transport === 'function',
       journalEntries: journalEntries.length,
+      idempotencyRecords: idempotencyLedger.count(),
     }
   }
 
   function updateGate(gate, value) {
-    // Persist first, then switch the effective value. A failed disk write must
-    // not leave memory enabled while the file still says disabled.
+    if (gate === 'accountWrites') {
+      if (value === true) {
+        throw new GateError(
+          'TWO_STEP_REQUIRED',
+          '启用账号写入必须依次调用 beginGrant 和 confirmGrant 完成后端记录的两次确认，不能直接打开总闸',
+          { gate },
+        )
+      }
+      const revoked = revokeGrant({ reason: 'user' })
+      return { ...currentGates }
+    }
+    // Persist first, then switch the effective value for the ordinary gates.
     const next = setGate(currentGates, gate, value)
     if (gatesPath) {
       try {
@@ -665,14 +1597,23 @@ export function createGatekeeper(options = {}) {
 
   return {
     authorizeWrite,
+    executeBatch,
     status,
     getGates: () => ({ ...currentGates }),
     setGate: updateGate,
+    getGrantStatus,
+    grantStatus,
+    beginGrant,
+    confirmGrant,
+    revokeGrant,
+    markReconciled,
+    resolveIdempotency: markReconciled,
     resetBreaker() {
       breaker = { open: false, status: null, openedAt: null, resumeAt: null }
       return breakerState()
     },
     getJournal: () => journalEntries.map((entry) => ({ ...entry })),
     actions: supportedActions,
+    lastRevocation: () => (lastRevocation ? { ...lastRevocation } : null),
   }
 }

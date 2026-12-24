@@ -20,11 +20,13 @@ import { resolvePaths } from '../src/paths.js'
 import { createStore } from '../src/store.js'
 import { isAuthStop, isRateLimit, stopCodeOf, stopDelayMs } from '../src/error-codes.js'
 import {
+  advanceFixedGrid,
   applyWatchRulesPatch,
   createWatch,
   defaultWatchRules,
   defaultWatchState,
   nextRunAtFor,
+  normalizeWatchRules,
 } from '../src/watch.js'
 
 const BVID = 'BV1cZWu6ZENJ'
@@ -46,11 +48,18 @@ function tempDir(t) {
 }
 
 function watchRules(overrides = {}) {
-  return {
+  const rules = {
     ...defaultWatchRules(),
     ...overrides,
     folders: { ...(overrides.folders ?? {}) },
   }
+  if (Object.prototype.hasOwnProperty.call(overrides, 'intervalMinutes')) {
+    const active = rules.intervalMinutes > 0
+    rules.enabled = active
+    rules.autoRun = active
+    rules.schedule = active ? { kind: 'every', minutes: rules.intervalMinutes } : null
+  }
+  return rules
 }
 
 function watchState(folders = {}) {
@@ -121,6 +130,18 @@ function makeEnv(t, options = {}) {
     },
   }
   const warnings = []
+  const timerJobs = []
+  let nextTimerId = 0
+  const fakeSetTimeout = options.setTimeout ?? ((fn, delay) => {
+    nextTimerId += 1
+    const job = { id: nextTimerId, fn, at: clock + Math.max(0, Number(delay) || 0), cleared: false, fired: false }
+    timerJobs.push(job)
+    return job.id
+  })
+  const fakeClearTimeout = options.clearTimeout ?? ((id) => {
+    const job = timerJobs.find((entry) => entry.id === id)
+    if (job) job.cleared = true
+  })
   const watch = createWatch({
     store,
     account,
@@ -129,6 +150,8 @@ function makeEnv(t, options = {}) {
     now,
     sleep: async () => {},
     random: () => 0.5,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
     logger: { warn: (message) => warnings.push(String(message)) },
   })
   t.after(() => watch.dispose())
@@ -161,6 +184,7 @@ function makeEnv(t, options = {}) {
     warnings,
     syncCalls,
     runCalls,
+    timerJobs,
     now,
     advance(milliseconds) {
       clock += milliseconds
@@ -168,6 +192,22 @@ function makeEnv(t, options = {}) {
     saveFolder,
     readState,
     readRulesFile,
+    async settle() {
+      for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve))
+    },
+    // Advance the fake clock, then fire every timer that became due. Timers
+    // created by those callbacks for a future grid slot remain pending.
+    async tick(milliseconds) {
+      clock += milliseconds
+      for (let guard = 0; guard < 30; guard += 1) {
+        await this.settle()
+        const job = timerJobs.find((entry) => !entry.cleared && !entry.fired && entry.at <= clock)
+        if (!job) break
+        job.fired = true
+        job.fn()
+      }
+      await this.settle()
+    },
   }
 }
 
@@ -180,12 +220,15 @@ test('rules default, invalid patches are rejected and folders deep-merge', (t) =
   const watch = env.watch
   const rules = watch.getRules()
   assert.equal(rules.enabled, false)
-  assert.equal(rules.mode, 'allowlist')
+  assert.equal(rules.autoRun, false)
+  assert.equal(rules.intervalMinutes, 0)
+  assert.equal(rules.mode, 'all', 'deprecated alias no longer decides selection')
   assert.deepEqual(rules.folders, {})
-  assert.equal(rules.newFolderDefault, 'off')
+  assert.equal(rules.newFolderDefault, 'on')
   assert.equal(rules.onboard, 'mark-seen')
   assert.equal(rules.maxPerRun, 2)
   assert.equal(rules.schedule, null)
+  assert.equal(rules.migrationNotice, null)
 
   const invalidPatches = [
     [],
@@ -194,12 +237,18 @@ test('rules default, invalid patches are rejected and folders deep-merge', (t) =
     { newFolderDefault: 'maybe' },
     { onboard: 'backfill' },
     { maxPerRun: 0 },
-    { maxPerRun: 21 },
+    { maxPerRun: 100 },
     { maxPerRun: 2.5 },
+    { intervalMinutes: -1 },
+    { intervalMinutes: 0.5 },
+    { intervalMinutes: 4321 },
+    { intervalMinutes: '30' },
+    { intervalMinutes: 0, autoRun: true },
+    { autoRun: true },
     { folders: { 'fav_1': { autoNote: true } } },
     { folders: { 'abc': { autoNote: true } } },
     { folders: { '3670210175': { autoNote: 'yes' } } },
-    { folders: { '3670210175': { autoNote: true, maxPerRun: 99 } } },
+    { folders: { '3670210175': { autoNote: true, maxPerRun: 100 } } },
     { schedule: { kind: 'daily', time: '25:00' } },
     { schedule: { kind: 'daily', time: '09:00', timeZone: 'Mars/Olympus' } },
     { schedule: { kind: 'every', hours: 0 } },
@@ -240,7 +289,7 @@ test('rules are persisted atomically next to the local state', (t) => {
   assert.equal(result.ok, true)
   const persisted = env.readRulesFile()
   assert.equal(persisted.maxPerRun, 3)
-  assert.equal(persisted.schemaVersion, 1)
+  assert.equal(persisted.schemaVersion, 2)
   assert.equal(typeof persisted.updatedAt, 'string')
   const raw = fs.readFileSync(env.paths.watchRulesFile, 'utf8')
   assert.equal(raw.includes('\n'), true)
@@ -251,11 +300,11 @@ test('rules are persisted atomically next to the local state', (t) => {
 // Selection and cycling
 // ---------------------------------------------------------------------------
 
-test('allowlist only syncs selected folders; unselected folders are untouched', async (t) => {
+test('automatic polling defaults on per folder; an explicit opt-out is untouched', async (t) => {
   const env = makeEnv(t, {
     rules: watchRules({
+      intervalMinutes: 60,
       folders: {
-        '3670210175': { autoNote: true },
         '3357625975': { autoNote: false },
       },
     }),
@@ -263,9 +312,9 @@ test('allowlist only syncs selected folders; unselected folders are untouched', 
   env.saveFolder('3670210175', [BVID])
   env.saveFolder('3357625975', [OTHER])
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: false })
   assert.equal(result.ok, true)
-  assert.deepEqual(env.syncCalls, [{ folderId: 3670210175 }])
+  assert.deepEqual(env.syncCalls, [], 'scheduled polling never implicitly syncs favourites')
   assert.equal(env.runCalls.length, 0, 'first run only records a baseline')
   const state = env.readState()
   assert.equal(state.folders.fav_3670210175.initialized, true)
@@ -274,7 +323,7 @@ test('allowlist only syncs selected folders; unselected folders are untouched', 
 
 test('first run marks the existing folder as seen without generating notes', async (t) => {
   const env = makeEnv(t, {
-    rules: watchRules({ folders: { '3670210175': { autoNote: true } } }),
+    rules: watchRules({ intervalMinutes: 60 }),
   })
   env.saveFolder('3670210175', [BVID, OTHER])
 
@@ -289,7 +338,7 @@ test('first run marks the existing folder as seen without generating notes', asy
   assert.equal(preview.folders[0].initializing, true)
   assert.equal(preview.folders[0].backlog, 2)
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: false })
   assert.equal(result.ok, true)
   assert.deepEqual(result.noted, [])
   assert.deepEqual(result.planned, [])
@@ -312,15 +361,15 @@ test('first run marks the existing folder as seen without generating notes', asy
 
 test('a new entry after the baseline runs once with allowDemo:false', async (t) => {
   const env = makeEnv(t, {
-    rules: watchRules({ folders: { '3670210175': { autoNote: true } } }),
+    rules: watchRules({ intervalMinutes: 60 }),
   })
   env.saveFolder('3670210175', [BVID])
-  await env.watch.runCycle({ manual: true })
+  await env.watch.runCycle({ manual: false })
   assert.equal(env.runCalls.length, 0)
 
   env.saveFolder('3670210175', [NEW, BVID])
   env.advance(1000)
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: false })
   assert.equal(result.ok, true)
   assert.equal(env.runCalls.length, 1)
   assert.deepEqual(env.runCalls[0], { request: NEW, allowDemo: false })
@@ -331,7 +380,7 @@ test('a new entry after the baseline runs once with allowDemo:false', async (t) 
   assert.equal(state.folders.fav_3670210175.knownBvids.includes(NEW), true)
   assert.equal(state.folders.fav_3670210175.lastResult.noted, 1)
 
-  const again = await env.watch.runCycle({ manual: true })
+  const again = await env.watch.runCycle({ manual: false })
   assert.equal(env.runCalls.length, 1, 'known BVIDs are never processed twice')
   assert.deepEqual(again.noted, [])
 })
@@ -557,7 +606,7 @@ test('a scheduled cycle honours enabled:false and manual ignores it', async (t) 
   assert.equal(manual.noted.length, 1)
 })
 
-test('backfill processes an uninitialised folder instead of marking it seen', async (t) => {
+test('manual backfill processes an uninitialised folder without consuming the automatic baseline', async (t) => {
   const env = makeEnv(t, {
     rules: watchRules({ folders: { '3670210175': { autoNote: true } } }),
   })
@@ -571,13 +620,14 @@ test('backfill processes an uninitialised folder instead of marking it seen', as
   )
   assert.equal(result.noted.length, 2)
   const state = env.readState()
-  assert.equal(state.folders.fav_3670210175.initialized, true)
+  assert.equal(state.folders.fav_3670210175.initialized, false)
   assert.deepEqual(state.folders.fav_3670210175.knownBvids, [NEW, OTHER])
 })
 
-test('all mode follows newFolderDefault and still excludes autoNote:false', async (t) => {
+test('deprecated mode/newFolderDefault do not decide selection; explicit false still excludes', async (t) => {
   const env = makeEnv(t, {
     rules: watchRules({
+      intervalMinutes: 60,
       mode: 'all',
       newFolderDefault: 'off',
       folders: { '111': { autoNote: false } },
@@ -595,21 +645,25 @@ test('all mode follows newFolderDefault and still excludes autoNote:false', asyn
   env.saveFolder('222', [OTHER])
   env.saveFolder('333', [THIRD])
 
-  const off = await env.watch.runCycle({ manual: true })
-  assert.equal(off.ok, true)
-  assert.equal(env.runCalls.length, 0, 'newFolderDefault:off skips unconfigured folders')
-
-  env.watch.setRules({ newFolderDefault: 'on' })
-  env.advance(1000)
-  const on = await env.watch.runCycle({ manual: true })
-  assert.equal(on.ok, true)
+  const first = await env.watch.runCycle({ manual: false })
+  assert.equal(first.ok, true)
   assert.deepEqual(
     env.runCalls.map((call) => call.request).sort(),
     [OTHER, THIRD].sort(),
+    'missing folder rules default to selected even under the legacy off/allowlist globals',
   )
+
+  env.watch.setRules({ newFolderDefault: 'on' })
+  env.advance(1000)
+  env.watch.setRules({ mode: 'allowlist' })
+  env.saveFolder('222', [OTHER, NEW])
+  env.saveFolder('111', [NEW])
+  const second = await env.watch.runCycle({ manual: false })
+  assert.equal(second.ok, true)
+  assert.deepEqual(env.runCalls.map((call) => call.request).slice(2), [NEW])
 })
 
-test('folderRows reports the effective autoNote for unconfigured folders', async (t) => {
+test('folderRows reports default-true autoNote and ignores legacy global defaults', async (t) => {
   const env = makeEnv(t, {
     rules: watchRules({
       mode: 'all',
@@ -628,8 +682,8 @@ test('folderRows reports the effective autoNote for unconfigured folders', async
   let current = await rows()
   assert.equal(current['111'].autoNote, false)
   assert.equal(current['111'].selected, false)
-  assert.equal(current['222'].autoNote, false)
-  assert.equal(current['222'].selected, false)
+  assert.equal(current['222'].autoNote, true)
+  assert.equal(current['222'].selected, true)
 
   env.watch.setRules({ newFolderDefault: 'on' })
   current = await rows()
@@ -640,8 +694,8 @@ test('folderRows reports the effective autoNote for unconfigured folders', async
 
   env.watch.setRules({ mode: 'allowlist' })
   current = await rows()
-  assert.equal(current['222'].autoNote, false)
-  assert.equal(current['222'].selected, false)
+  assert.equal(current['222'].autoNote, true)
+  assert.equal(current['222'].selected, true)
 })
 
 test('preview with folderIds + refresh syncs only those folders', async (t) => {
@@ -694,69 +748,121 @@ test('a targeted preview stops on AUTH_REQUIRED and records it', async (t) => {
 // Time plans
 // ---------------------------------------------------------------------------
 
-test('nextRunAtFor computes every/daily plans and disabled means no timer', () => {
+test('nextRunAtFor uses minute intervals; legacy daily plans are paused with a notice', () => {
   const now = new Date('2026-12-13T03:00:00.000Z')
   assert.equal(nextRunAtFor({ enabled: false, schedule: { kind: 'every', hours: 2 } }, now), null)
   assert.equal(nextRunAtFor({ enabled: true, schedule: null }, now), null)
   assert.equal(
     nextRunAtFor({ enabled: true, schedule: { kind: 'every', hours: 2 } }, now),
     '2026-12-13T05:00:00.000Z',
+    'a compatible legacy every-hours value converts to minutes',
   )
-  // 11:00 in Asia/Shanghai: 09:00 already passed, so the next run is tomorrow.
   assert.equal(
-    nextRunAtFor(
-      { enabled: true, schedule: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' } },
-      now,
-    ),
-    '2026-12-14T01:00:00.000Z',
+    nextRunAtFor({ intervalMinutes: 30 }, now),
+    '2026-12-13T03:30:00.000Z',
   )
-  // 12:00 local is later the same day.
   assert.equal(
-    nextRunAtFor(
-      { enabled: true, schedule: { kind: 'daily', time: '12:00', timeZone: 'Asia/Shanghai' } },
-      now,
-    ),
-    '2026-12-13T04:00:00.000Z',
+    nextRunAtFor({ intervalMinutes: 4320 }, now),
+    '2026-12-16T03:00:00.000Z',
   )
+  const daily = {
+    schemaVersion: 1,
+    enabled: true,
+    schedule: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' },
+  }
+  assert.equal(nextRunAtFor(daily, now), null)
+  const migrated = normalizeWatchRules(daily, () => now)
+  assert.equal(migrated.intervalMinutes, 0)
+  assert.equal(migrated.enabled, false)
+  assert.equal(migrated.migrationNotice.code, 'WATCH_OLD_SCHEDULE_REQUIRES_RESET')
+  assert.deepEqual(migrated.migrationNotice.previousSchedule, {
+    kind: 'daily',
+    time: '09:00',
+    timeZone: 'Asia/Shanghai',
+  })
 })
 
-test('setRules reschedules the timer and start only catches up once', (t) => {
+test('the fixed grid advances from its previous slot and coalesces missed slots', () => {
+  assert.equal(
+    advanceFixedGrid('2026-12-13T03:00:00.000Z', 60, new Date('2026-12-13T03:00:00.000Z')),
+    '2026-12-13T04:00:00.000Z',
+  )
+  assert.equal(
+    advanceFixedGrid('2026-12-13T03:00:00.000Z', 60, new Date('2026-12-13T03:00:20.000Z')),
+    '2026-12-13T04:00:00.000Z',
+    'a late callback keeps the original grid',
+  )
+  assert.equal(
+    advanceFixedGrid('2026-12-13T03:00:00.000Z', 60, new Date('2026-12-13T07:10:00.000Z')),
+    '2026-12-13T08:00:00.000Z',
+    'several missed hours collapse into the first future slot',
+  )
+  assert.equal(advanceFixedGrid('bad', 60, new Date()), null)
+  assert.equal(advanceFixedGrid('2026-12-13T03:00:00.000Z', 0, new Date()), null)
+})
+
+test('setRules re-anchors only when the interval changes and start is idempotent', (t) => {
   const env = makeEnv(t, {
-    rules: watchRules({
-      enabled: true,
-      schedule: { kind: 'every', hours: 2 },
-    }),
+    rules: watchRules({ intervalMinutes: 120 }),
   })
   const status = env.watch.start()
   assert.equal(status.enabled, true)
+  assert.equal(status.autoRun, true)
+  assert.equal(status.intervalMinutes, 120)
   assert.equal(status.running, false)
+  assert.equal(status.manualRunning, false)
   assert.equal(status.nextRunAt, '2026-12-13T05:00:00.000Z')
-  // start() is idempotent.
   assert.equal(env.watch.start().nextRunAt, status.nextRunAt)
 
-  const updated = env.watch.setRules({ schedule: { kind: 'every', hours: 4 } })
+  const updated = env.watch.setRules({ intervalMinutes: 240 })
   assert.equal(updated.ok, true)
+  assert.equal(updated.intervalChanged, true)
   assert.equal(updated.nextRunAt, '2026-12-13T07:00:00.000Z')
   assert.equal(env.watch.getStatus().nextRunAt, '2026-12-13T07:00:00.000Z')
+
+  env.advance(10 * 60 * 1000)
+  // Saving selection or caps is not a cadence edit: the 07:00 grid stays.
+  const selectionOnly = env.watch.setRules({ maxPerRun: 7, folders: { '111': { autoNote: false } } })
+  assert.equal(selectionOnly.ok, true)
+  assert.equal(selectionOnly.intervalChanged, false)
+  assert.equal(selectionOnly.nextRunAt, '2026-12-13T07:00:00.000Z')
+  assert.equal(env.watch.getStatus().nextRunAt, '2026-12-13T07:00:00.000Z')
+
+  // Explicitly resubmitting the same interval also leaves the plan alone.
+  const sameInterval = env.watch.setRules({ intervalMinutes: 240 })
+  assert.equal(sameInterval.intervalChanged, false)
+  assert.equal(sameInterval.nextRunAt, '2026-12-13T07:00:00.000Z')
 
   env.watch.dispose()
   assert.equal(env.watch.getStatus().nextRunAt, '2026-12-13T07:00:00.000Z')
 })
 
-test('start catches up a missed run once, five seconds later', (t) => {
+test('start catches up a missed grid once, five seconds later, then resumes the grid', async (t) => {
   const env = makeEnv(t, {
-    rules: watchRules({ enabled: true, schedule: { kind: 'every', hours: 1 } }),
+    rules: watchRules({ intervalMinutes: 60 }),
     state: {
-      ...watchState(),
+      ...watchState({ fav_3670210175: folderState([]) }),
       nextRunAt: '2026-12-13T02:00:00.000Z',
     },
   })
+  env.saveFolder('3670210175', [NEW])
   env.watch.start()
   assert.equal(
     env.watch.catchUpScheduledAt,
     new Date(Date.parse(FIXED_NOW) + 5000).toISOString(),
   )
+  await env.tick(5000)
+  assert.deepEqual(env.runCalls.map((call) => call.request), [NEW])
+  const state = env.readState()
+  assert.equal(state.autoGridAt, '2026-12-13T04:00:00.000Z')
+  assert.equal(state.nextRunAt, '2026-12-13T04:00:00.000Z')
+
+  await env.tick(60 * 60 * 1000 - 5000)
+  assert.deepEqual(env.runCalls.map((call) => call.request), [NEW], 'nothing new to note yet')
+  assert.equal(env.readState().autoGridAt, '2026-12-13T05:00:00.000Z')
 })
+
+
 
 // ---------------------------------------------------------------------------
 // Folder listing
@@ -811,12 +917,15 @@ test('defaultWatchRules/defaultWatchState are fresh objects', () => {
   first.folders['111'] = { autoNote: true }
   assert.deepEqual(defaultWatchRules().folders, {})
   assert.deepEqual(defaultWatchState(), {
-    schemaVersion: 1,
+    schemaVersion: 2,
     folders: {},
     lastCycleAt: null,
     lastCycle: null,
     nextRunAt: null,
     lastReconcileAt: null,
+    autoGridAt: null,
+    autoScheduleMinutes: null,
+    holdUntilAt: null,
   })
   const merged = applyWatchRulesPatch(
     defaultWatchRules(),
@@ -881,8 +990,7 @@ test('stop codes are recognised in every failure shape', () => {
 test('a 412 from the sync stops the cycle before the next folder and defers it', async (t) => {
   const env = makeEnv(t, {
     rules: watchRules({
-      enabled: true,
-      schedule: { kind: 'every', hours: 1 },
+      intervalMinutes: 60,
       folders: { '111': { autoNote: true }, '222': { autoNote: true } },
     }),
     sync: (input) =>
@@ -893,7 +1001,7 @@ test('a 412 from the sync stops the cycle before the next folder and defers it',
   env.saveFolder('111', [NEW])
   env.saveFolder('222', [OTHER])
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: true, refresh: true })
   assert.equal(result.ok, true)
   assert.deepEqual(env.syncCalls, [{ folderId: 111 }])
   assert.equal(result.stoppedBy, 'RATE_LIMITED')
@@ -916,7 +1024,7 @@ test('a stop without a schedule reports the hold without inventing a plan', asyn
   })
   env.saveFolder('3670210175', [NEW])
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: true, refresh: true })
   assert.equal(result.ok, true)
   assert.equal(result.stoppedBy, 'RATE_LIMITED')
   assert.equal(env.runCalls.length, 0)
@@ -1031,7 +1139,7 @@ test('dryRun never syncs unless refresh is explicit, and writes nothing either w
 
 test('the first preview and the run agree: a baseline is not a plan', async (t) => {
   const env = makeEnv(t, {
-    rules: watchRules({ folders: { '3670210175': { autoNote: true } } }),
+    rules: watchRules({ intervalMinutes: 60, folders: { '3670210175': { autoNote: true } } }),
   })
   env.saveFolder('3670210175', [BVID, OTHER, THIRD])
 
@@ -1045,7 +1153,7 @@ test('the first preview and the run agree: a baseline is not a plan', async (t) 
   assert.equal(row.backlog, 3)
   assert.equal(row.initializing, true)
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: false })
   assert.equal(result.ok, true)
   assert.deepEqual(result.planned, [])
   assert.deepEqual(result.noted, [])
@@ -1193,43 +1301,25 @@ test('a valid future nextRetryAt still holds the retry back', async (t) => {
 // Daily plan across DST and odd offsets (PIPE-03)
 // ---------------------------------------------------------------------------
 
-test('daily plans follow local calendar days across DST and odd offsets', () => {
-  const at = (iso) => new Date(iso)
-  const daily = (time, timeZone) => ({ enabled: true, schedule: { kind: 'daily', time, timeZone } })
-
-  // US spring forward (2027-03-14 02:00 EST -> 03:00 EDT): 02:30 does not
-  // exist, so the reading moves forward with the gap instead of landing at
-  // 01:30 local like a 24-hour offset would.
-  assert.equal(
-    nextRunAtFor(daily('02:30', 'America/New_York'), at('2027-03-13T12:00:00Z')),
-    '2027-03-14T07:30:00.000Z',
-  )
-  // 09:00 the day after the switch is 23 hours later, not 24.
-  assert.equal(
-    nextRunAtFor(daily('09:00', 'America/New_York'), at('2027-03-13T14:00:00Z')),
-    '2027-03-14T13:00:00.000Z',
-  )
-  // +05:45 zone: the offset is not a whole hour.
-  assert.equal(
-    nextRunAtFor(daily('09:00', 'Asia/Kathmandu'), at('2027-01-05T03:00:00Z')),
-    '2027-01-05T03:15:00.000Z',
-  )
-  // 30-minute DST (Australia/Lord_Howe): 02:15 does not exist on the switch
-  // day and resolves forward to 02:45 with the new offset.
-  assert.equal(
-    nextRunAtFor(daily('02:15', 'Australia/Lord_Howe'), at('2027-10-02T12:00:00Z')),
-    '2027-10-02T15:45:00.000Z',
-  )
-  // Fall back (2027-11-07 01:30 occurs twice): the first reading wins.
-  assert.equal(
-    nextRunAtFor(daily('01:30', 'America/New_York'), at('2027-11-06T12:00:00Z')),
-    '2027-11-07T05:30:00.000Z',
-  )
+test('legacy daily plans are paused with a reset notice instead of becoming rolling intervals', () => {
+  const now = new Date('2027-03-13T14:00:00.000Z')
+  for (const schedule of [
+    { kind: 'daily', time: '09:00', timeZone: 'America/New_York' },
+    { kind: 'daily', time: '09:00', timeZone: 'Asia/Kathmandu' },
+    { kind: 'daily', time: '02:15', timeZone: 'Australia/Lord_Howe' },
+  ]) {
+    assert.equal(nextRunAtFor({ enabled: true, schedule }, now), null)
+    const rules = normalizeWatchRules({ schemaVersion: 1, enabled: true, schedule }, () => now)
+    assert.equal(rules.intervalMinutes, 0)
+    assert.deepEqual(rules.migrationNotice.previousSchedule, schedule)
+    assert.equal(rules.migrationNotice.code, 'WATCH_OLD_SCHEDULE_REQUIRES_RESET')
+  }
 })
 
-test('preview, dryRun and the real run agree on one plan', async (t) => {
+test('preview, dryRun and the real automatic run agree on one plan', async (t) => {
   const env = makeEnv(t, {
     rules: watchRules({
+      intervalMinutes: 60,
       maxPerRun: 3,
       folders: { '111': { autoNote: true, maxPerRun: 2 }, '222': { autoNote: true } },
     }),
@@ -1240,7 +1330,7 @@ test('preview, dryRun and the real run agree on one plan', async (t) => {
 
   const preview = await env.watch.preview({})
   const dry = await env.watch.runCycle({ dryRun: true, manual: true })
-  const real = await env.watch.runCycle({ manual: true })
+  const real = await env.watch.runCycle({ manual: false })
 
   assert.equal(preview.totalNew, 3)
   assert.equal(dry.planned.length, preview.totalNew)
@@ -1250,7 +1340,7 @@ test('preview, dryRun and the real run agree on one plan', async (t) => {
     real.noted.map((row) => row.bvid),
   )
   assert.equal(dry.refreshed, false)
-  assert.equal(real.refreshed, true)
+  assert.equal(real.refreshed, false, 'ordinary runs only read the local index')
   // The same BVID in the second folder is skipped after it succeeded in the
   // first one, and that skip is visible in the real cycle only.
   assert.deepEqual(

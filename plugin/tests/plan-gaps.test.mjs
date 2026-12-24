@@ -14,7 +14,8 @@ import { API_PATH, HTTP_ACTIONS, createApiHandler, describeSettings } from '../s
 import { createStore } from '../src/store.js'
 import { resolvePaths } from '../src/paths.js'
 import { createOrchestrator } from '../src/orchestrator.js'
-import { createWatch, collectionsSettingsOf, defaultWatchState } from '../src/watch.js'
+import { createWatch, defaultWatchRules, defaultWatchState } from '../src/watch.js'
+import { migrateCollectionsConfig } from '../src/collection-autosync.js'
 import { pruneSnapshots, writeSnapshotFiles } from '../src/snapshots.js'
 import { validateNote } from '../src/contracts.js'
 import {
@@ -626,15 +627,26 @@ test('G1 prune_snapshots HTTP: preview, confirm, invalid confirm and configured 
 test('G4/G1 describeSettings defaults and set_settings validate snapshot.retentionDays and collections.*', async (t) => {
   const defaults = describeSettings({})
   assert.equal(defaults.snapshot.retentionDays, 30)
-  assert.deepEqual(defaults.collections, { reconcileOnCycle: true, syncMaxAgeMinutes: 30 })
-  assert.deepEqual(collectionsSettingsOf({}), { reconcileOnCycle: true, syncMaxAgeMinutes: 30 })
-  assert.deepEqual(
-    collectionsSettingsOf({ collections: { reconcileOnCycle: false, syncMaxAgeMinutes: 1440 } }),
-    { reconcileOnCycle: false, syncMaxAgeMinutes: 1440 },
+  assert.deepEqual(defaults.collections, {
+    autoSyncMinutes: 30,
+    reconcileOnCycle: true,
+    syncMaxAgeMinutes: 30,
+  })
+  // Canonical autoSyncMinutes wins; legacy TTL fields migrate into it.
+  assert.equal(migrateCollectionsConfig({}).autoSyncMinutes, 30)
+  assert.equal(migrateCollectionsConfig({ collections: { autoSyncMinutes: 0 } }).autoSyncMinutes, 0)
+  assert.equal(migrateCollectionsConfig({ collections: { autoSyncMinutes: 4320 } }).autoSyncMinutes, 4320)
+  assert.equal(
+    migrateCollectionsConfig({ collections: { reconcileOnCycle: false, syncMaxAgeMinutes: 60 } }).autoSyncMinutes,
+    0,
   )
-  assert.deepEqual(
-    collectionsSettingsOf({ collections: { reconcileOnCycle: 'x', syncMaxAgeMinutes: 0 } }),
-    { reconcileOnCycle: true, syncMaxAgeMinutes: 30 },
+  assert.equal(
+    migrateCollectionsConfig({ collections: { reconcileOnCycle: true, syncMaxAgeMinutes: 60 } }).autoSyncMinutes,
+    60,
+  )
+  assert.equal(
+    migrateCollectionsConfig({ collections: { autoSyncMinutes: 4321, syncMaxAgeMinutes: 60 } }).autoSyncMinutes,
+    30,
   )
 
   const patches = []
@@ -653,17 +665,40 @@ test('G4/G1 describeSettings defaults and set_settings validate snapshot.retenti
 
   const saved = await invokeAction(host.handler, 'set_settings', {
     snapshot: { retentionDays: 7 },
-    collections: { reconcileOnCycle: false, syncMaxAgeMinutes: 15 },
+    collections: { autoSyncMinutes: 15 },
   })
   assert.equal(saved.body.ok, true, JSON.stringify(saved.body))
   assert.deepEqual(patches, [
-    { snapshot: { retentionDays: 7 }, collections: { reconcileOnCycle: false, syncMaxAgeMinutes: 15 } },
+    { snapshot: { retentionDays: 7 }, collections: { autoSyncMinutes: 15 } },
   ])
   assert.equal(saved.body.data.settings.snapshot.retentionDays, 7)
-  assert.deepEqual(saved.body.data.settings.collections, {
-    reconcileOnCycle: false,
-    syncMaxAgeMinutes: 15,
+  assert.equal(saved.body.data.settings.collections.autoSyncMinutes, 15)
+  assert.equal(saved.body.data.settings.collections.reconcileOnCycle, true)
+
+  // A canonical 0 is the off switch and is mirrored by the derived flag.
+  const savedOff = await invokeAction(host.handler, 'set_settings', {
+    collections: { autoSyncMinutes: 0 },
   })
+  assert.equal(savedOff.body.ok, true, JSON.stringify(savedOff.body))
+  assert.deepEqual(patches.at(-1), { collections: { autoSyncMinutes: 0 } })
+  assert.equal(savedOff.body.data.settings.collections.autoSyncMinutes, 0)
+  assert.equal(savedOff.body.data.settings.collections.reconcileOnCycle, false)
+
+  // Legacy fields are accepted and migrated into the one canonical field.
+  const legacyAge = await invokeAction(host.handler, 'set_settings', {
+    collections: { reconcileOnCycle: true, syncMaxAgeMinutes: 45 },
+  })
+  assert.equal(legacyAge.body.ok, true, JSON.stringify(legacyAge.body))
+  assert.deepEqual(patches.at(-1), { collections: { autoSyncMinutes: 45 } })
+  assert.equal(legacyAge.body.data.settings.collections.autoSyncMinutes, 45)
+  assert.equal(legacyAge.body.data.settings.collections.reconcileOnCycle, true)
+  const legacyOff = await invokeAction(host.handler, 'set_settings', {
+    collections: { reconcileOnCycle: false, syncMaxAgeMinutes: 15 },
+  })
+  assert.equal(legacyOff.body.ok, true, JSON.stringify(legacyOff.body))
+  assert.deepEqual(patches.at(-1), { collections: { autoSyncMinutes: 0 } })
+  assert.equal(legacyOff.body.data.settings.collections.autoSyncMinutes, 0)
+  assert.equal(legacyOff.body.data.settings.collections.reconcileOnCycle, false)
 
   for (const bad of [0, 366, 1.5, '30']) {
     const res = await invokeAction(host.handler, 'set_settings', {
@@ -682,6 +717,21 @@ test('G4/G1 describeSettings defaults and set_settings validate snapshot.retenti
       collections: { syncMaxAgeMinutes: bad },
     })
     assert.equal(res.status, 400, String(bad))
+    assert.equal(res.body.error.code, 'INVALID_COLLECTIONS_SETTINGS')
+  }
+  for (const bad of [-1, 4321, 1.5, '30']) {
+    const res = await invokeAction(host.handler, 'set_settings', {
+      collections: { autoSyncMinutes: bad },
+    })
+    assert.equal(res.status, 400, String(bad))
+    assert.equal(res.body.error.code, 'INVALID_COLLECTIONS_SETTINGS')
+  }
+  for (const mixed of [
+    { autoSyncMinutes: 15, reconcileOnCycle: true },
+    { autoSyncMinutes: 15, syncMaxAgeMinutes: 15 },
+  ]) {
+    const res = await invokeAction(host.handler, 'set_settings', { collections: mixed })
+    assert.equal(res.status, 400, JSON.stringify(mixed))
     assert.equal(res.body.error.code, 'INVALID_COLLECTIONS_SETTINGS')
   }
   const unknown = await invokeAction(host.handler, 'set_settings', {
@@ -927,6 +977,7 @@ function makeWatchEnv(t, { config, sync, state, rules } = {}) {
     fs.writeFileSync(paths.watchStateFile, JSON.stringify(state, null, 2), 'utf8')
   }
   const syncCalls = []
+  const runCalls = []
   const account = {
     async syncFavorites(input) {
       syncCalls.push(input)
@@ -940,7 +991,12 @@ function makeWatchEnv(t, { config, sync, state, rules } = {}) {
       }
     },
   }
-  const orchestrator = { async run() { return { ok: false, code: 'NOT_USED' } } }
+  const orchestrator = {
+    async run(request) {
+      runCalls.push(request)
+      return { ok: false, code: 'NOT_USED' }
+    },
+  }
   const watch = createWatch({
     store,
     account,
@@ -957,6 +1013,7 @@ function makeWatchEnv(t, { config, sync, state, rules } = {}) {
     store,
     watch,
     syncCalls,
+    runCalls,
     advance(ms) {
       clock += ms
     },
@@ -967,85 +1024,110 @@ function makeWatchEnv(t, { config, sync, state, rules } = {}) {
   }
 }
 
-test('G4 watch cycle runs a throttled reconcile, records lastReconcileAt and skips while fresh', async (t) => {
-  const env = makeWatchEnv(t, {
-    rules: { schemaVersion: 1, enabled: false, mode: 'allowlist', folders: {}, maxPerRun: 2, schedule: null },
+function activeWatchRules(overrides = {}) {
+  const rules = {
+    ...defaultWatchRules(),
+    ...overrides,
+    folders: { ...(overrides.folders ?? {}) },
+  }
+  if (Object.prototype.hasOwnProperty.call(overrides, 'intervalMinutes')) {
+    const active = rules.intervalMinutes > 0
+    rules.enabled = active
+    rules.autoRun = active
+    rules.schedule = active ? { kind: 'every', minutes: rules.intervalMinutes } : null
+  }
+  return rules
+}
+
+function saveWatchFolder(env, sourceId = 111) {
+  env.store.saveCollection({
+    sourceId,
+    title: `夹 ${sourceId}`,
+    entries: [],
+    fetchedAt: '2026-12-16T06:00:00.000Z',
+    updatedAt: '2026-12-16T06:00:00.000Z',
   })
-  const first = await env.watch.runCycle({ manual: true })
-  assert.equal(first.ok, true, JSON.stringify(first))
-  assert.equal(env.syncCalls.length, 1, 'first overdue cycle reconciles once')
-  assert.ok(first.reconcile, 'summary attached to the cycle result')
-  assert.deepEqual(first.reconcile.created, ['fav_1'])
-  assert.equal(typeof env.readState().lastReconcileAt, 'string')
-  assert.deepEqual(first.warnings, undefined)
+}
 
-  // Fresh lastReconcileAt: throttled, no extra account read.
-  const second = await env.watch.runCycle({ manual: true })
-  assert.equal(second.ok, true)
-  assert.equal(env.syncCalls.length, 1)
-  assert.equal(second.reconcile, undefined)
+test('G4 automatic and default manual watch cycles never implicitly sync the account; only explicit refresh reads it', async (t) => {
+  const rules = activeWatchRules({ intervalMinutes: 60, folders: { '111': { autoNote: true } } })
+  const env = makeWatchEnv(t, { rules })
+  saveWatchFolder(env, 111)
 
-  // Older than syncMaxAgeMinutes (30): reconcile again and refresh the stamp.
-  env.advance(31 * 60 * 1000)
-  const third = await env.watch.runCycle({ manual: true })
-  assert.equal(third.ok, true)
-  assert.equal(env.syncCalls.length, 2)
-  assert.ok(third.reconcile)
-  const stamp = env.readState().lastReconcileAt
-  assert.equal(stamp, new Date(Date.parse('2026-12-16T06:00:00.000Z') + 31 * 60 * 1000).toISOString())
+  const automatic = await env.watch.runCycle({ manual: false })
+  assert.equal(automatic.ok, true, JSON.stringify(automatic))
+  assert.equal(automatic.refreshed, false)
+  assert.equal(env.syncCalls.length, 0, 'scheduled polling never implicitly syncs favourites')
+  assert.equal(automatic.reconcile, undefined)
+  assert.equal(env.readState().lastReconcileAt, null)
+
+  const manual = await env.watch.runCycle({ manual: true })
+  assert.equal(manual.ok, true, JSON.stringify(manual))
+  assert.equal(manual.refreshed, false)
+  assert.equal(env.syncCalls.length, 0, 'default manual cycles read only local indexes')
+
+  const dry = await env.watch.runCycle({ dryRun: true, manual: true })
+  assert.equal(dry.ok, true)
+  assert.equal(dry.refreshed, false)
+  assert.equal(env.syncCalls.length, 0, 'dryRun without refresh never reads the account')
+
+  const refreshed = await env.watch.runCycle({ manual: true, refresh: true, folderIds: ['111'] })
+  assert.equal(refreshed.ok, true, JSON.stringify(refreshed))
+  assert.equal(refreshed.refreshed, true)
+  assert.deepEqual(env.syncCalls, [{ folderId: 111 }], 'explicit refresh reads the selected folder once')
+  assert.equal(refreshed.reconcile, undefined)
+  assert.equal(env.readState().lastReconcileAt, null)
 })
 
-test('G4 watch reconcile: failure only warns, dryRun/refresh/disabled never reconcile, old state stays readable', async (t) => {
-  // Failure path: warning only, polling result still succeeds, no stamp written.
-  const failing = makeWatchEnv(t, {
-    rules: { schemaVersion: 1, enabled: false, mode: 'allowlist', folders: {}, maxPerRun: 2, schedule: null },
-    sync: async () => ({ ok: false, code: 'HTTP_429', message: '限流' }),
+test('G4 explicit refresh failure boundaries: rate limit holds, ordinary failure is reported, old state stays readable', async (t) => {
+  // 429/412 stops the cycle and pushes the next run behind the requested wait.
+  const rateLimited = makeWatchEnv(t, {
+    rules: activeWatchRules({ intervalMinutes: 60, folders: { '111': { autoNote: true } } }),
+    sync: async () => ({ ok: false, code: 'HTTP_429', retryAfterMs: 2 * 60 * 60 * 1000, message: '限流' }),
   })
-  const failCycle = await failing.watch.runCycle({ manual: true })
-  assert.equal(failCycle.ok, true)
-  assert.equal(failing.syncCalls.length, 1)
-  assert.deepEqual(failCycle.reconcile, undefined)
-  assert.equal(failCycle.warnings.length, 1)
-  assert.equal(failCycle.warnings[0], 'RECONCILE_FAILED:HTTP_429')
-  assert.equal(failing.readState().lastReconcileAt, null)
+  saveWatchFolder(rateLimited, 111)
+  const held = await rateLimited.watch.runCycle({ manual: true, refresh: true })
+  assert.equal(held.ok, true, JSON.stringify(held))
+  assert.equal(held.refreshed, true)
+  assert.equal(held.stoppedBy, 'RATE_LIMITED')
+  assert.deepEqual(rateLimited.syncCalls, [{ folderId: 111 }])
+  assert.equal(rateLimited.runCalls.length, 0, 'a stopped refresh never generates notes')
+  assert.equal(
+    held.nextRunAt,
+    new Date(Date.parse('2026-12-16T06:00:00.000Z') + 2 * 60 * 60 * 1000).toISOString(),
+  )
+  assert.equal(rateLimited.readState().lastCycle.stoppedBy, 'RATE_LIMITED')
+  assert.equal(rateLimited.readState().nextRunAt, held.nextRunAt)
 
-  // dryRun never touches the account and writes nothing.
-  const dry = makeWatchEnv(t, {
-    rules: { schemaVersion: 1, enabled: false, mode: 'allowlist', folders: {}, maxPerRun: 2, schedule: null },
+  // An ordinary refresh failure is reported, never written as a fake success.
+  const failed = makeWatchEnv(t, {
+    rules: activeWatchRules({ intervalMinutes: 60, folders: { '111': { autoNote: true } } }),
+    sync: async () => ({ ok: false, code: 'HTTP_500', message: '服务器错误' }),
   })
-  const quiet = await dry.watch.runCycle({ dryRun: true, manual: true })
-  assert.equal(quiet.ok, true)
-  assert.equal(dry.syncCalls.length, 0)
-
-  // Explicit refresh:true uses the existing path and does not add a reconcile.
-  const refreshed = makeWatchEnv(t, {
-    rules: { schemaVersion: 1, enabled: false, mode: 'allowlist', folders: {}, maxPerRun: 2, schedule: null },
-  })
-  const refreshCycle = await refreshed.watch.runCycle({ manual: true, refresh: true })
-  assert.equal(refreshCycle.ok, true)
-  assert.equal(refreshed.syncCalls.length, 0)
-  assert.equal(refreshCycle.reconcile, undefined)
-
-  // reconcileOnCycle:false disables the periodic read entirely.
-  const off = makeWatchEnv(t, {
-    config: { collections: { reconcileOnCycle: false, syncMaxAgeMinutes: 30 } },
-    rules: { schemaVersion: 1, enabled: false, mode: 'allowlist', folders: {}, maxPerRun: 2, schedule: null },
-  })
-  const offCycle = await off.watch.runCycle({ manual: true })
-  assert.equal(offCycle.ok, true)
-  assert.equal(off.syncCalls.length, 0)
+  saveWatchFolder(failed, 111)
+  const reported = await failed.watch.runCycle({ manual: true, refresh: true })
+  assert.equal(reported.ok, true)
+  assert.equal(reported.refreshed, true)
+  assert.equal(reported.stoppedBy, null)
+  assert.equal(reported.folderErrors.length, 1)
+  assert.equal(String(reported.folderErrors[0].sourceId), '111')
+  assert.equal(reported.folderErrors[0].code, 'HTTP_500')
+  assert.equal(reported.noted.length, 0)
+  assert.equal(failed.runCalls.length, 0)
+  assert.equal(failed.readState().autoGridAt, null, 'a manual run never invents an automatic grid')
 
   // Old state file without lastReconcileAt normalises to null (compatibility).
   const legacyState = defaultWatchState()
   delete legacyState.lastReconcileAt
   const old = makeWatchEnv(t, {
     state: legacyState,
-    rules: { schemaVersion: 1, enabled: false, mode: 'allowlist', folders: {}, maxPerRun: 2, schedule: null },
+    rules: activeWatchRules({ intervalMinutes: 60, folders: { '111': { autoNote: true } } }),
   })
+  saveWatchFolder(old, 111)
   const oldCycle = await old.watch.runCycle({ manual: true })
-  assert.equal(oldCycle.ok, true)
-  assert.equal(old.syncCalls.length, 1)
-  assert.equal(typeof old.readState().lastReconcileAt, 'string')
+  assert.equal(oldCycle.ok, true, JSON.stringify(oldCycle))
+  assert.equal(old.syncCalls.length, 0)
+  assert.equal(old.readState().lastReconcileAt, null)
 })
 
 test('G4 reconcile_collections returns RECONCILE_INCOMPLETE on truncated snapshots or errors', async (t) => {

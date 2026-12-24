@@ -435,21 +435,17 @@ assert.ok(zhKeys.length > 250, 'dictionary is unexpectedly small')
 // panel actually renders and require both languages.
 const WATCH_COPY_KEYS = [
   'watchTitle', 'watchDesc', 'watchUnavailable', 'watchUnavailableHint', 'watchLoadFailed', 'watchReload',
-  'watchFoldersEmpty', 'watchColFolder', 'watchColEntries', 'watchColNoted',
-  'watchColLastRun', 'watchNever',
-  'watchPlanTitle', 'watchMode', 'watchModeAllowlist', 'watchModeAll', 'watchModeAllHint',
-  'watchEnabled', 'watchEnabledDesc', 'watchSchedule', 'watchScheduleManual',
-  'watchScheduleDaily', 'watchScheduleEvery', 'watchTimeLabel', 'watchHoursLabel', 'watchMaxPerRun',
-  'watchMaxPerRunDesc', 'watchNeedSchedule', 'watchSave', 'watchSaved', 'watchSavedManual',
-  'watchDirty', 'watchDirtyHint', 'watchPreviewTitle', 'watchPreview', 'watchPreviewHint',
-  'watchPreviewDone', 'watchPreviewEmpty', 'watchPreviewTotal', 'watchNewCount', 'watchPreviewBaseline',
-  'watchRunTitle', 'watchRun', 'watchRunning', 'watchRunHint', 'watchRunNeedPreview', 'watchRunConfirmTitle',
-  'watchRunConfirmBody', 'watchRunConfirmAction', 'watchRunDone', 'watchRunFailed', 'watchRunEmpty',
-  'watchRunPartial', 'watchRunStopped', 'watchFolderErrors', 'watchCycleStatus', 'watchWarnings',
+  'watchFoldersEmpty', 'watchColFolder', 'watchColEntries', 'watchColNoted', 'watchColLastRun', 'watchNever',
+  'watchPlanTitle', 'watchEnabled', 'watchEnabledDesc', 'watchMaxPerRun', 'watchMaxPerRunDesc', 'watchSave',
+  'watchSaved', 'watchSavedOff', 'watchDirty', 'watchDirtyHint', 'watchPreviewTitle', 'watchPreview',
+  'watchPreviewHint', 'watchPreviewDone', 'watchPreviewEmpty', 'watchPreviewTotal', 'watchNewCount', 'watchPreviewBaseline',
+  'watchRunTitle', 'watchRun', 'watchRunning', 'watchRunHint', 'watchRunNeedPreview', 'watchSavedPreviewFailed',
+  'watchSaveAndPreview', 'watchRunConfirmTitle', 'watchRunConfirmBody', 'watchRunConfirmAction', 'watchRunDone', 'watchRunFailed',
+  'watchRunPartial', 'watchRunStopped', 'watchFolderErrors', 'watchCycleStatus', 'watchWarnings', 'watchRunEmpty',
   'watchNoted', 'watchSkipped', 'watchFailed', 'watchStoppedTitle', 'watchStoppedAuth', 'watchStoppedCooldown',
-  'watchStoppedRate', 'watchStatusTitle', 'watchLastCycle', 'watchLastCycleNone', 'watchNextRun',
-  'watchNextRunNone', 'watchBacklog', 'watchRunningNow', 'watchCycleRunning',
-  'watchSavedPreviewFailed', 'watchSaveAndPreview'
+  'watchStoppedRate', 'watchStatusTitle', 'watchLastCycle', 'watchLastCycleNone', 'watchNextRun', 'watchNextRunNone',
+  'watchBacklog', 'watchRunningNow', 'watchCycleRunning', 'watchIntervalLabel', 'watchIntervalHint', 'watchFolderScopeHint',
+  'watchManualBypass', 'watchMigrationNotice',
 ]
 for (const key of WATCH_COPY_KEYS) {
   assert.equal(typeof clientModule.__test.dictionaries.zh[key], 'string', 'watch copy missing (zh): ' + key)
@@ -2697,22 +2693,13 @@ function buttonLabelled(tree, label) {
   const applyButton = buttonLabelled(tree, t('accountApply'))
   assert.equal(applyButton.props.disabled, false, 'a preview plus account writes unlocks apply')
   applyButton.props.onClick()
-  tree = harness.render(accountElement)
-  assert.equal(writes().length, 0, 'the first apply click only arms the inline confirmation')
-  assert.ok(renderNode(tree).text.includes(t('accountApplyConfirmHint')), 'the inline confirmation sits inside step 04')
-  buttonLabelled(tree, t('cancel')).props.onClick()
-  tree = harness.render(accountElement)
-  assert.equal(writes().length, 0, 'cancelling the inline confirmation writes nothing')
-  assert.ok(!renderNode(tree).text.includes(t('accountApplyConfirmHint')), 'cancelling closes the confirmation')
-
-  buttonLabelled(tree, t('accountApply')).props.onClick()
-  tree = harness.render(accountElement)
-  buttonLabelled(tree, t('accountApplyConfirmAction')).props.onClick()
   await settle()
   tree = harness.render(accountElement)
-  assert.equal(writes().length, 1, 'only the confirmed click writes to the account')
+  assert.equal(writes().length, 1, 'an active write grant lets apply write directly without a second click')
   assert.equal(writes()[0].payload.keep, '102', 'the write keeps the folder chosen in step 03')
   assert.equal(writes()[0].payload.planId, 'plan_42', 'the write carries the preview plan id')
+  assert.equal(Object.prototype.hasOwnProperty.call(writes()[0].payload, 'confirm'), false, 'apply sends no legacy per-write confirmations')
+  assert.ok(!renderNode(tree).text.includes('确认后立即写入 B站账号'), 'no inline write-arming confirmation is rendered')
 
   // The block starts signed in; switching account opens the login panel and
   // the Cookie tab still carries the manual import path.
@@ -2780,12 +2767,12 @@ function buttonLabelled(tree, label) {
   const baseRules = {
     schemaVersion: 1,
     enabled: true,
-    mode: 'allowlist',
+    intervalMinutes: 60,
     folders: { 201: { autoNote: true }, 202: { autoNote: false } },
     maxPerRun: 3,
-    schedule: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' },
     updatedAt: '2026-12-13T03:00:00.000Z'
   }
+  let currentRules = Object.assign({}, baseRules)
   const baseStatus = {
     enabled: true,
     running: false,
@@ -2798,7 +2785,7 @@ function buttonLabelled(tree, label) {
     watchCalls.push({ action, payload })
     if (action === 'get_watch_rules') {
       return {
-        rules: baseRules,
+        rules: currentRules,
         status: baseStatus,
         folders: [
           { sourceId: 201, title: 'NAS相关', entries: 12, noted: 2 },
@@ -2808,15 +2795,15 @@ function buttonLabelled(tree, label) {
     }
     if (action === 'set_watch_rules') {
       savedPatch = (payload && payload.patch) || null
+      currentRules = Object.assign({}, currentRules, {
+        intervalMinutes: savedPatch.intervalMinutes === undefined ? currentRules.intervalMinutes : savedPatch.intervalMinutes,
+        enabled: savedPatch.intervalMinutes === undefined ? currentRules.enabled : savedPatch.intervalMinutes > 0,
+        maxPerRun: savedPatch.maxPerRun === undefined ? currentRules.maxPerRun : savedPatch.maxPerRun,
+        folders: Object.assign({}, currentRules.folders, savedPatch.folders || {})
+      })
       return {
-        rules: Object.assign({}, baseRules, {
-          mode: savedPatch.mode === undefined ? baseRules.mode : savedPatch.mode,
-          enabled: savedPatch.enabled === undefined ? baseRules.enabled : savedPatch.enabled,
-          maxPerRun: savedPatch.maxPerRun === undefined ? baseRules.maxPerRun : savedPatch.maxPerRun,
-          folders: Object.assign({}, baseRules.folders, savedPatch.folders || {}),
-          schedule: savedPatch.schedule === undefined ? baseRules.schedule : savedPatch.schedule
-        }),
-        status: Object.assign({}, baseStatus, { folders: {} })
+        rules: currentRules,
+        status: Object.assign({}, baseStatus, { enabled: currentRules.intervalMinutes > 0, folders: {} })
       }
     }
     if (action === 'preview_watch') {
@@ -2863,14 +2850,14 @@ function buttonLabelled(tree, label) {
   assert.equal(watchCalls[0].action, 'get_watch_rules', 'the section asks for its own rules on mount')
   assert.equal(renderNode(tree).text.includes('12'), true, 'the entry count is rendered')
   assert.ok(renderNode(tree).text.includes(t('watchBacklog') + ' · ' + t('notAvailable')), 'without a preview the backlog says so instead of claiming zero')
-  const switchElement = findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.indexOf('bn-switch') === 0)[0]
-  assert.equal(switchElement.props['aria-checked'], 'true', 'the enabled rule is reflected by the switch')
-  // The page must let the user switch between "only the ticked favourites" and
-  // "all favourites, each excludable"; rules.mode is the single source.
-  const modeSelect = () => findElements(tree, (el) => el.type === 'select' && el.props['aria-label'] === t('watchMode'))[0]
-  assert.ok(modeSelect(), 'the plan exposes a folder-scope select')
-  assert.equal(modeSelect().props.value, 'allowlist', 'rules.mode is reflected by the scope select')
-  assert.ok(rulesText.includes(t('watchModeAllowlist')) && rulesText.includes(t('watchModeAll')), 'both scope options are labelled')
+  const switchElement = () => findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.indexOf('bn-switch') === 0)[0]
+  assert.equal(switchElement().props['aria-checked'], 'true', 'a positive intervalMinutes is reflected by the switch')
+  const intervalInput = () => findElements(tree, (el) => el.type === 'input' && el.props['data-watch-field'] === 'intervalMinutes')[0]
+  const capInput = () => findElements(tree, (el) => el.type === 'input' && el.props['data-watch-field'] === 'maxPerRun')[0]
+  assert.equal(intervalInput().props.value, '60', 'intervalMinutes is read from the rules, not an hourly cadence')
+  assert.equal(findElements(tree, (el) => el.type === 'select' && el.props['aria-label'] === t('watchMode')).length, 0, 'the old folder-scope select is gone')
+  assert.ok(rulesText.includes(t('watchFolderScopeHint')), 'ticking a folder scopes only scheduled rounds')
+  assert.ok(rulesText.includes(t('watchManualBypass')), 'manual run bypasses the scheduled folder ticks')
 
   // One primary action: saving the rules is what refreshes the preview.
   assert.equal(buttonLabelled(tree, t('watchSave')).props.disabled, false, 'saving rules is available on a clean draft')
@@ -2886,25 +2873,40 @@ function buttonLabelled(tree, label) {
   assert.ok(renderNode(tree).text.includes(t('watchDirty')), 'ticking a favourite marks the draft dirty')
   assert.equal(buttonLabelled(tree, t('watchRun')).props.disabled, true, 'a dirty draft cannot be run')
 
-  modeSelect().props.onChange({ target: { value: 'all' } })
+  intervalInput().props.onChange({ target: { value: '0' } })
   tree = harness.render(element)
-  assert.equal(modeSelect().props.value, 'all', 'switching the scope shows up immediately')
-  assert.ok(renderNode(tree).text.includes(t('watchModeAllHint')), 'the all scope explains that unticked favourites are excluded')
+  assert.equal(intervalInput().props.value, '0', 'zero is accepted as the off value')
+  assert.equal(switchElement().props['aria-checked'], 'false', 'interval 0 turns the scheduled switch off')
+  assert.ok(renderNode(tree).text.includes(t('watchDirty')), 'changing the interval marks the draft dirty')
+  intervalInput().props.onChange({ target: { value: '45' } })
+  tree = harness.render(element)
+  assert.equal(switchElement().props['aria-checked'], 'true', 'a positive interval turns the scheduled switch on')
+  intervalInput().props.onChange({ target: { value: '5000' } })
+  tree = harness.render(element)
+  assert.equal(intervalInput().props.value, '4320', 'the interval clamps at 4320 minutes')
+  capInput().props.onChange({ target: { value: '120' } })
+  tree = harness.render(element)
+  assert.equal(capInput().props.value, '99', 'the per-run cap clamps at 99 notes')
+  intervalInput().props.onChange({ target: { value: '45' } })
+  tree = harness.render(element)
 
   buttonLabelled(tree, t('watchSave')).props.onClick()
   await settle()
   tree = harness.render(element)
   assert.equal(watchCalls.filter((call) => call.action === 'set_watch_rules').length, 1, 'save posts the rules once')
-  assert.equal(savedPatch.mode, 'all', 'the patch writes the folder scope')
-  assert.equal(savedPatch.enabled, true, 'the patch keeps the enabled switch')
-  assert.equal(savedPatch.maxPerRun, 3, 'the patch keeps the per-run cap')
-  assert.deepEqual(plain(savedPatch.schedule), { kind: 'daily', time: '09:00' }, 'the patch carries the daily time')
+  assert.equal(savedPatch.intervalMinutes, 45, 'the patch writes intervalMinutes in minutes')
+  assert.equal(savedPatch.maxPerRun, 99, 'the patch writes the clamped per-run cap')
+  assert.equal(Object.prototype.hasOwnProperty.call(savedPatch, 'mode'), false, 'the old allowlist/all mode is not sent')
+  assert.equal(Object.prototype.hasOwnProperty.call(savedPatch, 'enabled'), false, 'enabled is mirrored from intervalMinutes, not sent separately')
+  assert.equal(Object.prototype.hasOwnProperty.call(savedPatch, 'schedule'), false, 'no daily/hourly schedule object is sent')
   assert.deepEqual(plain(savedPatch.folders['202']), { autoNote: true }, 'the ticked favourite is written to folders[sourceId].autoNote')
+  assert.deepEqual(plain(savedPatch.folders['201']), { autoNote: true }, 'the untouched default favourite stays enabled')
   assert.ok(renderNode(tree).text.includes(t('watchSaved')), 'a successful save is reported')
   assert.ok(renderNode(tree).text.includes(t('watchNextRun')), 'the save reports the next run time')
   assert.ok(!renderNode(tree).text.includes(t('watchDirty')), 'saving clears the dirty marker')
-  assert.equal(modeSelect().props.value, 'all', 'a saved scope is read back from rules.mode')
-  assert.deepEqual(plain(watchCalls.filter((call) => call.action === 'preview_watch').map((call) => call.payload)), [{}], 'saving the rules automatically refreshes the preview with a read-only empty payload')
+  assert.equal(intervalInput().props.value, '45', 'a saved interval is read back from rules.intervalMinutes')
+  assert.equal(switchElement().props['aria-checked'], 'true', 'the switch follows the saved positive interval')
+  assert.deepEqual(plain(watchCalls.filter((call) => call.action === 'preview_watch').map((call) => call.payload)), [{ manual: true }], 'saving refreshes the manual preview, bypassing scheduled folder ticks')
   assert.ok(renderNode(tree).text.includes(t('watchPreviewTotal') + ' 1'), 'preview reports the new total')
   assert.ok(renderNode(tree).text.includes(t('watchPreviewBaseline')), 'a first-run folder says it only records a baseline')
   assert.ok(renderNode(tree).text.includes(t('watchBacklog') + ' 1'), 'preview reports the per-folder backlog')
@@ -3234,7 +3236,7 @@ function buttonLabelled(tree, label) {
   assert.ok(findElements(tree, (el) => el.props.className === 'bn-page bn-pg-settings').length === 1, 'settings is one page section')
   const secNodes = (key) => findElements(tree, (el) => el.props['data-settings-section'] === key)
   assert.equal(findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('bn-set-sec') >= 0).length, 10, 'the page owns two top-level blocks plus eight nested sub-groups')
-  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['account', 'account.write', 'account.watch', 'notes', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace'], 'account block (with write and watch children) leads; notes block holds editorial, reading, transcript, evidence, snapshot and workspace')
+  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['account', 'account.watch', 'account.write', 'notes', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace'], 'account block leads with scheduled watch before invasive writes; notes block holds editorial, reading, transcript, evidence, snapshot and workspace')
   const accountSection = secNodes('account')[0]
   assert.ok(accountSection.props.className.split(' ').includes('is-featured') && !accountSection.props.className.split(' ').includes('is-nested'), 'account block is a featured top-level section')
   assert.equal(accountSection.props['data-open'], 'true', 'account block starts open')
@@ -3844,8 +3846,6 @@ function buttonLabelled(tree, label) {
   await settle()
   tree = harness.render(element)
   buttonLabelled(tree, t("accountApply")).props.onClick()
-  tree = harness.render(element)
-  buttonLabelled(tree, t("accountApplyConfirmAction")).props.onClick()
   await settle()
   tree = harness.render(element)
   assert.ok(renderNode(tree).text.includes(t("accountPlanStale")), "a stale refusal asks for a fresh preview")
@@ -5231,11 +5231,8 @@ assert.deepEqual(plain(H.accountCardOf({ status: 'ready', data: { authenticated:
   rollbackButton().props.onClick()
   await settle()
   tree = harness.render(element)
-  rollbackButton().props.onClick()
-  await settle()
-  tree = harness.render(element)
   const unknownConfirm = findElements(tree, (el) => el.props['data-j-unknown-confirm'] === 'batch_unknown')[0]
-  assert.ok(unknownConfirm, 'an unknown-result refusal switches to a second confirmation')
+  assert.ok(unknownConfirm, 'rollback runs directly under the grant; an unknown-result refusal asks to acknowledge the unknown items')
   const confirmButton = findElements(unknownConfirm, (el) => el.type === 'button' && el.props['data-action'] === 'rollback-unknown-confirm')[0]
   assert.ok(confirmButton)
   confirmButton.props.onClick()
@@ -5243,6 +5240,7 @@ assert.deepEqual(plain(H.accountCardOf({ status: 'ready', data: { authenticated:
   const retries = calls.filter((call) => call.action === 'rollback_account_batch')
   assert.equal(retries.length, 2)
   assert.equal(retries[0].payload.confirmUnknown, undefined)
+  assert.equal(Object.prototype.hasOwnProperty.call(retries[0].payload, 'confirm'), false, 'rollback no longer sends per-batch confirmation literals')
   assert.equal(retries[1].payload.confirmUnknown, true, 'the second send explicitly confirms the unknown write')
 }
 

@@ -22,6 +22,7 @@ import {
   parseEditorialJson,
   validateEditorialPatch,
 } from '../src/editorial.js'
+import { DEFAULT_EDITORIAL_SETTINGS } from '../src/model-profiles.js'
 import { editorialFingerprint, recordAssessment } from '../src/editorial-store.js'
 import { validateNote, validateReference } from '../src/contracts.js'
 import { createStore } from '../src/store.js'
@@ -135,9 +136,16 @@ function makeRoutes({ playerEmpty = false } = {}) {
 function fakeModelCtx(responses) {
   const calls = []
   const selection = { provider: ROUTE, model: MODEL }
+  const efforts = ['low', 'medium', 'high']
   const ctx = {
     agentDefaultModel: { currentSelection: () => selection },
     llm: {
+      listProviders() { return [{ id: ROUTE, name: 'Fake Route' }] },
+      async listModels(provider) { return provider === ROUTE ? [{ provider: ROUTE, id: MODEL, name: 'Fake Model' }] : [] },
+      async resolveModelInfo(provider, model) {
+        if (provider !== ROUTE || model !== MODEL) throw new Error('unknown model')
+        return { provider, id: model, name: 'Fake Model', reasoning: { efforts: efforts.map((id) => ({ id, name: id })), defaultEffort: 'medium' } }
+      },
       stream(options) {
         calls.push(options)
         const index = calls.length - 1
@@ -266,19 +274,22 @@ const DRAFT_WEB_MODEL = {
 // ---------------------------------------------------------------------------
 
 test('editorial defaults are on/on/basic/60, explicit false is respected, threshold patches are validated and nested merges keep siblings', () => {
-  assert.deepEqual(editorialSettingsOf({}), {
-    assessment: { enabled: true, threshold: 60 },
-    synthesis: { enabled: true, tier: 'basic' },
-  })
-  assert.deepEqual(editorialSettingsOf({ editorial: { assessment: { enabled: 'yes', threshold: '70' }, synthesis: { enabled: true, tier: 'nope' } } }), {
-    assessment: { enabled: true, threshold: 60 }, synthesis: { enabled: true, tier: 'basic' },
-  })
-  assert.deepEqual(editorialSettingsOf({ editorial: { assessment: { enabled: false, threshold: 85 }, synthesis: { enabled: false, tier: 'web' } } }), {
-    assessment: { enabled: false, threshold: 85 }, synthesis: { enabled: false, tier: 'web' },
-  })
-  assert.deepEqual(editorialSettingsOf({ editorial: { assessment: { threshold: 100 } } }).assessment, { enabled: true, threshold: 100 })
-  assert.deepEqual(editorialSettingsOf({ editorial: { assessment: { threshold: 0 } } }).assessment, { enabled: true, threshold: 0 })
-  assert.deepEqual(editorialSettingsOf({ editorial: { assessment: { threshold: 60.5 } } }).assessment, { enabled: true, threshold: 60 })
+  assert.deepEqual(editorialSettingsOf({}), DEFAULT_EDITORIAL_SETTINGS)
+  const repaired = editorialSettingsOf({ editorial: { assessment: { enabled: 'yes', threshold: '70' }, synthesis: { enabled: true, tier: 'nope' } } })
+  assert.deepEqual(repaired, DEFAULT_EDITORIAL_SETTINGS)
+  const explicit = editorialSettingsOf({ editorial: { assessment: { enabled: false, threshold: 85 }, synthesis: { enabled: false, tier: 'web' } } })
+  assert.equal(explicit.assessment.enabled, false)
+  assert.equal(explicit.assessment.threshold, 85)
+  assert.equal(explicit.synthesis.enabled, false)
+  assert.equal(explicit.synthesis.tier, 'web')
+  const at100 = editorialSettingsOf({ editorial: { assessment: { threshold: 100 } } }).assessment
+  assert.equal(at100.enabled, true)
+  assert.equal(at100.threshold, 100)
+  assert.equal(at100.model.provider, null)
+  assert.equal(at100.model.reasoningEffort, null)
+  assert.equal(at100.teamCollaboration, false)
+  assert.equal(editorialSettingsOf({ editorial: { assessment: { threshold: 0 } } }).assessment.threshold, 0)
+  assert.equal(editorialSettingsOf({ editorial: { assessment: { threshold: 60.5 } } }).assessment.threshold, 60)
   assert.equal(validateEditorialPatch({}).ok, false)
   assert.equal(validateEditorialPatch({ assessment: {} }).ok, false)
   assert.equal(validateEditorialPatch({ assessment: { enabled: true } }).ok, true)
@@ -525,7 +536,7 @@ test('model says material is insufficient: skipped with notice, missing list, no
   assert.equal(result.notice.includes('材料不足'), true)
   assert.equal(result.notice.includes('可靠的实验数据'), true)
   assert.equal(result.notice.includes('完整的步骤说明'), true)
-  assert.equal(result.notice.includes('DeepSeek 认为现有材料不足以判断或成文'), true)
+  assert.equal(result.notice.includes('判断模型认为现有材料不足以判断或成文'), true)
   assert.equal(result.notice.includes('未生成笔记、快照或原片备份'), true)
   assert.equal(result.notice.includes('收录判断阈值当前为 60 分'), true)
   assert.equal(result.notice.includes('可在设置页手动调整'), true)
@@ -591,7 +602,7 @@ test('missing default model is a retryable failure with notice, not a not-worthy
   assert.equal(result.ok, false)
   assert.equal(result.code, 'EDITORIAL_MODEL_UNAVAILABLE')
   assert.equal(result.retryable, true)
-  assert.equal(result.notice.includes('默认模型当前不可用'), true)
+  assert.equal(result.notice.includes('模型当前不可用'), true)
   assert.equal(result.notice.includes('不是视频不值得'), true)
   assert.equal(result.notice.includes('未写入“未收录”'), true)
   assert.equal(result.notice.includes('未配置'), true)
@@ -977,7 +988,7 @@ test('HTTP bootstrap reports defaults and actual threshold; nested threshold/tie
   const boot = await invokeAction(handler, 'bootstrap')
   assert.equal(boot.status, 200, JSON.stringify(boot.body))
   assert.equal(boot.body.ok, true)
-  assert.deepEqual(boot.body.data.settings.editorial, { assessment: { enabled: false, threshold: 60 }, synthesis: { enabled: false, tier: 'basic' } })
+  assert.deepEqual(boot.body.data.settings.editorial, { ...DEFAULT_EDITORIAL_SETTINGS, assessment: { ...DEFAULT_EDITORIAL_SETTINGS.assessment, enabled: false }, synthesis: { ...DEFAULT_EDITORIAL_SETTINGS.synthesis, enabled: false } })
   assert.equal(boot.body.data.editorialCapabilities.model.available, true)
   assert.equal(boot.body.data.editorialCapabilities.model.provider, ROUTE)
   assert.equal(boot.body.data.editorialCapabilities.model.model, MODEL)
@@ -987,19 +998,19 @@ test('HTTP bootstrap reports defaults and actual threshold; nested threshold/tie
   assert.equal(saved.status, 200, JSON.stringify(saved.body))
   assert.equal(saved.body.ok, true)
   assert.deepEqual(savedPatch, { editorial: { assessment: { enabled: true }, synthesis: { enabled: true, tier: 'community' } } })
-  assert.deepEqual(saved.body.data.settings.editorial, { assessment: { enabled: true, threshold: 60 }, synthesis: { enabled: true, tier: 'community' } })
+  assert.deepEqual(saved.body.data.settings.editorial, { ...DEFAULT_EDITORIAL_SETTINGS, synthesis: { ...DEFAULT_EDITORIAL_SETTINGS.synthesis, tier: 'community' } })
   assert.equal(saved.body.data.editorialCapabilities.threshold, 60)
 
   const thresholdOnly = await invokeAction(handler, 'set_settings', { editorial: { assessment: { threshold: 85 } } })
   assert.equal(thresholdOnly.status, 200, JSON.stringify(thresholdOnly.body))
   assert.deepEqual(savedPatch, { editorial: { assessment: { threshold: 85 } } })
-  assert.deepEqual(thresholdOnly.body.data.settings.editorial, { assessment: { enabled: true, threshold: 85 }, synthesis: { enabled: true, tier: 'community' } }, 'threshold-only patch must keep assessment.enabled and the whole synthesis sibling')
+  assert.deepEqual(thresholdOnly.body.data.settings.editorial, { ...DEFAULT_EDITORIAL_SETTINGS, assessment: { ...DEFAULT_EDITORIAL_SETTINGS.assessment, threshold: 85 }, synthesis: { ...DEFAULT_EDITORIAL_SETTINGS.synthesis, tier: 'community' } }, 'threshold-only patch must keep assessment.enabled and the whole synthesis sibling')
   assert.equal(thresholdOnly.body.data.editorialCapabilities.threshold, 85)
 
   const tierOnly = await invokeAction(handler, 'set_settings', { editorial: { synthesis: { tier: 'web' } } })
   assert.equal(tierOnly.status, 200, JSON.stringify(tierOnly.body))
   assert.deepEqual(savedPatch, { editorial: { synthesis: { tier: 'web' } } })
-  assert.deepEqual(tierOnly.body.data.settings.editorial, { assessment: { enabled: true, threshold: 85 }, synthesis: { enabled: true, tier: 'web' } }, 'tier-only patch must keep the whole assessment sibling')
+  assert.deepEqual(tierOnly.body.data.settings.editorial, { ...DEFAULT_EDITORIAL_SETTINGS, assessment: { ...DEFAULT_EDITORIAL_SETTINGS.assessment, threshold: 85 }, synthesis: { ...DEFAULT_EDITORIAL_SETTINGS.synthesis, tier: 'web' } }, 'tier-only patch must keep the whole assessment sibling')
   assert.equal(tierOnly.body.data.editorialCapabilities.threshold, 85)
   assert.equal(tierOnly.body.data.editorialCapabilities.web.mode, 'model-builtin')
 
@@ -1041,4 +1052,393 @@ test('HTTP bootstrap reports defaults and actual threshold; nested threshold/tie
   assert.equal(filtered.body.data.assessments[0].title, '低分样本')
   assert.equal(filtered.body.data.total, 1)
   assert.equal(filtered.body.data.counts.insufficient, 1)
+})
+
+
+// ---------------------------------------------------------------------------
+// Stage-specific model profiles, prompts, cache identity and refusals
+// ---------------------------------------------------------------------------
+
+function stageModelCtx(responses, { selection = { provider: 'host', model: 'host-m', reasoningEffort: 'medium' } } = {}) {
+  const calls = []
+  const catalog = {
+    altA: [{ provider: 'altA', id: 'assess-m', name: 'Assess Model' }],
+    altB: [{ provider: 'altB', id: 'synth-m', name: 'Synth Model' }],
+    host: [{ provider: 'host', id: 'host-m', name: 'Host Model' }],
+  }
+  const efforts = {
+    'altA/assess-m': ['high', 'low', 'medium'],
+    'altB/synth-m': ['low'],
+    'host/host-m': ['low', 'medium', 'high'],
+  }
+  const ctx = {
+    agentDefaultModel: { currentSelection: () => selection },
+    llm: {
+      listProviders() { return Object.keys(catalog).map((id) => ({ id, name: id })) },
+      async listModels(provider) { return catalog[provider] ?? [] },
+      async resolveModelInfo(provider, model) {
+        const list = efforts[provider + '/' + model]
+        if (!list) throw new Error('unknown model info ' + provider + '/' + model)
+        return { provider, id: model, name: model, reasoning: { efforts: list.map((id) => ({ id, name: id })), defaultEffort: list[0] } }
+      },
+      stream(options) {
+        calls.push(options)
+        const index = calls.length - 1
+        const item = responses[index]
+        return (async function* () {
+          if (item === undefined) throw new Error('unexpected model call ' + (index + 1))
+          const value = typeof item === 'function' ? await item(options) : item
+          if (value instanceof Error) throw value
+          const text = typeof value === 'string' ? value : JSON.stringify(value)
+          for (let i = 0; i < text.length; i += 7) yield { type: 'text-delta', text: text.slice(i, i + 7) }
+          yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 20 } }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        })()
+      },
+    },
+  }
+  return { ctx, calls }
+}
+
+function sentText(call) {
+  return call?.messages?.[0]?.content?.[0]?.text ?? ''
+}
+
+function twoStageConfig(overrides = {}) {
+  const assessment = {
+    enabled: true, threshold: 60, teamCollaboration: false,
+    model: { provider: 'altA', model: 'assess-m', reasoningEffort: 'high' },
+    prompt: { system: 'A_SYS threshold={{threshold}}', user: 'A_USER tier={{tier}} evidence={{evidenceJson}}' },
+    ...(overrides.assessment ?? {}),
+  }
+  const synthesis = {
+    enabled: true, tier: 'basic', teamCollaboration: false,
+    model: { provider: 'altB', model: 'synth-m', reasoningEffort: 'low' },
+    prompt: { system: 'S_SYS tier={{tier}} id={{templateId}}', user: 'S_USER tier={{tier}} evidence={{evidenceJson}}' },
+    ...(overrides.synthesis ?? {}),
+  }
+  if (overrides.assessment?.model) assessment.model = overrides.assessment.model
+  if (overrides.assessment?.prompt) assessment.prompt = overrides.assessment.prompt
+  if (overrides.synthesis?.model) synthesis.model = overrides.synthesis.model
+  if (overrides.synthesis?.prompt) synthesis.prompt = overrides.synthesis.prompt
+  return { mode: 'live', snapshot: { enabled: false }, editorial: { assessment, synthesis } }
+}
+
+test('per-stage model profiles, reasoning effort and overridden prompts drive the real assessment and synthesis requests', async (t) => {
+  const config = twoStageConfig()
+  const { orchestrator, store, fetchCalls, model } = makeOrchestrator(t, { model: stageModelCtx([WORTH, DRAFT_BASIC]), config })
+  const result = await orchestrator.run({ request: BVID + ' 做成证据笔记' })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.noteId === undefined, false)
+  assert.equal(validateNote(result.note).ok, true, JSON.stringify(validateNote(result.note).errors))
+  assert.equal(store.listNotes().length, 1)
+  assert.equal(model.calls.length, 2)
+  assert.equal(fetchCalls.some((call) => /comment\.bilibili\.com/.test(call.url)), false)
+
+  const [assessReq, synthReq] = model.calls
+  const assessText = sentText(assessReq)
+  const synthText = sentText(synthReq)
+  assert.equal(assessReq.provider, 'altA')
+  assert.equal(assessReq.model, 'assess-m')
+  assert.equal(assessReq.reasoningEffort, 'high')
+  assert.equal(assessReq.system, 'A_SYS threshold=60')
+  assert.equal(assessText.startsWith('A_USER tier=basic evidence={"video":'), true)
+  assert.equal(assessText.includes('</evidence>'), false, 'untrusted JSON must never contain a raw closing evidence delimiter')
+  assert.equal(assessText.includes(SUB_ROWS[0].content), true)
+  assert.equal('tools' in assessReq, false)
+  assert.equal(synthReq.provider, 'altB')
+  assert.equal(synthReq.model, 'synth-m')
+  assert.equal(synthReq.reasoningEffort, 'low')
+  assert.equal(synthReq.system.startsWith('S_SYS tier=basic id='), true)
+  assert.equal(synthText.startsWith('S_USER tier=basic evidence={"video":'), true)
+  assert.equal(synthText.includes('</evidence>'), false)
+  assert.equal('tools' in synthReq, false)
+  assert.equal(JSON.stringify(model.calls).includes('你是知库的收录判断器'), false, 'overridden system prompts replace the built-in text')
+  assert.equal(JSON.stringify(model.calls).includes('你是知库的笔记作者'), false)
+
+  assert.equal(result.provider, 'altB')
+  assert.equal(result.model, 'synth-m')
+  assert.equal(result.reasoningEffort, 'low')
+  const profiles = result.editorial.profiles
+  assert.equal(profiles.assessment.source, 'custom')
+  assert.equal(profiles.assessment.provider, 'altA')
+  assert.equal(profiles.assessment.model, 'assess-m')
+  assert.equal(profiles.assessment.reasoningEffort, 'high')
+  assert.equal(profiles.assessment.effortSource, 'explicit')
+  assert.equal(profiles.assessment.teamCollaboration, false)
+  assert.equal(profiles.assessment.templateHash.length, 64)
+  assert.equal(profiles.assessment.profileFingerprint.length, 64)
+  assert.equal(profiles.synthesis.source, 'custom')
+  assert.equal(profiles.synthesis.provider, 'altB')
+  assert.equal(profiles.synthesis.model, 'synth-m')
+  assert.equal(profiles.synthesis.reasoningEffort, 'low')
+  assert.equal(profiles.synthesis.templateHash.length, 64)
+  assert.notEqual(profiles.assessment.templateHash, profiles.synthesis.templateHash)
+  assert.notEqual(profiles.assessment.profileFingerprint, profiles.synthesis.profileFingerprint)
+  assert.equal(result.editorial.provider, 'altB')
+  assert.equal(result.editorial.model, 'synth-m')
+  assert.equal(result.editorial.executionFingerprint.length, 64)
+
+  assert.equal(result.synthesis.provider, 'altB')
+  assert.equal(result.synthesis.model, 'synth-m')
+  assert.equal(result.synthesis.reasoningEffort, 'low')
+  assert.equal(result.synthesis.teamCollaboration, false)
+  assert.equal(result.synthesis.templateHash, profiles.synthesis.templateHash)
+  assert.equal(result.synthesis.profileFingerprint, profiles.synthesis.profileFingerprint)
+  assert.equal(result.assessment.status, 'included')
+  assert.equal(result.assessment.provider, 'altA')
+  assert.equal(result.assessment.model, 'assess-m')
+  assert.equal(result.assessment.fingerprint.length, 64)
+  assert.deepEqual(result.modelProfiles, profiles)
+  assert.deepEqual(result.editorial.profiles, profiles)
+  // The persisted assessment record keeps the established schema: actual
+  // provider/model plus the profile-bound fingerprint. Effort/collaboration/
+  // template identity are returned in the execution profiles above.
+  assert.equal(Object.hasOwn(result.assessment, 'reasoningEffort'), false)
+
+  const listed = orchestrator.listAssessments()
+  assert.equal(listed.total, 1)
+  assert.equal(listed.assessments[0].provider, 'altA', 'the included assessment records the assessment route, not the synthesis model')
+  assert.equal(listed.assessments[0].model, 'assess-m')
+  assert.equal(listed.assessments[0].fingerprint, result.assessment.fingerprint)
+})
+
+test('custom stage routes run without a host default; a disabled synthesis profile is neither resolved nor required', async (t) => {
+  const config = twoStageConfig()
+  const made = makeOrchestrator(t, { model: stageModelCtx([WORTH, DRAFT_BASIC], { selection: null }), config })
+  const result = await made.orchestrator.run({ request: BVID })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(made.model.calls.length, 2)
+  assert.equal(made.model.calls[0].provider, 'altA')
+  assert.equal(made.model.calls[1].provider, 'altB')
+  assert.equal(result.modelProfiles.assessment.provider, 'altA')
+  assert.equal(result.modelProfiles.assessment.model, 'assess-m')
+  assert.equal(result.modelProfiles.assessment.source, 'custom')
+  assert.equal(result.modelProfiles.synthesis.provider, 'altB')
+  assert.equal(result.modelProfiles.synthesis.model, 'synth-m')
+  assert.equal(result.modelProfiles.synthesis.source, 'custom')
+  assert.equal(result.editorial.provider, 'altB')
+  assert.equal(made.store.listNotes().length, 1)
+
+  const disabled = twoStageConfig()
+  disabled.editorial.synthesis = { ...disabled.editorial.synthesis, enabled: false, model: { provider: 'ghost', model: 'none', reasoningEffort: 'impossible' } }
+  const off = makeOrchestrator(t, { model: stageModelCtx([LOW]), config: disabled })
+  const skipped = await off.orchestrator.run({ request: BVID })
+  assert.equal(skipped.ok, true, JSON.stringify(skipped))
+  assert.equal(skipped.mode, 'skipped')
+  assert.equal(skipped.assessment.status, 'not_worthy')
+  assert.equal(skipped.assessment.provider, 'altA')
+  assert.equal(skipped.assessment.model, 'assess-m')
+  assert.equal(off.model.calls.length, 1)
+  assert.equal(off.model.calls[0].provider, 'altA')
+  assert.equal(skipped.capabilities.stages.assessment.ok, true)
+  assert.equal(skipped.capabilities.stages.assessment.provider, 'altA')
+  assert.equal(skipped.capabilities.stages.assessment.model, 'assess-m')
+  assert.equal('synthesis' in skipped.capabilities.stages, false, 'the disabled stage was not resolved at all')
+  assert.equal(skipped.capabilities.model.available, true)
+  assert.equal(skipped.capabilities.model.provider, 'altA')
+  assert.equal(skipped.capabilities.team.available, false)
+})
+
+test('assessment cache invalidates on model effort, prompt template and enabled synthesis profile changes', async (t) => {
+  const config = twoStageConfig()
+  const made = makeOrchestrator(t, { model: stageModelCtx([LOW, LOW, LOW, LOW]), config })
+  const first = await made.orchestrator.run({ request: BVID })
+  assert.equal(first.ok, true, JSON.stringify(first))
+  assert.equal(first.cached, undefined)
+  assert.equal(first.assessment.status, 'not_worthy')
+  assert.equal(first.assessment.provider, 'altA')
+  assert.equal(first.assessment.model, 'assess-m')
+  assert.equal(made.model.calls[0].reasoningEffort, 'high')
+  assert.equal(made.model.calls.length, 1)
+  const fp1 = first.assessment.fingerprint
+  assert.equal(fp1.length, 64)
+
+  const second = await made.orchestrator.run({ request: BVID })
+  assert.equal(second.cached, true)
+  assert.equal(second.assessment.fingerprint, fp1)
+  assert.equal(made.model.calls.length, 1)
+
+  made.config.editorial.synthesis.prompt.system = 'S_SYS_CHANGED tier={{tier}}'
+  const third = await made.orchestrator.run({ request: BVID })
+  assert.equal(third.cached, undefined, 'enabled synthesis profile participates in the overall result identity and cache')
+  assert.equal(made.model.calls.length, 2)
+  assert.notEqual(third.assessment.fingerprint, fp1)
+  assert.equal(made.model.calls[1].reasoningEffort, 'high')
+  assert.equal(third.assessment.provider, 'altA')
+  const fp2 = third.assessment.fingerprint
+
+  const fourth = await made.orchestrator.run({ request: BVID })
+  assert.equal(fourth.cached, true)
+  assert.equal(fourth.assessment.fingerprint, fp2)
+  assert.equal(made.model.calls.length, 2)
+
+  made.config.editorial.assessment.prompt.system = 'A_SYS_CHANGED threshold={{threshold}}'
+  const fifth = await made.orchestrator.run({ request: BVID })
+  assert.equal(fifth.cached, undefined)
+  assert.equal(made.model.calls.length, 3)
+  assert.notEqual(fifth.assessment.fingerprint, fp2)
+  const fp3 = fifth.assessment.fingerprint
+
+  made.config.editorial.assessment.model.reasoningEffort = 'low'
+  const sixth = await made.orchestrator.run({ request: BVID })
+  assert.equal(sixth.cached, undefined)
+  assert.equal(made.model.calls.length, 4)
+  assert.equal(made.model.calls[3].reasoningEffort, 'low')
+  assert.equal(sixth.assessment.provider, 'altA')
+  assert.equal(sixth.assessment.model, 'assess-m')
+  assert.notEqual(sixth.assessment.fingerprint, fp3)
+
+  const seventh = await made.orchestrator.run({ request: BVID })
+  assert.equal(seventh.cached, true)
+  assert.equal(seventh.assessment.fingerprint, sixth.assessment.fingerprint)
+  assert.equal(made.model.calls.length, 4)
+  assert.equal(made.store.listNotes().length, 0)
+})
+
+test('missing models and unsupported reasoning efforts fail explicitly before any fetch, model call or local record', async (t) => {
+  const cases = [
+    {
+      name: 'missing provider',
+      config: twoStageConfig({ assessment: { model: { provider: 'ghost', model: 'g', reasoningEffort: null } } }),
+      stage: 'assessment', provider: 'ghost', model: 'g', reasonCode: 'EDITORIAL_MODEL_NOT_FOUND', label: '收录判断模型当前不可用',
+    },
+    {
+      name: 'unsupported assessment effort',
+      config: twoStageConfig({ assessment: { model: { provider: 'altA', model: 'assess-m', reasoningEffort: 'maximum' } } }),
+      stage: 'assessment', provider: 'altA', model: 'assess-m', reasonCode: 'EDITORIAL_EFFORT_UNSUPPORTED', label: '收录判断模型当前不可用',
+    },
+    {
+      name: 'unsupported synthesis effort blocks the pipeline upfront',
+      config: twoStageConfig({ synthesis: { model: { provider: 'altB', model: 'synth-m', reasoningEffort: 'high' } } }),
+      stage: 'synthesis', provider: 'altB', model: 'synth-m', reasonCode: 'EDITORIAL_EFFORT_UNSUPPORTED', label: '成文写作模型当前不可用',
+    },
+  ]
+  for (const row of cases) {
+    const made = makeOrchestrator(t, { model: stageModelCtx([WORTH, DRAFT_BASIC]), config: row.config })
+    const result = await made.orchestrator.run({ request: BVID })
+    assert.equal(result.ok, false, row.name)
+    assert.equal(result.code, 'EDITORIAL_MODEL_UNAVAILABLE', row.name)
+    assert.equal(result.routeErrorCode, row.reasonCode, row.name)
+    assert.equal(result.stage, row.stage, row.name)
+    assert.equal(result.provider, row.provider, row.name)
+    assert.equal(result.model, row.model, row.name)
+    assert.equal(result.retryable, false, row.name)
+    assert.equal(result.notice.includes(row.label), true, row.name + ': ' + result.notice)
+    assert.equal(result.notice.includes(row.provider), true, row.name)
+    assert.equal(result.notice.includes(row.model), true, row.name)
+    assert.equal(result.notice.includes('不是视频不值得'), true, row.name)
+    assert.equal(result.notice.includes('未生成笔记、快照或原片备份'), true, row.name)
+    assert.equal(result.notice.includes('未写入“未收录”'), true, row.name)
+    if (row.reasonCode === 'EDITORIAL_EFFORT_UNSUPPORTED') assert.equal(result.notice.includes('可用等级'), true)
+    assert.equal(made.model.calls.length, 0, row.name + ' must not call any model')
+    assert.equal(made.fetchCalls.length, 0, row.name + ' fails before fetching material')
+    assert.equal(made.store.listNotes().length, 0, row.name)
+    assert.equal(made.orchestrator.listAssessments().total, 0, row.name)
+    assert.equal(fs.existsSync(path.join(made.store.paths.localDir, 'assessments.json')), false, row.name)
+  }
+})
+
+test('team collaboration is explicitly refused for either stage, even with every low-level host service present and zero model calls', async (t) => {
+  for (const teamStage of ['assessment', 'synthesis']) {
+    const config = twoStageConfig({ [teamStage]: { teamCollaboration: true } })
+    const model = stageModelCtx([WORTH, DRAFT_BASIC])
+    Object.assign(model.ctx, {
+      agents: { create() { throw new Error('no ordinary agent may be created') }, get() { throw new Error('no host agent may be fetched') } },
+      permissionPresets: { catalog() { return [] }, set() { throw new Error('no permission change may happen') } },
+      agentTeams: { isEnabled() { return true }, listTasks() { return [] } },
+    })
+    const made = makeOrchestrator(t, { model, config })
+    const result = await made.orchestrator.run({ request: BVID })
+    assert.equal(result.ok, false, teamStage)
+    assert.equal(result.code, 'EDITORIAL_TEAM_UNAVAILABLE', teamStage)
+    assert.equal(result.stage, teamStage)
+    assert.equal(result.retryable, false)
+    assert.equal(result.provider, null)
+    assert.equal(result.model, null)
+    assert.equal(result.team.available, false)
+    assert.equal(result.team.hostServicesPresent, true)
+    assert.equal(result.team.code, 'EDITORIAL_TEAM_UNAVAILABLE')
+    assert.equal(result.notice.includes('已配置为团队协作模式'), true, result.notice)
+    assert.equal(result.notice.includes('当前宿主无法安全运行团队'), true, result.notice)
+    assert.equal(result.notice.includes('本次没有退回直连模型'), true, result.notice)
+    assert.equal(result.notice.includes('未生成笔记、快照或原片备份'), true, result.notice)
+    assert.equal(result.capabilities.team.available, false)
+    assert.equal(result.capabilities.team.hostServicesPresent, true)
+    assert.equal(made.model.calls.length, 0, 'team setting for ' + teamStage + ' must never reach llm.stream')
+    assert.equal(made.fetchCalls.length, 0)
+    assert.equal(made.store.listNotes().length, 0)
+    assert.equal(made.orchestrator.listAssessments().total, 0)
+  }
+})
+
+test('runtime model failures report and redact the actual stage route, never substituting the other stage model', async (t) => {
+  const assessModel = stageModelCtx([new Error('assessment upstream failed token=secret-assess')])
+  const assessmentRun = makeOrchestrator(t, { model: assessModel, config: twoStageConfig() })
+  const failedAssessment = await assessmentRun.orchestrator.run({ request: BVID })
+  assert.equal(failedAssessment.ok, false)
+  assert.equal(failedAssessment.code, 'EDITORIAL_MODEL_FAILED')
+  assert.equal(failedAssessment.modelStage, 'assessment')
+  assert.equal(failedAssessment.provider, 'altA')
+  assert.equal(failedAssessment.model, 'assess-m')
+  assert.equal(failedAssessment.reasoningEffort, 'high')
+  assert.equal(failedAssessment.notice.includes('收录判断模型调用失败'), true, failedAssessment.notice)
+  assert.equal(failedAssessment.notice.includes('altA'), true)
+  assert.equal(failedAssessment.notice.includes('assess-m'), true)
+  assert.equal(failedAssessment.notice.includes('推理等级 high'), true)
+  assert.equal(failedAssessment.notice.includes('altB'), false, 'the synthesis route must not leak into an assessment failure notice')
+  assert.equal(failedAssessment.notice.includes('不是视频不值得'), true)
+  assert.equal(failedAssessment.notice.includes('未写入“未收录”'), true)
+  assert.equal(JSON.stringify(failedAssessment).includes('secret-assess'), false, 'runtime failure diagnostics must be redacted')
+  assert.equal(assessModel.calls.length, 1)
+  assert.equal(assessmentRun.store.listNotes().length, 0)
+  assert.equal(assessmentRun.orchestrator.listAssessments().total, 0)
+
+  const synthModel = stageModelCtx([WORTH, new Error('synth upstream failed token=secret-synth')])
+  const synthesisRun = makeOrchestrator(t, { model: synthModel, config: twoStageConfig() })
+  const failedSynthesis = await synthesisRun.orchestrator.run({ request: BVID })
+  assert.equal(failedSynthesis.ok, false)
+  assert.equal(failedSynthesis.code, 'EDITORIAL_MODEL_FAILED')
+  assert.equal(failedSynthesis.modelStage, 'synthesis')
+  assert.equal(failedSynthesis.provider, 'altB')
+  assert.equal(failedSynthesis.model, 'synth-m')
+  assert.equal(failedSynthesis.reasoningEffort, 'low')
+  assert.equal(failedSynthesis.notice.includes('成文写作模型调用失败'), true, failedSynthesis.notice)
+  assert.equal(failedSynthesis.notice.includes('altB'), true)
+  assert.equal(failedSynthesis.notice.includes('synth-m'), true)
+  assert.equal(failedSynthesis.notice.includes('推理等级 low'), true)
+  assert.equal(failedSynthesis.notice.includes('altA'), false)
+  assert.equal(failedSynthesis.notice.includes('不是视频不值得'), true)
+  assert.equal(failedSynthesis.notice.includes('未写入“未收录”'), true)
+  assert.equal(JSON.stringify(failedSynthesis).includes('secret-synth'), false)
+  assert.equal(synthModel.calls.length, 2)
+  assert.equal(synthModel.calls[0].provider, 'altA')
+  assert.equal(synthModel.calls[1].provider, 'altB')
+  assert.equal(synthesisRun.store.listNotes().length, 0)
+  assert.equal(synthesisRun.orchestrator.listAssessments().total, 0)
+})
+
+test('custom stage prompts stay in force across bounded JSON retries and the same routes are reused', async (t) => {
+  const { orchestrator, store, model } = makeOrchestrator(t, {
+    model: stageModelCtx(['这不是 JSON', WORTH, DRAFT_BASIC]),
+    config: twoStageConfig({
+      assessment: { prompt: { system: 'A_RETRY_SYS', user: 'A_RETRY_EVIDENCE={{evidenceJson}}' } },
+      synthesis: { prompt: { system: 'S_RETRY_SYS', user: 'S_RETRY_EVIDENCE={{evidenceJson}}' } },
+    }),
+  })
+  const result = await orchestrator.run({ request: BVID })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(store.listNotes().length, 1)
+  assert.equal(model.calls.length, 3)
+  const texts = model.calls.map(sentText)
+  assert.equal(model.calls[0].system, 'A_RETRY_SYS')
+  assert.equal(model.calls[1].system, 'A_RETRY_SYS')
+  assert.equal(texts[0].startsWith('A_RETRY_EVIDENCE={"video":'), true)
+  assert.equal(texts[1].startsWith(texts[0] + '\n上次输出无法解析为 JSON：'), true, 'retry feedback is appended to the rendered custom prompt without re-rendering its evidence')
+  assert.equal(model.calls[1].provider, 'altA')
+  assert.equal(model.calls[1].reasoningEffort, 'high')
+  assert.equal(model.calls[2].system, 'S_RETRY_SYS')
+  assert.equal(texts[2].startsWith('S_RETRY_EVIDENCE={"video":'), true)
+  assert.equal(model.calls[2].provider, 'altB')
+  assert.equal(model.calls[2].reasoningEffort, 'low')
 })

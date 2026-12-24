@@ -172,7 +172,17 @@ function makeAccountHarness(t, { folders = {}, config = {}, store = null } = {})
   return { workspacePath, paths, store: theStore, account, fake }
 }
 
-function makeHttpHost(t, options = {}) {
+/** Complete the persisted two-step backend write grant for the fake account. */
+async function activateGrant(account, mid = 10001) {
+  const begun = await account.beginWriteGrant({ mid })
+  assert.equal(begun.ok, true, JSON.stringify(begun))
+  const confirmed = await account.confirmWriteGrant({ challengeId: begun.challengeId, mid })
+  assert.equal(confirmed.ok, true, JSON.stringify(confirmed))
+  assert.equal(account.getGates().accountWrites, true)
+  return confirmed
+}
+
+async function makeHttpHost(t, options = {}) {
   const workspacePath = tempDir(t)
   const config = { mode: 'demo', workspacePath, accountWrites: false, editorial: LEGACY_EDITORIAL, ...(options.config ?? {}) }
   const paths = resolvePaths(config)
@@ -188,7 +198,7 @@ function makeHttpHost(t, options = {}) {
     sleep: async () => {},
     random: () => 0,
   })
-  if (options.gateOn !== false) account.setGate('accountWrites', true)
+  if (options.gateOn !== false) await activateGrant(account, 10001)
   const orchestrator = createOrchestrator({ store, config, now: fixedNow })
   const handler = createApiHandler({
     store,
@@ -227,7 +237,7 @@ test('P6 writeAction writes intent+done to the v2 journal, batches it and rolls 
       updatedAt: fixedNow().toISOString(),
     }),
   )
-  assert.equal(h.account.setGate('accountWrites', true).ok, true)
+  await activateGrant(h.account, 10001)
 
   const added = await h.account.writeAction({
     action: 'fav-add',
@@ -237,7 +247,9 @@ test('P6 writeAction writes intent+done to the v2 journal, batches it and rolls 
   assert.equal(added.ok, true, JSON.stringify(added))
   assert.equal(added.accountJournal.reversible, true)
   const batchId = added.accountJournal.batchId
-  assert.ok(batchId.startsWith('batch_'))
+  assert.equal(typeof batchId, 'string')
+  assert.ok(batchId.length > 0)
+  assert.equal(added.batchId, batchId)
 
   const journal = readJournal(h.paths, { limit: 50 })
   assert.equal(journal.ok, true)
@@ -265,12 +277,9 @@ test('P6 writeAction writes intent+done to the v2 journal, batches it and rolls 
   const listed = await h.account.accountJournal({ limit: 20 })
   assert.equal(listed.rollbackableBatches.some((row) => row.batchId === batchId), true)
 
-  const noConfirm = await h.account.rollbackAccountBatch({ batchId })
-  assert.equal(noConfirm.ok, false)
-  assert.equal(noConfirm.code, 'NEEDS_TWO_CONFIRMATIONS')
-  assert.equal(h.fake.state.writes.length, 1)
-
-  const rolled = await h.account.rollbackAccountBatch({ batchId, confirm: CONFIRM })
+  // The persisted two-step grant, not a per-batch confirm flag, authorises
+  // rollback. No confirm payload is needed here.
+  const rolled = await h.account.rollbackAccountBatch({ batchId })
   assert.equal(rolled.ok, true, JSON.stringify(rolled))
   assert.equal(rolled.batchId, batchId)
   assert.equal(rolled.rolledBack.length, 1)
@@ -296,7 +305,7 @@ test('P6 writeAction writes intent+done to the v2 journal, batches it and rolls 
   assert.equal(rollbackBatch.kind, 'rollback')
   assert.equal(rollbackBatch.reversible, false)
 
-  const again = await h.account.rollbackAccountBatch({ batchId, confirm: CONFIRM })
+  const again = await h.account.rollbackAccountBatch({ batchId })
   assert.equal(again.ok, false)
   assert.equal(again.code, 'BATCH_ALREADY_ROLLED_BACK')
 })
@@ -308,7 +317,7 @@ test('P6 rollback refuses stale state, unsupported actions and unreadable accoun
       222: { title: '餐饮', entries: [] },
     },
   })
-  assert.equal(h.account.setGate('accountWrites', true).ok, true)
+  await activateGrant(h.account, 10001)
   const added = await h.account.writeAction({
     action: 'fav-add',
     object: { bvid: BVID, aid: 1001, folderId: 222 },
@@ -321,10 +330,13 @@ test('P6 rollback refuses stale state, unsupported actions and unreadable accoun
   // expected post-write membership [111, 222] no longer holds.
   h.fake.state.folders.get(111).entries = []
   const writesBefore = h.fake.state.writes.length
-  const stale = await h.account.rollbackAccountBatch({ batchId, confirm: CONFIRM })
+  const stale = await h.account.rollbackAccountBatch({ batchId })
   assert.equal(stale.ok, false)
   assert.equal(stale.code, 'ROLLBACK_STALE')
-  assert.ok(stale.diffs.missing.includes('111'))
+  assert.equal(stale.stale.length, 1)
+  assert.ok(stale.stale[0].diffs.missing.includes('111'))
+  assert.equal(stale.stale[0].executed, false)
+  assert.equal(stale.requestSent, false)
   assert.equal(h.fake.state.writes.length, writesBefore, 'stale rollback must not send any write')
   assert.equal(readBatches(h.paths).batches.find((row) => row.batchId === batchId).rolledBackAt, undefined)
 
@@ -332,7 +344,7 @@ test('P6 rollback refuses stale state, unsupported actions and unreadable accoun
   const h2 = makeAccountHarness(t, {
     folders: { 111: { title: '默认收藏夹', entries: [{ bvid: BVID, aid: 1001, title: '视频' }] } },
   })
-  assert.equal(h2.account.setGate('accountWrites', true).ok, true)
+  await activateGrant(h2.account, 10001)
   const added2 = await h2.account.writeAction({
     action: 'fav-remove',
     object: { bvid: BVID, aid: 1001, folderId: 111 },
@@ -342,11 +354,11 @@ test('P6 rollback refuses stale state, unsupported actions and unreadable accoun
   h2.fake.state.readError = { ok: false, code: 'AUTH_REQUIRED', message: 'cookie missing' }
   const unreadable = await h2.account.rollbackAccountBatch({
     batchId: added2.accountJournal.batchId,
-    confirm: CONFIRM,
   })
   assert.equal(unreadable.ok, false)
   assert.equal(unreadable.code, 'ROLLBACK_STALE')
-  assert.equal(unreadable.reason, 'READ_UNAVAILABLE')
+  assert.equal(unreadable.stale[0].reason, 'READ_UNAVAILABLE')
+  assert.equal(unreadable.requestSent, false)
 
   // A batch that only holds an unsupported action is never auto-reverted.
   const unsupportedBatch = 'batch_unsupported_1'
@@ -367,9 +379,31 @@ test('P6 rollback refuses stale state, unsupported actions and unreadable accoun
     outcome: 'OK',
     reversible: false,
   })
-  const unsupported = await h.account.rollbackAccountBatch({ batchId: unsupportedBatch, confirm: CONFIRM })
+  const unsupported = await h.account.rollbackAccountBatch({ batchId: unsupportedBatch })
   assert.equal(unsupported.ok, false)
   assert.equal(unsupported.code, 'ROLLBACK_UNSUPPORTED')
+
+  // Revoking the active grant stops rollback before any inverse write.
+  const h3 = makeAccountHarness(t, {
+    folders: {
+      111: { title: '默认收藏夹', entries: [{ bvid: BVID, aid: 1001, title: '视频' }] },
+      222: { title: '餐饮', entries: [] },
+    },
+  })
+  await activateGrant(h3.account, 10001)
+  const added3 = await h3.account.writeAction({
+    action: 'fav-add',
+    object: { bvid: BVID, aid: 1001, folderId: 222 },
+  })
+  assert.equal(added3.ok, true, JSON.stringify(added3))
+  const revoked = await h3.account.revokeWriteGrant({ reason: 'test' })
+  assert.equal(revoked.revoked, true)
+  const writesBeforeRevoke = h3.fake.state.writes.length
+  const blocked = await h3.account.rollbackAccountBatch({ batchId: added3.accountJournal.batchId })
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.code, 'TOTAL_GATE_OFF')
+  assert.equal(blocked.requestSent, false)
+  assert.equal(h3.fake.state.writes.length, writesBeforeRevoke, 'revoked grant never sends a rollback write')
 
   // An intent without a done row folds to requestSent "unknown" (crash window).
   const crashed = {
@@ -393,7 +427,7 @@ test('P6 rollback refuses stale state, unsupported actions and unreadable accoun
 // ---------------------------------------------------------------------------
 
 test('P6 journal and rollback HTTP actions report entries, batches and structured refusals', async (t) => {
-  const host = makeHttpHost(t, {
+  const host = await makeHttpHost(t, {
     folders: {
       111: { title: '默认收藏夹', entries: [{ bvid: BVID, aid: 1001, title: '视频' }] },
       222: { title: '餐饮', entries: [] },
@@ -430,18 +464,13 @@ test('P6 journal and rollback HTTP actions report entries, batches and structure
   assert.equal(boot.body.data.sources[0].id, 'bilibili')
   assert.equal(boot.body.data.sources[0].root, host.paths.dataRoot)
 
-  const refused = await invokeAction(host.handler, 'rollback_account_batch', { batchId })
-  assert.equal(refused.body.ok, false)
-  assert.equal(refused.body.error.code, 'NEEDS_TWO_CONFIRMATIONS')
-
   const unknownBatch = await invokeAction(host.handler, 'rollback_account_batch', {
     batchId: 'batch_missing_1',
-    confirm: CONFIRM,
   })
   assert.equal(unknownBatch.body.ok, false)
   assert.equal(unknownBatch.body.error.code, 'BATCH_NOT_FOUND')
 
-  const rolled = await invokeAction(host.handler, 'rollback_account_batch', { batchId, confirm: CONFIRM })
+  const rolled = await invokeAction(host.handler, 'rollback_account_batch', { batchId })
   assert.equal(rolled.body.ok, true, JSON.stringify(rolled.body))
   assert.equal(rolled.body.data.rolledBack.length, 1)
   assert.equal(host.fake.state.folders.get(222).entries.length, 0)
@@ -457,7 +486,7 @@ test('P6 journal and rollback HTTP actions report entries, batches and structure
 test('P6 sync_favorites reconciles collections: create, rename, archive only on complete snapshots', async (t) => {
   let localSaved = null
   let demoNoteId = null
-  const host = makeHttpHost(t, {
+  const host = await makeHttpHost(t, {
     gateOn: false,
     folders: {
       111: { title: '默认收藏夹 · 改名', entries: [{ bvid: BVID, aid: 1001, title: '视频' }] },
@@ -528,7 +557,7 @@ test('P6 sync_favorites reconciles collections: create, rename, archive only on 
   assert.equal(typeof localSaved.getCollection('fav_111').title, 'string')
 
   // A truncated snapshot must not archive anything.
-  const host2 = makeHttpHost(t, {
+  const host2 = await makeHttpHost(t, {
     gateOn: false,
     folders: { 111: { title: '还在', entries: [] } },
     prepare({ store }) {

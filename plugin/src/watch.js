@@ -2,12 +2,13 @@
  * dsh-zhiku favourite-folder polling.
  *
  * One watch instance owns two local files (`local/watch-rules.json` and
- * `local/watch-state.json`), the allowlist/all folder selection, the per-cycle
- * and per-folder note caps, failure backoff and one timer. It never writes
- * account data and never reads a credential: every network read goes through
- * the injected `account.syncFavorites`, and every note goes through the
- * orchestrator with `allowDemo:false` so an unattended cycle cannot save the
- * demo fixture as a real note.
+ * `local/watch-state.json`), the per-folder automatic opt-outs, the per-cycle
+ * and per-folder note caps, failure backoff and one automatic timer. It never
+ * writes account data and never reads a credential. Scheduled and ordinary
+ * manual cycles read the already-synced local indexes; an explicit
+ * `refresh:true` is the only path that asks the injected account to refresh
+ * those indexes. Every note goes through the orchestrator with
+ * `allowDemo:false` so an unattended cycle cannot save the demo fixture.
  *
  * A 412/429/auth failure ends the cycle where it happens and pushes the next
  * run behind the wait Bilibili asked for; `dryRun` never touches the account
@@ -24,9 +25,11 @@ import { stopCodeOf, stopDelayMs } from './error-codes.js'
 // Re-exported so existing callers keep one import site for the stop vocabulary.
 export { WATCH_STOP_CODES } from './error-codes.js'
 
-export const WATCH_RULES_SCHEMA_VERSION = 1
-export const WATCH_STATE_SCHEMA_VERSION = 1
-export const WATCH_MAX_PER_RUN = 20
+export const WATCH_RULES_SCHEMA_VERSION = 2
+export const WATCH_STATE_SCHEMA_VERSION = 2
+export const WATCH_MAX_PER_RUN = 99
+export const WATCH_MIN_INTERVAL_MINUTES = 1
+export const WATCH_MAX_INTERVAL_MINUTES = 4320
 export const WATCH_FOLDER_KEY_RE = /^[1-9]\d{0,19}$/
 export const WATCH_DAILY_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 /** Baseline BVIDs listed in one result; beyond this only the count is reported. */
@@ -68,14 +71,20 @@ export function collectionsSettingsOf(config = {}) {
 const RULES_KEYS = new Set([
   'schemaVersion',
   'enabled',
+  'autoRun',
+  'intervalMinutes',
   'mode',
   'folders',
   'newFolderDefault',
   'onboard',
   'maxPerRun',
   'schedule',
+  'migrationNotice',
   'updatedAt',
 ])
+
+// Read-only derived/notice fields cannot be written directly through a patch.
+const PATCH_KEYS = new Set([...RULES_KEYS].filter((key) => key !== 'migrationNotice'))
 
 const FOLDER_KEYS = new Set(['autoNote', 'maxPerRun'])
 
@@ -118,17 +127,25 @@ function uniqueStrings(values) {
   return result
 }
 
-/** Default rules. `schedule` stays null until the user enables a plan. */
+/**
+ * Default rules. Automatic polling is off (`intervalMinutes:0`). The old
+ * `mode` / `newFolderDefault` keys are retained as deprecated read aliases;
+ * selection is per folder: only an explicit `autoNote:false` opts out.
+ * `schedule` and `enabled` mirror the minute interval for older readers.
+ */
 export function defaultWatchRules() {
   return {
     schemaVersion: WATCH_RULES_SCHEMA_VERSION,
     enabled: false,
-    mode: 'allowlist',
+    autoRun: false,
+    intervalMinutes: 0,
+    mode: 'all',
     folders: {},
-    newFolderDefault: 'off',
+    newFolderDefault: 'on',
     onboard: 'mark-seen',
     maxPerRun: 2,
     schedule: null,
+    migrationNotice: null,
     updatedAt: null,
   }
 }
@@ -142,6 +159,11 @@ export function defaultWatchState() {
     lastCycle: null,
     nextRunAt: null,
     lastReconcileAt: null,
+    // Fixed-grid bookkeeping for the automatic timer. Manual runs never write
+    // these values; only enabling/changing the interval re-anchors the grid.
+    autoGridAt: null,
+    autoScheduleMinutes: null,
+    holdUntilAt: null,
   }
 }
 
@@ -227,6 +249,22 @@ function normalizeState(value) {
     !Number.isNaN(Date.parse(value.lastReconcileAt))
       ? value.lastReconcileAt
       : null
+  state.autoGridAt =
+    typeof value.autoGridAt === 'string' && !Number.isNaN(Date.parse(value.autoGridAt))
+      ? value.autoGridAt
+      : null
+  state.autoScheduleMinutes =
+    value.autoScheduleMinutes === null || value.autoScheduleMinutes === undefined
+      ? null
+      : Number.isInteger(value.autoScheduleMinutes) &&
+          value.autoScheduleMinutes >= 0 &&
+          value.autoScheduleMinutes <= WATCH_MAX_INTERVAL_MINUTES
+        ? value.autoScheduleMinutes
+        : null
+  state.holdUntilAt =
+    typeof value.holdUntilAt === 'string' && !Number.isNaN(Date.parse(value.holdUntilAt))
+      ? value.holdUntilAt
+      : null
   // `running` is process state. A persisted true must never block the next
   // process, so it is not read at all (and never written).
   return state
@@ -255,15 +293,114 @@ function normalizeSchedule(value) {
     return { ok: true, value: { kind: 'daily', time: value.time, timeZone } }
   }
   if (value.kind === 'every') {
+    if (value.minutes !== undefined) {
+      if (
+        !Number.isInteger(value.minutes) ||
+        value.minutes < WATCH_MIN_INTERVAL_MINUTES ||
+        value.minutes > WATCH_MAX_INTERVAL_MINUTES
+      ) {
+        return invalid(
+          'INVALID_SCHEDULE_MINUTES',
+          `every 的 minutes 必须是 ${WATCH_MIN_INTERVAL_MINUTES} 到 ${WATCH_MAX_INTERVAL_MINUTES} 的整数`,
+        )
+      }
+      return { ok: true, value: { kind: 'every', minutes: value.minutes } }
+    }
     if (!Number.isInteger(value.hours) || value.hours < 1 || value.hours > 168) {
       return invalid('INVALID_SCHEDULE_HOURS', 'every 的 hours 必须是 1 到 168 的整数')
     }
+    // Kept as a legacy shape here; resolveLegacyPlan below decides whether it
+    // fits the new 1..4320 minute range or must be paused for a user reset.
     return { ok: true, value: { kind: 'every', hours: value.hours } }
   }
-  return invalid('INVALID_SCHEDULE', 'schedule.kind 只接受 daily 或 every')
+  if (value.kind === 'manual') return { ok: true, value: null }
+  return invalid('INVALID_SCHEDULE', 'schedule.kind 只接受 daily、every 或 manual')
 }
 
-function mergeFolders(current, patch) {
+function watchResetNotice(schedule, nowValue) {
+  const previousSchedule =
+    schedule === null || schedule === undefined ? null : clone(schedule)
+  return {
+    code: 'WATCH_OLD_SCHEDULE_REQUIRES_RESET',
+    message: '旧版固定时刻或超出范围的自动计划无法等价换算，已暂停自动轮询，请重新设置自动运行间隔。',
+    previousSchedule,
+    detectedAt: isoOf(nowValue),
+  }
+}
+
+/**
+ * Convert the old enabled/schedule pair into the minute interval. A fixed
+ * daily wall-clock plan and an interval above the new ceiling are not silently
+ * changed: automatic polling stays off and a reset notice is retained.
+ */
+function resolveLegacyPlan(enabled, schedule, nowValue) {
+  if (enabled !== true) return { intervalMinutes: 0, notice: null }
+  if (schedule === null || schedule === undefined) {
+    return { intervalMinutes: 0, notice: null }
+  }
+  if (!isPlainObject(schedule)) {
+    return { intervalMinutes: 0, notice: watchResetNotice(schedule, nowValue) }
+  }
+  if (schedule.kind === 'manual') return { intervalMinutes: 0, notice: null }
+  if (schedule.kind === 'every') {
+    let minutes = null
+    if (
+      Number.isInteger(schedule.minutes) &&
+      schedule.minutes >= WATCH_MIN_INTERVAL_MINUTES &&
+      schedule.minutes <= WATCH_MAX_INTERVAL_MINUTES
+    ) {
+      minutes = schedule.minutes
+    } else if (Number.isInteger(schedule.hours)) {
+      const converted = schedule.hours * 60
+      if (
+        schedule.hours >= 1 &&
+        schedule.hours <= 168 &&
+        converted >= WATCH_MIN_INTERVAL_MINUTES &&
+        converted <= WATCH_MAX_INTERVAL_MINUTES
+      ) {
+        minutes = converted
+      }
+    }
+    if (minutes !== null) return { intervalMinutes: minutes, notice: null }
+  }
+  return { intervalMinutes: 0, notice: watchResetNotice(schedule, nowValue) }
+}
+
+const MIGRATION_NOTICE_KEYS = new Set([
+  'code',
+  'message',
+  'previousSchedule',
+  'detectedAt',
+])
+
+function normalizeMigrationNotice(value) {
+  if (value === null || value === undefined) return { ok: true, notice: null }
+  if (!isPlainObject(value)) return { ok: false }
+  for (const key of Object.keys(value)) {
+    if (!MIGRATION_NOTICE_KEYS.has(key)) return { ok: false }
+  }
+  if (value.code !== 'WATCH_OLD_SCHEDULE_REQUIRES_RESET') return { ok: false }
+  return {
+    ok: true,
+    notice: {
+      code: value.code,
+      message:
+        typeof value.message === 'string' && value.message
+          ? value.message
+          : watchResetNotice(null, new Date(0)).message,
+      previousSchedule:
+        value.previousSchedule === null || value.previousSchedule === undefined
+          ? null
+          : clone(value.previousSchedule),
+      detectedAt:
+        typeof value.detectedAt === 'string' && !Number.isNaN(Date.parse(value.detectedAt))
+          ? value.detectedAt
+          : new Date(0).toISOString(),
+    },
+  }
+}
+
+function mergeFolders(current, patch, { allowEmpty = false } = {}) {
   if (!isPlainObject(patch)) return invalid('INVALID_FOLDERS', 'folders 必须是对象')
   const merged = { ...current }
   for (const [key, value] of Object.entries(patch)) {
@@ -278,52 +415,194 @@ function mergeFolders(current, patch) {
         return invalid('INVALID_FOLDER_RULE', `folders.${key} 不支持字段 ${folderKey}`)
       }
     }
-    if (typeof value.autoNote !== 'boolean') {
+    if (value.autoNote !== undefined && typeof value.autoNote !== 'boolean') {
       return invalid('INVALID_FOLDER_RULE', `folders.${key}.autoNote 必须是布尔值`)
     }
     if (
       value.maxPerRun !== undefined &&
-      (!Number.isInteger(value.maxPerRun) || value.maxPerRun < 1 || value.maxPerRun > WATCH_MAX_PER_RUN)
+      (!Number.isInteger(value.maxPerRun) ||
+        value.maxPerRun < 1 ||
+        value.maxPerRun > WATCH_MAX_PER_RUN)
     ) {
       return invalid(
         'INVALID_FOLDER_MAX',
         `folders.${key}.maxPerRun 必须是 1 到 ${WATCH_MAX_PER_RUN} 的整数`,
       )
     }
-    merged[key] = {
-      ...(isPlainObject(current[key]) ? current[key] : {}),
-      autoNote: value.autoNote,
-      ...(value.maxPerRun === undefined ? {} : { maxPerRun: value.maxPerRun }),
+    if (value.autoNote === undefined && value.maxPerRun === undefined) {
+      if (allowEmpty) continue
+      return invalid('INVALID_FOLDER_RULE', `folders.${key} 至少需要 autoNote 或 maxPerRun`)
     }
+    const base = isPlainObject(current[key]) ? { ...current[key] } : {}
+    if (value.autoNote !== undefined) base.autoNote = value.autoNote
+    else if (typeof base.autoNote !== 'boolean') base.autoNote = true
+    if (value.maxPerRun !== undefined) base.maxPerRun = value.maxPerRun
+    merged[key] = base
   }
   return { ok: true, value: merged }
 }
 
+function isCanonicalSchedule(schedule, intervalMinutes) {
+  if (intervalMinutes === 0) return schedule === null
+  return (
+    isPlainObject(schedule) &&
+    schedule.kind === 'every' &&
+    schedule.minutes === intervalMinutes &&
+    Object.keys(schedule).length === 2
+  )
+}
+
 /**
- * Validate and deep-merge one rules patch. `patch` only needs the keys the
- * caller wants to change; `folders` merges per sourceId and never clears the
- * other entries.
+ * Validate a stored rules value and migrate the v1 schedule. Returns a plain
+ * outcome so applyWatchRulesPatch can reuse the exact same normalisation.
  */
-export function applyWatchRulesPatch(currentInput, patch, now = () => new Date()) {
-  const current = isPlainObject(currentInput) ? currentInput : defaultWatchRules()
-  const nowValue = typeof now === 'function' ? now() : now
-  if (!isPlainObject(patch)) return invalid('INVALID_PATCH', 'patch 必须是对象')
-  const next = {
-    ...current,
-    folders: isPlainObject(current.folders) ? { ...current.folders } : {},
-  }
-  for (const key of Object.keys(patch)) {
+function normalizeRulesValue(value, nowValue) {
+  if (!isPlainObject(value)) return invalid('INVALID_RULES', 'rules 必须是对象')
+  for (const key of Object.keys(value)) {
     if (!RULES_KEYS.has(key)) return invalid('UNKNOWN_RULE_KEY', `未知规则字段：${key}`)
   }
-  if (patch.schemaVersion !== undefined && patch.schemaVersion !== WATCH_RULES_SCHEMA_VERSION) {
+  const version = value.schemaVersion
+  if (version !== undefined && version !== 1 && version !== WATCH_RULES_SCHEMA_VERSION) {
     return invalid('INVALID_SCHEMA_VERSION', `schemaVersion 必须是 ${WATCH_RULES_SCHEMA_VERSION}`)
   }
-  if (patch.enabled !== undefined) {
-    if (typeof patch.enabled !== 'boolean') {
+  const next = defaultWatchRules()
+  if (value.mode !== undefined) {
+    if (value.mode !== 'allowlist' && value.mode !== 'all') {
+      return invalid('INVALID_MODE', "mode 只接受 'allowlist' 或 'all'")
+    }
+    next.mode = value.mode
+  }
+  if (value.newFolderDefault !== undefined) {
+    if (value.newFolderDefault !== 'off' && value.newFolderDefault !== 'on') {
+      return invalid('INVALID_NEW_FOLDER_DEFAULT', "newFolderDefault 只接受 'off' 或 'on'")
+    }
+    next.newFolderDefault = value.newFolderDefault
+  }
+  if (value.onboard !== undefined) {
+    if (value.onboard !== 'mark-seen') {
+      return invalid('INVALID_ONBOARD', "onboard 只接受 'mark-seen'")
+    }
+    next.onboard = value.onboard
+  }
+  if (value.maxPerRun !== undefined) {
+    if (
+      !Number.isInteger(value.maxPerRun) ||
+      value.maxPerRun < 1 ||
+      value.maxPerRun > WATCH_MAX_PER_RUN
+    ) {
+      return invalid(
+        'INVALID_MAX_PER_RUN',
+        `maxPerRun 必须是 1 到 ${WATCH_MAX_PER_RUN} 的整数`,
+      )
+    }
+    next.maxPerRun = value.maxPerRun
+  }
+  if (value.folders !== undefined) {
+    const folders = mergeFolders({}, value.folders, { allowEmpty: true })
+    if (!folders.ok) return folders
+    next.folders = folders.value
+  }
+  if (value.updatedAt !== undefined) {
+    if (value.updatedAt === null) next.updatedAt = null
+    else if (typeof value.updatedAt !== 'string' || Number.isNaN(Date.parse(value.updatedAt))) {
+      return invalid('INVALID_UPDATED_AT', 'updatedAt 必须是 ISO 时间')
+    } else next.updatedAt = value.updatedAt
+  }
+
+  const suppliedNotice = normalizeMigrationNotice(value.migrationNotice)
+  if (!suppliedNotice.ok) return invalid('INVALID_MIGRATION_NOTICE', 'migrationNotice 不合法')
+
+  const hasInterval = value.intervalMinutes !== undefined && value.intervalMinutes !== null
+  let intervalMinutes = 0
+  let notice = null
+  if (hasInterval) {
+    if (
+      !Number.isInteger(value.intervalMinutes) ||
+      value.intervalMinutes < 0 ||
+      value.intervalMinutes > WATCH_MAX_INTERVAL_MINUTES
+    ) {
+      return invalid(
+        'INVALID_INTERVAL',
+        `intervalMinutes 必须是 0（关）或 1 到 ${WATCH_MAX_INTERVAL_MINUTES} 的整数`,
+      )
+    }
+    intervalMinutes = value.intervalMinutes
+    const active = intervalMinutes > 0
+    if (value.enabled !== undefined && value.enabled !== active) {
+      return invalid('INVALID_ENABLED', 'enabled 与 intervalMinutes 不一致')
+    }
+    if (value.autoRun !== undefined && value.autoRun !== active) {
+      return invalid('INVALID_AUTO_RUN', 'autoRun 与 intervalMinutes 不一致')
+    }
+    if (value.schedule !== undefined && !isCanonicalSchedule(value.schedule, intervalMinutes)) {
+      return invalid('INVALID_SCHEDULE', 'schedule 与 intervalMinutes 不一致')
+    }
+    notice = active ? null : suppliedNotice.notice ?? null
+  } else {
+    const autoRun = value.autoRun === undefined ? undefined : value.autoRun
+    if (autoRun !== undefined && typeof autoRun !== 'boolean') {
+      return invalid('INVALID_AUTO_RUN', 'autoRun 必须是布尔值')
+    }
+    let enabled = value.enabled
+    if (enabled !== undefined && typeof enabled !== 'boolean') {
       return invalid('INVALID_ENABLED', 'enabled 必须是布尔值')
     }
-    next.enabled = patch.enabled
+    if (enabled === undefined) enabled = autoRun === true
+    if (autoRun !== undefined && autoRun !== true && enabled === true) {
+      return invalid('INVALID_AUTO_RUN', 'autoRun 与 enabled 不一致')
+    }
+    let schedule = null
+    if (value.schedule !== undefined) {
+      const normalized = normalizeSchedule(value.schedule)
+      if (normalized.ok) {
+        schedule = normalized.value
+      } else {
+        // Patches reject an invalid schedule, but an old stored plan must not be
+        // silently thrown away: keep its raw shape for the reset notice and
+        // leave automatic polling paused until the user chooses an interval.
+        schedule = value.schedule
+      }
+    }
+    const resolved = resolveLegacyPlan(enabled === true, schedule, nowValue)
+    intervalMinutes = resolved.intervalMinutes
+    notice = resolved.notice ?? suppliedNotice.notice ?? null
   }
+  next.intervalMinutes = intervalMinutes
+  next.enabled = intervalMinutes > 0
+  next.autoRun = intervalMinutes > 0
+  next.schedule = intervalMinutes > 0 ? { kind: 'every', minutes: intervalMinutes } : null
+  next.migrationNotice = notice
+  next.schemaVersion = WATCH_RULES_SCHEMA_VERSION
+  return { ok: true, rules: next }
+}
+
+/**
+ * Validate and deep-merge one rules patch. Canonical callers send
+ * `intervalMinutes` (0 off, 1..4320 on), `maxPerRun` (1..99) and per-folder
+ * partial rules. The legacy `enabled`/`schedule` pair is still accepted and
+ * converted, but never decides selection; `mode`/`newFolderDefault` are
+ * stored only as deprecated aliases.
+ */
+export function applyWatchRulesPatch(currentInput, patch, now = () => new Date()) {
+  const nowValue = typeof now === 'function' ? now() : now
+  if (!isPlainObject(patch)) return invalid('INVALID_PATCH', 'patch 必须是对象')
+  for (const key of Object.keys(patch)) {
+    if (!PATCH_KEYS.has(key)) return invalid('UNKNOWN_RULE_KEY', `未知规则字段：${key}`)
+  }
+  if (
+    patch.schemaVersion !== undefined &&
+    patch.schemaVersion !== 1 &&
+    patch.schemaVersion !== WATCH_RULES_SCHEMA_VERSION
+  ) {
+    return invalid('INVALID_SCHEMA_VERSION', `schemaVersion 必须是 ${WATCH_RULES_SCHEMA_VERSION}`)
+  }
+  const baseResult = normalizeRulesValue(
+    isPlainObject(currentInput) ? currentInput : defaultWatchRules(),
+    nowValue,
+  )
+  if (!baseResult.ok) return baseResult
+  const next = clone(baseResult.rules)
+
   if (patch.mode !== undefined) {
     if (patch.mode !== 'allowlist' && patch.mode !== 'all') {
       return invalid('INVALID_MODE', "mode 只接受 'allowlist' 或 'all'")
@@ -336,11 +615,8 @@ export function applyWatchRulesPatch(currentInput, patch, now = () => new Date()
     }
     next.newFolderDefault = patch.newFolderDefault
   }
-  if (patch.onboard !== undefined) {
-    if (patch.onboard !== 'mark-seen') {
-      return invalid('INVALID_ONBOARD', "onboard 只接受 'mark-seen'")
-    }
-    next.onboard = patch.onboard
+  if (patch.onboard !== undefined && patch.onboard !== 'mark-seen') {
+    return invalid('INVALID_ONBOARD', "onboard 只接受 'mark-seen'")
   }
   if (patch.maxPerRun !== undefined) {
     if (
@@ -355,38 +631,114 @@ export function applyWatchRulesPatch(currentInput, patch, now = () => new Date()
     }
     next.maxPerRun = patch.maxPerRun
   }
+
+  // Validate booleans before resolving the plan. A single request can be
+  // rejected cleanly without changing any state.
+  if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean') {
+    return invalid('INVALID_ENABLED', 'enabled 必须是布尔值')
+  }
+  if (patch.autoRun !== undefined && typeof patch.autoRun !== 'boolean') {
+    return invalid('INVALID_AUTO_RUN', 'autoRun 必须是布尔值')
+  }
+  let patchSchedule
   if (patch.schedule !== undefined) {
     const schedule = normalizeSchedule(patch.schedule)
     if (!schedule.ok) return schedule
-    next.schedule = schedule.value
+    patchSchedule = schedule.value
   }
+  const hasInterval = patch.intervalMinutes !== undefined
+  if (hasInterval) {
+    if (
+      !Number.isInteger(patch.intervalMinutes) ||
+      patch.intervalMinutes < 0 ||
+      patch.intervalMinutes > WATCH_MAX_INTERVAL_MINUTES
+    ) {
+      return invalid(
+        'INVALID_INTERVAL',
+        `intervalMinutes 必须是 0（关）或 1 到 ${WATCH_MAX_INTERVAL_MINUTES} 的整数`,
+      )
+    }
+    const active = patch.intervalMinutes > 0
+    if (patch.enabled !== undefined && patch.enabled !== active) {
+      return invalid('INVALID_ENABLED', 'enabled 与 intervalMinutes 不一致')
+    }
+    if (patch.autoRun !== undefined && patch.autoRun !== active) {
+      return invalid('INVALID_AUTO_RUN', 'autoRun 与 intervalMinutes 不一致')
+    }
+    if (patch.schedule !== undefined && !isCanonicalSchedule(patchSchedule, patch.intervalMinutes)) {
+      return invalid('CONFLICTING_SCHEDULE', '请只使用 intervalMinutes，不要同时提交旧计划')
+    }
+    next.intervalMinutes = patch.intervalMinutes
+    next.enabled = active
+    next.autoRun = active
+    next.schedule = active ? { kind: 'every', minutes: patch.intervalMinutes } : null
+    next.migrationNotice = null
+  } else if (patch.autoRun !== undefined) {
+    if (patch.autoRun === true && next.intervalMinutes <= 0) {
+      return invalid(
+        'INTERVAL_REQUIRED',
+        `开启自动轮询需要设置 intervalMinutes（1 到 ${WATCH_MAX_INTERVAL_MINUTES}）`,
+      )
+    }
+    if (patch.enabled !== undefined && patch.enabled !== patch.autoRun) {
+      return invalid('INVALID_ENABLED', 'enabled 与 autoRun 不一致')
+    }
+    if (patch.schedule !== undefined && patch.schedule !== null) {
+      return invalid('CONFLICTING_SCHEDULE', '请只使用 intervalMinutes，不要同时提交旧计划')
+    }
+    const active = patch.autoRun && next.intervalMinutes > 0
+    next.enabled = active
+    next.autoRun = active
+    next.schedule = active ? { kind: 'every', minutes: next.intervalMinutes } : null
+    if (patch.autoRun === false) next.intervalMinutes = 0
+    next.migrationNotice = null
+  } else if (patch.enabled !== undefined || patch.schedule !== undefined) {
+    const effectiveEnabled = patch.enabled !== undefined ? patch.enabled : next.enabled
+    const effectiveSchedule =
+      patch.schedule !== undefined
+        ? patchSchedule
+        : next.intervalMinutes > 0
+          ? { kind: 'every', minutes: next.intervalMinutes }
+          : null
+    const resolved = resolveLegacyPlan(effectiveEnabled, effectiveSchedule, nowValue)
+    next.intervalMinutes = resolved.intervalMinutes
+    next.enabled = resolved.intervalMinutes > 0
+    next.autoRun = resolved.intervalMinutes > 0
+    next.schedule =
+      resolved.intervalMinutes > 0 ? { kind: 'every', minutes: resolved.intervalMinutes } : null
+    next.migrationNotice = resolved.notice ?? null
+  }
+
   if (patch.folders !== undefined) {
     const folders = mergeFolders(next.folders, patch.folders)
     if (!folders.ok) return folders
     next.folders = folders.value
   }
-  next.schemaVersion = WATCH_RULES_SCHEMA_VERSION
   if (patch.updatedAt !== undefined) {
-    if (patch.updatedAt === null) {
-      next.updatedAt = null
-    } else if (typeof patch.updatedAt !== 'string' || Number.isNaN(Date.parse(patch.updatedAt))) {
+    if (patch.updatedAt === null) next.updatedAt = null
+    else if (typeof patch.updatedAt !== 'string' || Number.isNaN(Date.parse(patch.updatedAt))) {
       return invalid('INVALID_UPDATED_AT', 'updatedAt 必须是 ISO 时间')
-    } else {
-      next.updatedAt = patch.updatedAt
-    }
+    } else next.updatedAt = patch.updatedAt
+  } else if (Object.keys(patch).length === 0 && isPlainObject(currentInput)) {
+    // Re-reading an already canonical object through the patch path should not
+    // stamp a new edit time.
+    next.updatedAt = baseResult.rules.updatedAt
   } else {
     next.updatedAt = isoOf(nowValue)
   }
+  next.schemaVersion = WATCH_RULES_SCHEMA_VERSION
   return { ok: true, rules: next }
 }
 
-/** Normalise a rules file. Invalid content falls back to defaults. */
+/** Normalise a rules file, migrating v1 plans conservatively. */
 export function normalizeWatchRules(value, now = () => new Date()) {
   if (!isPlainObject(value)) return null
-  const result = applyWatchRulesPatch(defaultWatchRules(), value, now)
+  const nowValue = typeof now === 'function' ? now() : now
+  const result = normalizeRulesValue(value, nowValue)
   return result.ok ? result.rules : null
 }
 
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // Time zone helpers
 // ---------------------------------------------------------------------------
@@ -494,28 +846,39 @@ export function nextDailyRunAt(time, timeZone, nowValue = new Date()) {
   return resolveWallTime({ ...date, hour, minute }, timeZone)
 }
 
-/** Next run for the current rules, or null when disabled/unscheduled. */
+/**
+ * First future point on the fixed grid after `now`. When `plannedAt` is
+ * already in the future it is kept unchanged. This is the only arithmetic the
+ * automatic timer uses, so a late/long run coalesces missed slots instead of
+ * shifting the grid to its completion time.
+ */
+export function advanceFixedGrid(plannedAt, intervalMinutes, nowValue = new Date()) {
+  if (
+    !Number.isInteger(intervalMinutes) ||
+    intervalMinutes < WATCH_MIN_INTERVAL_MINUTES ||
+    intervalMinutes > WATCH_MAX_INTERVAL_MINUTES
+  ) {
+    return null
+  }
+  const planned = new Date(plannedAt).getTime()
+  const now = toDate(nowValue).getTime()
+  if (!Number.isFinite(planned)) return null
+  const step = intervalMinutes * 60 * 1000
+  let next = planned
+  if (next <= now) next += (Math.floor((now - next) / step) + 1) * step
+  return new Date(next).toISOString()
+}
+
+/**
+ * Next run for canonical rules (or a legacy shape converted on the fly), or
+ * null when automatic polling is off / an old daily plan was paused.
+ */
 export function nextRunAtFor(rules, nowValue = new Date()) {
-  if (!isPlainObject(rules) || rules.enabled !== true) return null
-  const schedule = rules.schedule
-  if (!isPlainObject(schedule)) return null
+  if (!isPlainObject(rules)) return null
   const now = toDate(nowValue)
-  if (schedule.kind === 'every') {
-    if (!Number.isInteger(schedule.hours) || schedule.hours <= 0) return null
-    return new Date(now.getTime() + schedule.hours * 60 * 60 * 1000).toISOString()
-  }
-  if (schedule.kind === 'daily') {
-    if (typeof schedule.time !== 'string' || !WATCH_DAILY_TIME_RE.test(schedule.time)) return null
-    const timeZone = typeof schedule.timeZone === 'string' && schedule.timeZone
-      ? schedule.timeZone
-      : 'Asia/Shanghai'
-    try {
-      return nextDailyRunAt(schedule.time, timeZone, now).toISOString()
-    } catch {
-      return null
-    }
-  }
-  return null
+  const normalized = normalizeRulesValue(rules, now)
+  if (!normalized.ok || normalized.rules.intervalMinutes <= 0) return null
+  return new Date(now.getTime() + normalized.rules.intervalMinutes * 60 * 1000).toISOString()
 }
 
 function retryDelayMs(attempts) {
@@ -552,12 +915,14 @@ function folderCapFor(rules, rule) {
   return rules.maxPerRun
 }
 
-/** Whether these rules would process this folder on an automatic cycle. */
+/**
+ * Automatic selection is per folder and default-on: only an explicit
+ * `autoNote:false` opts out. The legacy global mode/newFolderDefault values do
+ * not take part. Manual cycles ignore even an explicit opt-out.
+ */
 function selectedFolder(rules, sourceId, rule) {
   const folderRule = isPlainObject(rule) ? rule : null
-  if (rules.mode === 'allowlist') return folderRule?.autoNote === true
-  if (folderRule) return folderRule.autoNote !== false
-  return rules.newFolderDefault === 'on'
+  return folderRule?.autoNote !== false
 }
 
 /**
@@ -587,6 +952,7 @@ function failurePending(failure, timestamp) {
 export function planWatchFolder(input = {}) {
   const rules = isPlainObject(input.rules) ? input.rules : defaultWatchRules()
   const rule = isPlainObject(input.rule) ? input.rule : null
+  const manual = input.manual === true
   const sourceId = typeof input.sourceId === 'string' ? input.sourceId : ''
   const folderState = normalizeFolderState(input.folderState)
   const noted =
@@ -594,9 +960,11 @@ export function planWatchFolder(input = {}) {
   const collectedAt = Number.isFinite(input.collectedAt) ? input.collectedAt : 0
   const entries = uniqueEntries(input.entries)
   const known = new Set(folderState.knownBvids)
-  const selected = selectedFolder(rules, sourceId, rule)
+  const selected = manual || selectedFolder(rules, sourceId, rule)
   const initialized = folderState.initialized === true
-  const baseline = selected && !initialized && input.backfill !== true
+  // Only an automatic cycle records a baseline. A manual run never consumes or
+  // initialises that state; note-store and known-BVID dedupe still apply.
+  const baseline = !manual && selected && !initialized && input.backfill !== true
   const runnable = []
   const skips = []
   let alreadyNoted = 0
@@ -657,6 +1025,7 @@ export function planWatchCycle(input = {}) {
       : rules.maxPerRun
   const collectedAt = Number.isFinite(input.collectedAt) ? input.collectedAt : 0
   const backfill = input.mode === 'backfill'
+  const manual = input.manual === true
   const reserved = new Set()
   const folders = []
   let remaining = limit
@@ -666,7 +1035,7 @@ export function planWatchCycle(input = {}) {
   let totalRetryPending = 0
 
   for (const folder of Array.isArray(input.folders) ? input.folders : []) {
-    const base = planWatchFolder({ ...folder, rules, backfill, collectedAt })
+    const base = planWatchFolder({ ...folder, rules, backfill, manual, collectedAt })
     const planned = []
     const skipped = [...base.skips]
     if (base.selected && !base.baseline) {
@@ -742,12 +1111,8 @@ export function planWatchCycle(input = {}) {
  * }} options
  */
 export function createWatch(options = {}) {
-  const { store, account, orchestrator, paths, config = {} } = options
+  const { store, account, orchestrator, paths } = options
   const noteLifecycle = options.noteLifecycle && typeof options.noteLifecycle.suppressedBvids === 'function' ? options.noteLifecycle : null
-  // G4 only runs when the composition actually injected its settings object
-  // (index.js always does). A bare createWatch() stays a pure poller so tests
-  // and embedders that never supply config do not see an extra account read.
-  const configProvided = isPlainObject(options.config)
   if (!store || typeof store.getCollection !== 'function') {
     throw new TypeError('createWatch needs a store')
   }
@@ -771,13 +1136,24 @@ export function createWatch(options = {}) {
   const sleep = options.sleep ?? defaultSleep
   const random = typeof options.random === 'function' ? options.random : Math.random
   const logger = isPlainObject(options.logger) ? options.logger : null
-  void config
+  // Timer injection keeps scheduled-grid tests deterministic without waiting
+  // real minutes. Production uses the ordinary global functions.
+  const setTimer =
+    typeof options.setTimeout === 'function'
+      ? options.setTimeout
+      : (callback, milliseconds) => setTimeout(callback, milliseconds)
+  const clearTimerHandle =
+    typeof options.clearTimeout === 'function'
+      ? options.clearTimeout
+      : (handle) => clearTimeout(handle)
 
   let rules = defaultWatchRules()
   let state = defaultWatchState()
   let started = false
   let disposed = false
   let running = false
+  let activeKind = null
+  let pendingAuto = false
   let timer = null
   let catchUpAt = null
   // Server-side cooldown (epoch ms) written by a stop; it only ever delays a run.
@@ -811,6 +1187,20 @@ export function createWatch(options = {}) {
     if (!normalized) {
       warn('watch: rules invalid; using defaults')
       return defaultWatchRules()
+    }
+    // Persist the conservative v1 -> v2 conversion once so the reset notice
+    // and the minute interval survive the next restart instead of being
+    // re-derived (or mistaken for a user-edited interval).
+    const needsMigration =
+      result.data.schemaVersion !== WATCH_RULES_SCHEMA_VERSION ||
+      !Object.hasOwn(result.data, 'intervalMinutes') ||
+      !Object.hasOwn(result.data, 'autoRun')
+    if (needsMigration) {
+      try {
+        safeJsonWrite(paths.watchRulesFile, normalized)
+      } catch (cause) {
+        warn(`watch: rules migration could not be persisted (${messageOf(cause)})`)
+      }
     }
     return normalized
   }
@@ -878,18 +1268,35 @@ export function createWatch(options = {}) {
   }
 
   function clearTimer() {
-    if (timer) {
-      clearTimeout(timer)
+    if (timer !== null) {
+      clearTimerHandle(timer)
       timer = null
     }
   }
 
+  function autoEnabled() {
+    return Number.isInteger(rules.intervalMinutes) && rules.intervalMinutes > 0
+  }
+
+  function intervalMs() {
+    return (autoEnabled() ? rules.intervalMinutes : 0) * 60 * 1000
+  }
+
+  function parseStamp(value) {
+    if (typeof value !== 'string' || !value) return null
+    const parsed = Date.parse(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+
   function scheduleAt(timestamp, catchUp = false) {
     clearTimer()
-    if (disposed || !started || !rules.enabled) return
+    if (disposed || !started || !autoEnabled()) return
     const delay = Math.max(0, Date.parse(timestamp) - nowMs())
     catchUpAt = catchUp ? timestamp : null
-    const handle = setTimeout(() => {
+    let fired = false
+    const handle = setTimer(() => {
+      if (fired) return
+      fired = true
       timer = null
       void onTimer(catchUp)
     }, delay)
@@ -897,93 +1304,209 @@ export function createWatch(options = {}) {
     timer = handle
   }
 
-  async function onTimer(isCatchUp) {
-    if (disposed) return
-    try {
-      if (isCatchUp) catchUpAt = null
-      await runCycle({ manual: false, trigger: isCatchUp ? 'catch-up' : 'schedule' })
-    } catch (cause) {
-      warn(`watch: scheduled cycle failed (${messageOf(cause)})`)
-    } finally {
-      reschedule()
-    }
-  }
-
   function activeHold() {
+    if (holdUntilMs === null && started) {
+      const persisted = parseStamp(state.holdUntilAt)
+      if (persisted !== null && persisted > nowMs()) holdUntilMs = persisted
+    }
     if (holdUntilMs === null) return null
     if (holdUntilMs <= nowMs()) {
       holdUntilMs = null
+      state.holdUntilAt = null
       return null
     }
     return holdUntilMs
   }
 
-  function plannedRunAt() {
-    return nextRunAtFor(rules, nowDate())
-  }
-
   /**
-   * The scheduled run, pushed later when Bilibili asked the poller to wait.
-   * A hold only ever delays a run; it never moves the plan forward.
+   * Target for the next automatic attempt. The grid is fixed; a stop may push
+   * the attempt later, but never changes the grid and a manual cycle never
+   * touches either value.
    */
-  function nextRunAtWithHold() {
-    const planned = plannedRunAt()
+  function computeTarget() {
     const hold = activeHold()
-    if (planned && hold) return new Date(Math.max(Date.parse(planned), hold)).toISOString()
-    if (planned) return planned
-    return hold ? new Date(hold).toISOString() : null
+    let grid = null
+    if (autoEnabled()) {
+      grid = parseStamp(state.autoGridAt)
+      if (grid === null) {
+        grid = nowMs() + intervalMs()
+        state.autoGridAt = new Date(grid).toISOString()
+        state.autoScheduleMinutes = rules.intervalMinutes
+      }
+    }
+    let target = grid
+    if (hold !== null) target = target === null ? hold : Math.max(target, hold)
+    return { grid, hold, target }
   }
 
-  /**
-   * Record one stop: remember the wait the transport asked for. The caller
-   * keeps the timer away until it ends (see reschedule / nextRunAtWithHold).
-   */
-  function noteStop(source) {
-    const delay = stopDelayMs(source, nowMs())
-    if (delay > 0) holdUntilMs = nowMs() + delay
-    return delay
+  function persistPlanTarget() {
+    if (!autoEnabled()) {
+      pendingAuto = false
+      const hold = activeHold()
+      state.nextRunAt = hold === null ? null : new Date(hold).toISOString()
+      return state.nextRunAt
+    }
+    const { grid, hold, target } = computeTarget()
+    // A queued attempt is already due; a cooldown only delays it until the hold
+    // deadline, even when that deadline is earlier than the next regular grid
+    // slot (which stays untouched).
+    const planned = pendingAuto && hold !== null ? hold : target
+    state.nextRunAt = planned === null ? null : new Date(planned).toISOString()
+    void grid
+    return state.nextRunAt
+  }
+
+  function armTimer() {
+    clearTimer()
+    if (disposed || !started) return state.nextRunAt
+    const next = persistPlanTarget()
+    try {
+      writeStateFile()
+    } catch (cause) {
+      warn(`watch: state write failed while arming timer (${messageOf(cause)})`)
+    }
+    if (!autoEnabled() || next === null) return next
+    const { grid } = computeTarget()
+    scheduleAt(next, grid !== null && grid <= nowMs())
+    return next
   }
 
   function reschedule() {
     if (disposed || !started) return
-    if (!rules.enabled) {
-      clearTimer()
+    if (pendingAuto && autoEnabled()) {
+      const hold = activeHold()
+      if (hold === null) {
+        // At most one extra automatic cycle: a tick during a running cycle sets
+        // pendingAuto, and further ticks keep it merely true. The regular next
+        // grid remains armed while this coalesced cycle runs.
+        pendingAuto = false
+        armTimer()
+        queueMicrotask(() => {
+          if (disposed || !started || !autoEnabled()) return
+          if (running) {
+            pendingAuto = true
+            return
+          }
+          void startScheduled('schedule')
+        })
+        return
+      }
+    }
+    armTimer()
+  }
+
+  async function startScheduled(trigger) {
+    try {
+      await runCycle({ manual: false, trigger })
+    } catch (cause) {
+      warn(`watch: scheduled cycle failed (${messageOf(cause)})`)
+      if (started && !disposed && !running) armTimer()
+    }
+  }
+
+  /**
+   * Consume one due automatic tick. The grid advances from its previous point
+   * at the moment of the tick, not when the cycle finishes. If a manual or
+   * automatic cycle is still running the tick only marks one pending run; the
+   * regular next grid is still armed independently.
+   */
+  async function onTimer(isCatchUp) {
+    if (disposed || !started || !autoEnabled()) return
+    catchUpAt = null
+    const now = nowMs()
+    const previous =
+      parseStamp(state.autoGridAt) ?? new Date(now - intervalMs()).toISOString()
+    const advanced = advanceFixedGrid(new Date(previous).toISOString(), rules.intervalMinutes, new Date(now))
+    state.autoGridAt = advanced ?? new Date(now + intervalMs()).toISOString()
+    state.autoScheduleMinutes = rules.intervalMinutes
+    // Arm the following grid before doing any work so a long run cannot make
+    // the timer forget its cadence.
+    armTimer()
+    if (running) {
+      pendingAuto = true
+      try {
+        writeStateFile()
+      } catch (cause) {
+        warn(`watch: state write failed while coalescing tick (${messageOf(cause)})`)
+      }
       return
     }
-    const planned = plannedRunAt()
-    const next = nextRunAtWithHold()
-    state.nextRunAt = next
-    writeStateFile()
-    if (!planned || !next) {
-      clearTimer()
-      return
+    pendingAuto = false
+    await startScheduled(isCatchUp ? 'catch-up' : 'schedule')
+  }
+
+  /**
+   * Record one stop: remember the wait the transport asked for. It only ever
+   * delays the next attempt; neither the fixed grid nor manual runs move it.
+   */
+  function noteStop(source) {
+    const delay = stopDelayMs(source, nowMs())
+    if (delay > 0) {
+      holdUntilMs = nowMs() + delay
+      state.holdUntilAt = new Date(holdUntilMs).toISOString()
     }
-    scheduleAt(next, false)
+    return delay
   }
 
   function start() {
     if (started) return getStatus()
-    started = true
     rules = readRulesFile()
     state = readStateFile()
-    const persisted = state.nextRunAt ? Date.parse(state.nextRunAt) : null
-    const missed = rules.enabled && persisted !== null && persisted <= nowMs()
-    const planned = plannedRunAt()
-    // A hold written before a restart is the only reason a persisted plan can
-    // be later than the fresh one; keeping it is what survives a crash.
-    const persistedHold =
-      planned && persisted !== null && persisted > nowMs() && persisted > Date.parse(planned)
-        ? state.nextRunAt
-        : null
-    const next = persistedHold ?? nextRunAtWithHold()
-    state.nextRunAt = next
-    writeStateFile()
-    if (rules.enabled && missed) {
-      // One catch-up only: the timer fires once and the cycle reschedules the
-      // regular plan afterwards.
-      scheduleAt(new Date(nowMs() + WATCH_CATCH_UP_DELAY_MS).toISOString(), true)
-    } else if (next) {
-      scheduleAt(next, false)
+    started = true
+    pendingAuto = false
+    activeKind = null
+    catchUpAt = null
+    holdUntilMs = parseStamp(state.holdUntilAt)
+    activeHold()
+    if (autoEnabled()) {
+      let grid = parseStamp(state.autoGridAt)
+      const storedMinutes = state.autoScheduleMinutes
+      // The persisted cadence differs from the saved rules: the user changed
+      // the interval while the service was stopped. Re-anchor from now instead
+      // of firing on the old cadence. Legacy state (no recorded cadence) keeps
+      // its planned slot for one-time continuity.
+      if (storedMinutes !== null && storedMinutes !== rules.intervalMinutes) {
+        grid = null
+      }
+      if (storedMinutes !== rules.intervalMinutes || grid === null) {
+        // One-time continuity for pre-v2 state: its nextRunAt was the planned
+        // slot. Otherwise a changed interval while the process was stopped is
+        // an explicit new schedule anchored from now.
+        if (storedMinutes === null && grid === null) {
+          const legacyNext = parseStamp(state.nextRunAt)
+          if (legacyNext !== null) grid = legacyNext
+        }
+        if (grid === null) grid = nowMs() + intervalMs()
+        state.autoGridAt = new Date(grid).toISOString()
+        state.autoScheduleMinutes = rules.intervalMinutes
+      }
+      const hold = activeHold()
+      let target = grid
+      if (hold !== null) target = Math.max(target, hold)
+      if (target <= nowMs()) {
+        // Missed slots coalesce into one catch-up attempt shortly after start.
+        target = nowMs() + WATCH_CATCH_UP_DELAY_MS
+        if (hold !== null) target = Math.max(target, hold)
+      }
+      state.nextRunAt = new Date(target).toISOString()
+      try {
+        writeStateFile()
+      } catch (cause) {
+        warn(`watch: start state write failed (${messageOf(cause)})`)
+      }
+      const catchUp = grid <= nowMs()
+      scheduleAt(state.nextRunAt, catchUp)
+    } else {
+      state.autoGridAt = null
+      state.autoScheduleMinutes = 0
+      const hold = activeHold()
+      state.nextRunAt = hold === null ? null : new Date(hold).toISOString()
+      try {
+        writeStateFile()
+      } catch (cause) {
+        warn(`watch: start state write failed (${messageOf(cause)})`)
+      }
+      clearTimer()
     }
     return getStatus()
   }
@@ -991,6 +1514,7 @@ export function createWatch(options = {}) {
   function dispose() {
     disposed = true
     started = false
+    pendingAuto = false
     clearTimer()
     catchUpAt = null
   }
@@ -1005,6 +1529,7 @@ export function createWatch(options = {}) {
     const result = applyWatchRulesPatch(rules, patch, now)
     if (!result.ok) return result
     const previous = rules
+    const intervalChanged = previous.intervalMinutes !== result.rules.intervalMinutes
     rules = result.rules
     try {
       writeRulesFile()
@@ -1012,20 +1537,41 @@ export function createWatch(options = {}) {
       rules = previous
       return invalid('RULES_WRITE_FAILED', messageOf(cause))
     }
-    const next = nextRunAtWithHold()
-    state.nextRunAt = next
+    if (intervalChanged) {
+      // Only changing the automatic cadence (including on/off) re-anchors the
+      // grid and clears an old cooldown. Saving checkboxes/caps does not move
+      // nextRunAt and does not reset the timer.
+      pendingAuto = false
+      holdUntilMs = null
+      state.holdUntilAt = null
+      catchUpAt = null
+      if (autoEnabled()) {
+        state.autoGridAt = new Date(nowMs() + intervalMs()).toISOString()
+        state.autoScheduleMinutes = rules.intervalMinutes
+      } else {
+        state.autoGridAt = null
+        state.autoScheduleMinutes = 0
+      }
+    }
+    let next = null
+    if (started) {
+      next = armTimer()
+    } else {
+      next = persistPlanTarget()
+    }
     try {
       writeStateFile()
     } catch (cause) {
       warn(`watch: state write failed after setRules (${messageOf(cause)})`)
     }
-    if (started) {
-      // A hold is not a plan: only an enabled schedule owns a timer.
-      if (rules.enabled && plannedRunAt()) scheduleAt(next, false)
-      else clearTimer()
+    return {
+      ok: true,
+      rules: clone(rules),
+      nextRunAt: next,
+      intervalChanged,
     }
-    return { ok: true, rules: clone(rules), nextRunAt: next }
   }
+
 
   /**
    * One row per local collection: display fields plus everything the planner
@@ -1119,13 +1665,25 @@ export function createWatch(options = {}) {
       rules = readRulesFile()
       state = readStateFile()
     }
-    const nextRunAt = rules.enabled ? nextRunAtWithHold() : null
+    let nextRunAt = state.nextRunAt
+    if (!autoEnabled()) {
+      const hold = activeHold()
+      nextRunAt = hold === null ? null : new Date(hold).toISOString()
+    }
     return {
       ok: true,
-      enabled: rules.enabled === true,
+      enabled: autoEnabled(),
+      autoRun: autoEnabled(),
+      intervalMinutes: rules.intervalMinutes,
+      migrationNotice: rules.migrationNotice ?? null,
       running,
+      manualRunning: running && activeKind === 'manual',
+      autoRunning: running && activeKind === 'auto',
+      pendingAuto: pendingAuto === true,
       nextRunAt,
+      autoGridAt: state.autoGridAt,
       lastCycleAt: state.lastCycleAt,
+      lastRunAt: state.lastCycleAt,
       lastCycle: state.lastCycle,
       rules: clone(rules),
       folders: folderRows(),
@@ -1201,20 +1759,29 @@ export function createWatch(options = {}) {
     return {
       ok: true,
       mode: rules.mode,
+      enabled: autoEnabled(),
+      autoRun: autoEnabled(),
+      intervalMinutes: rules.intervalMinutes,
+      migrationNotice: rules.migrationNotice ?? null,
       rules: clone(rules),
       folders,
       refreshed,
+      nextRunAt: state.nextRunAt,
       ...(syncErrors.length > 0 ? { syncErrors } : {}),
       ...(stoppedBy ? { stoppedBy } : {}),
     }
   }
 
-  function selectFolders({ folderIds, mode } = {}) {
-    let selectionMode = rules.mode
+  function selectFolders({ folderIds, mode, manual = false } = {}) {
     let backfill = false
-    if (mode === 'allowlist' || mode === 'all') selectionMode = mode
-    else if (mode === 'backfill') backfill = true
-    else if (mode !== undefined && mode !== null && mode !== 'auto') {
+    if (mode === 'backfill') backfill = true
+    else if (
+      mode !== undefined &&
+      mode !== null &&
+      mode !== 'auto' &&
+      mode !== 'allowlist' &&
+      mode !== 'all'
+    ) {
       return invalid('INVALID_MODE', "mode 只接受 'auto' 或 'backfill'")
     }
 
@@ -1226,10 +1793,11 @@ export function createWatch(options = {}) {
         if (!key) return invalid('INVALID_FOLDER_ID', `收藏夹 id 不合法：${String(value)}`)
         if (!keys.includes(key)) keys.push(key)
       }
-    } else if (selectionMode === 'allowlist') {
-      keys = Object.keys(rules.folders).filter(
-        (key) => isPlainObject(rules.folders[key]) && rules.folders[key].autoNote === true,
-      )
+      if (!manual) {
+        keys = keys.filter((key) =>
+          selectedFor(key, isPlainObject(rules.folders[key]) ? rules.folders[key] : null),
+        )
+      }
     } else {
       let collections = []
       try {
@@ -1237,17 +1805,24 @@ export function createWatch(options = {}) {
       } catch (cause) {
         return invalid('COLLECTIONS_READ_FAILED', messageOf(cause))
       }
-      keys = collections
-        .map((collection) => (typeof collection.id === 'string' ? collection.id.slice(4) : ''))
-        .filter((key) => {
-          if (!WATCH_FOLDER_KEY_RE.test(key)) return false
-          const folderRule = isPlainObject(rules.folders[key]) ? rules.folders[key] : null
-          return selectedFor(key, folderRule)
-        })
+      const allKeys = []
+      for (const collection of Array.isArray(collections) ? collections : []) {
+        const key = typeof collection?.id === 'string' ? normalizeFolderId(collection.id) : null
+        if (key && !allKeys.includes(key)) allKeys.push(key)
+      }
+      // A manual immediate run ignores the per-folder opt-out completely and
+      // uses every local collection. An automatic plan uses every collection
+      // except those whose stable sourceId carries an explicit autoNote:false.
+      keys = manual
+        ? allKeys
+        : allKeys.filter((key) =>
+            selectedFor(key, isPlainObject(rules.folders[key]) ? rules.folders[key] : null),
+          )
     }
     return {
       ok: true,
       backfill,
+      manual,
       folders: keys.map((key) => ({
         sourceId: key,
         id: `fav_${key}`,
@@ -1256,7 +1831,8 @@ export function createWatch(options = {}) {
     }
   }
 
-  async function preview({ folderIds, refresh = false, limit, mode } = {}) {
+
+  async function preview({ folderIds, refresh = false, limit, mode, manual = false } = {}) {
     if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > WATCH_MAX_PER_RUN)) {
       return invalid('INVALID_LIMIT', `limit 必须是 1 到 ${WATCH_MAX_PER_RUN} 的整数`)
     }
@@ -1327,7 +1903,14 @@ export function createWatch(options = {}) {
       const order = [...wanted]
       rows = rows.slice().sort((a, b) => order.indexOf(a.sourceId) - order.indexOf(b.sourceId))
     }
-    const plan = planWatchCycle({ folders: rows, rules, limit, mode, collectedAt: nowMs() })
+    const plan = planWatchCycle({
+      folders: rows,
+      rules,
+      limit,
+      mode,
+      manual: manual === true,
+      collectedAt: nowMs(),
+    })
     const folders = plan.folders.map((row) => ({
       sourceId: row.sourceId,
       title: row.title,
@@ -1347,6 +1930,12 @@ export function createWatch(options = {}) {
       ok: true,
       refreshed,
       mode: mode === 'backfill' ? 'backfill' : 'auto',
+      manual: manual === true,
+      enabled: autoEnabled(),
+      autoRun: autoEnabled(),
+      intervalMinutes: rules.intervalMinutes,
+      migrationNotice: rules.migrationNotice ?? null,
+      rules: clone(rules),
       totalNew: plan.totalNew,
       totalBaseline: plan.totalBaseline,
       totalBacklog: plan.totalBacklog,
@@ -1362,6 +1951,11 @@ export function createWatch(options = {}) {
       dryRun: fields.dryRun === true,
       manual: fields.manual !== false,
       refreshed: false,
+      enabled: autoEnabled(),
+      autoRun: autoEnabled(),
+      intervalMinutes: rules.intervalMinutes,
+      migrationNotice: rules.migrationNotice ?? null,
+      rules: clone(rules),
       startedAt: fields.startedAt,
       finishedAt: fields.finishedAt,
       noted: [],
@@ -1408,12 +2002,13 @@ export function createWatch(options = {}) {
     if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > WATCH_MAX_PER_RUN)) {
       return invalid('INVALID_LIMIT', `limit 必须是 1 到 ${WATCH_MAX_PER_RUN} 的整数`)
     }
-    const selection = selectFolders({ folderIds, mode })
+    const selection = selectFolders({ folderIds, mode, manual })
     if (!selection.ok) return selection
 
     const startedDate = nowDate()
     const startedAt = startedDate.toISOString()
     running = true
+    activeKind = manual ? 'manual' : 'auto'
     const noted = []
     const assessed = []
     const planned = []
@@ -1430,74 +2025,21 @@ export function createWatch(options = {}) {
     let baselineTruncated = false
     let stoppedBy = null
     let refreshed = false
-    let reconcile = null
     let processedFolders = 0
     let remaining = Number.isInteger(limit)
       ? Math.min(limit, rules.maxPerRun)
       : rules.maxPerRun
-    const networkAllowed = !dryRun || refresh
     if (dryRun && refresh) {
       warnings.push('dryRun 带了 refresh：会读一次收藏夹，但不会写任何本地文件')
-    }
-
-    // G4: periodic throttled reconcile. Never on dryRun or explicit refresh
-    // (those have their own sync path) and never while a cooldown hold is
-    // active. Failure only appends a warning; it cannot affect polling.
-    if (!dryRun && !refresh) {
-      const reconcileSettings = configProvided
-        ? collectionsSettingsOf(config)
-        : { reconcileOnCycle: false, syncMaxAgeMinutes: 30 }
-      if (reconcileSettings.reconcileOnCycle !== false) {
-        const lastMs =
-          typeof state.lastReconcileAt === 'string' ? Date.parse(state.lastReconcileAt) : NaN
-        const maxAgeMs = reconcileSettings.syncMaxAgeMinutes * 60 * 1000
-        const due = !Number.isFinite(lastMs) || nowMs() - lastMs > maxAgeMs
-        if (due && activeHold() === null) {
-          let sync
-          try {
-            sync = await account.syncFavorites()
-          } catch (cause) {
-            sync = {
-              ok: false,
-              code: typeof cause?.code === 'string' ? cause.code : 'SYNC_FAILED',
-              message: messageOf(cause),
-            }
-          }
-          if (sync && sync.ok !== false) {
-            const stamp = isoOf(nowDate())
-            state.lastReconcileAt = stamp
-            try {
-              writeStateFile()
-            } catch {
-              // Reconcile already succeeded; a state-write failure only means
-              // the next cycle may reconcile again.
-            }
-            if (isPlainObject(sync.reconcile)) {
-              reconcile = sync.reconcile
-            } else {
-              const syncErrors = Array.isArray(sync.errors) ? sync.errors : []
-              reconcile = {
-                ok: true,
-                syncedAt: typeof sync.syncedAt === 'string' ? sync.syncedAt : stamp,
-                truncated: sync.truncated === true,
-                counts: isPlainObject(sync.counts) ? sync.counts : null,
-                errors: syncErrors,
-                incomplete: sync.truncated === true || syncErrors.length > 0,
-              }
-            }
-          } else {
-            const code =
-              typeof sync?.code === 'string' && sync.code ? sync.code : 'SYNC_FAILED'
-            warnings.push(`RECONCILE_FAILED:${code}`)
-          }
-        }
-      }
     }
 
     try {
       for (const folder of selection.folders) {
         if (stoppedBy) break
-        if (networkAllowed) {
+        // Only an explicit refresh request reads the account here. Scheduled
+        // and default manual cycles use the already-synced local indexes;
+        // there is no hidden TTL reconcile inside polling any more.
+        if (refresh) {
           refreshed = true
           let sync
           try {
@@ -1576,6 +2118,7 @@ export function createWatch(options = {}) {
           notedBvids,
           entries: collection.entries,
           backfill: selection.backfill,
+          manual,
           collectedAt,
         })
         const known = new Set(folderState.knownBvids)
@@ -1607,8 +2150,12 @@ export function createWatch(options = {}) {
           continue
         }
 
-        // A backfilled folder counts as initialised from now on.
-        if (folderState.initialized !== true) folderState.initialized = true
+        // Only an automatic cycle (including automatic backfill) initialises
+        // the baseline marker. A manual run leaves it untouched so the first
+        // scheduled tick still records its snapshot and never backfills.
+        if (manual === false && folderState.initialized !== true) {
+          folderState.initialized = true
+        }
 
         // Entries the planner already settled: no attempt, no budget.
         for (const skip of plan.skips) {
@@ -1760,6 +2307,7 @@ export function createWatch(options = {}) {
       }
     } finally {
       running = false
+      activeKind = null
     }
 
     const finishedAt = isoOf(nowDate())
@@ -1775,14 +2323,30 @@ export function createWatch(options = {}) {
         stoppedBy,
         durationMs: Math.max(0, Date.parse(finishedAt) - startedDate.getTime()),
       }
-      // A clean cycle means the cooldown is over; a stopped one keeps it.
-      if (!stoppedBy) holdUntilMs = null
-      nextRunAt = nextRunAtWithHold()
-      state.nextRunAt = nextRunAt
-      writeStateFile()
-      if (started) reschedule()
+      // A clean cycle does not rewrite the fixed grid and does not clear a
+      // cooldown early. The hold expires by time; reschedule only arms the
+      // existing grid (or the later hold deadline).
+      if (started) {
+        reschedule()
+      } else if (
+        manual &&
+        (!autoEnabled() || parseStamp(state.autoGridAt) === null)
+      ) {
+        // A manual run against a never-started service must not invent a grid
+        // or move nextRunAt. A pre-existing hold is still reported as-is.
+        const hold = activeHold()
+        state.nextRunAt = hold === null ? null : new Date(hold).toISOString()
+      } else {
+        state.nextRunAt = persistPlanTarget()
+      }
+      try {
+        writeStateFile()
+      } catch (cause) {
+        warn(`watch: final state write failed (${messageOf(cause)})`)
+      }
+      nextRunAt = state.nextRunAt
     } else {
-      nextRunAt = nextRunAtWithHold() ?? state.nextRunAt
+      nextRunAt = state.nextRunAt
     }
 
     return {
@@ -1790,6 +2354,11 @@ export function createWatch(options = {}) {
       dryRun,
       manual,
       refreshed,
+      enabled: autoEnabled(),
+      autoRun: autoEnabled(),
+      intervalMinutes: rules.intervalMinutes,
+      migrationNotice: rules.migrationNotice ?? null,
+      rules: clone(rules),
       startedAt,
       finishedAt,
       noted,
@@ -1800,7 +2369,6 @@ export function createWatch(options = {}) {
       baselineCount,
       baselineSkipped,
       ...(baselineTruncated ? { baselineTruncated: true } : {}),
-      ...(reconcile ? { reconcile } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
       folderErrors,
       stoppedBy,

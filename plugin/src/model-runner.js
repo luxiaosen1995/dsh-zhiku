@@ -1,0 +1,125 @@
+/**
+ * Text-only direct model runner and team-mode dispatcher.
+ * It never exposes tools to a model: the host receives a single user text block
+ * and optional system string, nothing else.
+ */
+import { editorialTeamCapability, TEAM_UNAVAILABLE_CODE } from './team-runner.js'
+
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function stageNoun(stage) {
+  return stage === 'synthesis' ? '成文模型' : '判断模型'
+}
+
+function redactSecrets(text) {
+  return String(text)
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+/gi, '$1[redacted]')
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)\s*[=:]\s*)[^\s,;]+/gi, '$1[redacted]')
+    .replace(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[redacted]@')
+}
+function causeMessage(cause) {
+  return redactSecrets(String(cause?.message ?? cause ?? '未知错误').replace(/\s+/g, ' ').slice(0, 300))
+}
+
+/** A bounded, redacted copy of a structured model failure for caller diagnostics. */
+function safeFailure(value, depth = 0) {
+  if (value === null || typeof value === 'boolean' || typeof value === 'number') return value
+  if (typeof value === 'string') return redactSecrets(value).slice(0, 300)
+  if (depth >= 2) return '[truncated]'
+  if (Array.isArray(value)) return value.slice(0, 8).map((row) => safeFailure(row, depth + 1))
+  if (isPlainObject(value)) {
+    const out = {}
+    for (const key of Object.keys(value).slice(0, 16)) out[key] = safeFailure(value[key], depth + 1)
+    return out
+  }
+  return '[unavailable]'
+}
+
+/** One tool-less host stream call with an explicit route. */
+export async function streamEditorialModel(ctx, {
+  route, system, prompt, maxTokens = 4096, timeoutMs = 180000, signal, stage = 'assessment',
+} = {}) {
+  const llm = ctx?.llm
+  const provider = route?.provider
+  const model = route?.model
+  const base = {
+    stage, provider: provider ?? null, model: model ?? null,
+    reasoningEffort: typeof route?.reasoningEffort === 'string' ? route.reasoningEffort : null,
+  }
+  if (!llm || typeof llm.stream !== 'function' || !provider || !model) {
+    return { ok: false, code: 'EDITORIAL_MODEL_UNAVAILABLE', message: stageNoun(stage) + '当前不可用：宿主没有返回可用的提供方与模型。', ...base, requestSent: false }
+  }
+  if (signal?.aborted) return { ok: false, code: 'EDITORIAL_MODEL_ABORTED', message: stageNoun(stage) + '调用已取消。', ...base, requestSent: false }
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, Math.max(1, Number(timeoutMs) || 180000))
+  const onAbort = () => controller.abort()
+  if (signal && typeof signal.addEventListener === 'function') signal.addEventListener('abort', onAbort, { once: true })
+  const pieces = []
+  let finish = null
+  let usage = null
+  const request = { provider, model }
+  if (typeof route.reasoningEffort === 'string' && route.reasoningEffort) request.reasoningEffort = route.reasoningEffort
+  if (typeof system === 'string' && system) request.system = system
+  request.messages = [{ role: 'user', content: [{ type: 'text', text: String(prompt ?? '') }] }]
+  request.maxTokens = maxTokens
+  request.signal = controller.signal
+  try {
+    const stream = llm.stream(request)
+    for await (const chunk of stream) {
+      if (!chunk || typeof chunk !== 'object') continue
+      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') pieces.push(chunk.text)
+      else if (chunk.type === 'usage' && isPlainObject(chunk.usage)) usage = chunk.usage
+      else if (chunk.type === 'finish') finish = chunk.reason ?? null
+    }
+  } catch (cause) {
+    return {
+      ok: false,
+      code: timedOut ? 'EDITORIAL_MODEL_TIMEOUT' : signal?.aborted ? 'EDITORIAL_MODEL_ABORTED' : 'EDITORIAL_MODEL_FAILED',
+      message: stageNoun(stage) + (timedOut ? '调用超时。' : signal?.aborted ? '调用已取消。' : '调用失败：' + causeMessage(cause)),
+      ...base, requestSent: true, usage,
+    }
+  } finally {
+    clearTimeout(timer)
+    if (signal && typeof signal.removeEventListener === 'function') signal.removeEventListener('abort', onAbort)
+  }
+  const result = { ...base, usage, requestSent: true }
+  if (isPlainObject(finish) && finish.kind === 'error') {
+    const failure = finish.failure ?? null
+    let detail = ''
+    if (failure && typeof failure === 'object') {
+      detail = redactSecrets(String(failure.message || failure.code || failure.type || '').trim()).slice(0, 300)
+      if (!detail) { try { detail = redactSecrets(JSON.stringify(failure).slice(0, 300)) } catch { detail = '' } }
+    } else if (typeof failure === 'string') detail = redactSecrets(failure.slice(0, 300))
+    return { ok: false, code: 'EDITORIAL_MODEL_FAILED', message: stageNoun(stage) + '调用失败' + (detail ? '：' + detail : '。'), failure: safeFailure(failure), ...result }
+  }
+  if (isPlainObject(finish) && finish.kind === 'aborted') {
+    return {
+      ok: false,
+      code: timedOut ? 'EDITORIAL_MODEL_TIMEOUT' : 'EDITORIAL_MODEL_ABORTED',
+      message: stageNoun(stage) + (timedOut ? '调用超时。' : '调用被中止。'), ...result,
+    }
+  }
+  if (isPlainObject(finish) && finish.kind === 'max-tokens') {
+    return { ok: false, code: 'EDITORIAL_MODEL_TRUNCATED', message: stageNoun(stage) + '输出达到上限，结果不完整。', ...result }
+  }
+  const text = pieces.join('')
+  if (!text.trim()) return { ok: false, code: 'EDITORIAL_MODEL_EMPTY', message: stageNoun(stage) + '没有返回可用文本。', ...result }
+  return { ok: true, text, ...result }
+}
+
+/**
+ * Execute one model turn for a stage. Team mode is a separate execution path
+ * and is refused explicitly when the host cannot provide an isolated runner.
+ */
+export async function runEditorialModel(ctx, {
+  stage = 'assessment', route, teamCollaboration = false, system, prompt, maxTokens = 4096, timeoutMs = 180000, signal,
+} = {}) {
+  const base = { stage, provider: route?.provider ?? null, model: route?.model ?? null, reasoningEffort: route?.reasoningEffort ?? null, teamCollaboration: teamCollaboration === true }
+  if (teamCollaboration === true) {
+    const capability = editorialTeamCapability(ctx)
+    return { ok: false, code: TEAM_UNAVAILABLE_CODE, message: capability.message, team: capability, ...base, requestSent: false }
+  }
+  const result = await streamEditorialModel(ctx, { route, system, prompt, maxTokens, timeoutMs, signal, stage })
+  return { ...result, teamCollaboration: false }
+}

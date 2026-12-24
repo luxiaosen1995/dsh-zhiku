@@ -94,7 +94,7 @@ export function createFixtures(T, H, pluginDir) {
     authenticated: true,
     auth: { uname: '演示用户', mid: 10001, authenticated: true },
     gate: { accountWrites: false, allowDownloads: true, noteMaking: true },
-    supportedActions: ['fav-add', 'fav-remove', 'fav-move', 'folder-create', 'folder-rename', 'folder-delete'],
+    supportedActions: ['fav-add', 'fav-move', 'folder-create', 'folder-rename', 'folder-delete', 'follow', 'unfollow', 'group-create', 'group-rename', 'group-delete', 'group-move', 'toview-add', 'toview-remove'],
     collections: collections.map(function (item) {
       return { id: item.id, title: item.title, sourceId: item.sourceId, count: item.count }
     }),
@@ -103,15 +103,16 @@ export function createFixtures(T, H, pluginDir) {
   const watch = {
     rules: {
       mode: 'allowlist',
-      enabled: true,
-      schedule: { kind: 'daily', time: '09:00' },
-      maxPerRun: 2
+      intervalMinutes: 90,
+      maxPerRun: 2,
+      folders: { '1001': { autoNote: true }, '1002': { autoNote: true }, '1003': { autoNote: true } }
     },
     status: {
       nextRunAt: '2026-12-15T01:00:00.000Z',
-      lastRunAt: '2026-12-14T01:00:00.000Z',
-      lastCycle: { noted: 1, skipped: 0, failed: 0 },
-      running: false
+      lastCycleAt: '2026-12-14T01:00:00.000Z',
+      lastCycle: { folders: 3, noted: 1, skipped: 0, failed: 0, status: 'ok' },
+      running: false,
+      folders: {}
     },
     folders: collections.map(function (item) {
       return { sourceId: String(item.sourceId), title: item.title, entries: item.count, noted: item.noteCount }
@@ -129,6 +130,77 @@ export function createApi(fixtures, scenario) {
   const mode = scenario || {}
   const calls = []
   const videoRetryState = { ok: false }
+  function clone(value) { return JSON.parse(JSON.stringify(value)) }
+  const grantActions = ['fav-add', 'fav-move', 'folder-create', 'folder-rename', 'folder-delete', 'follow', 'unfollow', 'group-create', 'group-rename', 'group-delete', 'group-move', 'toview-add', 'toview-remove']
+  let gates = Object.assign({}, fixtures.bootData.gates, mode.gates || {})
+  if (mode.accountWritesOn === true) gates.accountWrites = true
+  let grant
+  if (mode.grant && typeof mode.grant === 'object') {
+    grant = clone(mode.grant)
+  } else if (gates.accountWrites === true) {
+    grant = {
+      state: 'active', grantId: 'grant_fixture_0001', accountMid: 10001, actions: grantActions.slice(),
+      firstConfirmedAt: '2026-12-18T02:00:00.000Z', secondConfirmedAt: '2026-12-18T02:00:05.000Z', pending: null
+    }
+  } else {
+    grant = { state: 'inactive', grantId: null, accountMid: 10001, actions: [], firstConfirmedAt: null, secondConfirmedAt: null, pending: null }
+  }
+  if (grant.state === 'active') gates.accountWrites = true
+  let autoSync = clone(mode.autoSync || { enabled: false, intervalMinutes: 0, nextDueAt: null, lastAttemptAt: null, lastSuccessAt: null, lastOutcome: null, blockedReason: null, backoffUntil: null })
+  let groups = clone(mode.groups || [
+    { tagId: '201', name: '常用', memberCount: 12 },
+    { tagId: '202', name: '课程', memberCount: 3 }
+  ])
+  let editorial = { assessment: { enabled: true, threshold: 60 }, synthesis: { enabled: true, tier: 'basic' } }
+  const ai = clone(mode.ai || {
+    settings: {
+      assessment: { model: { provider: null, model: null, reasoningEffort: null }, teamCollaboration: false, prompt: { system: null, user: null } },
+      synthesis: { model: { provider: null, model: null, reasoningEffort: 'low' }, teamCollaboration: false, prompt: { system: null, user: null } }
+    },
+    providers: [
+      { id: 'magpie', name: 'Magpie', models: [
+        { id: 'model-a', name: 'Model A', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }], defaultEffort: 'medium' } },
+        { id: 'model-b', name: 'Model B', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'low' } }
+      ] },
+      { id: 'local', name: 'Local', models: [{ id: 'plain', name: 'Plain', reasoning: { efforts: [], defaultEffort: null } }] }
+    ],
+    hostDefault: { provider: 'magpie', model: 'model-a', reasoningEffort: 'medium' },
+    catalog: { ok: true, code: null, message: null, errors: [] },
+    defaults: { assessment: { system: 'ASSESS_SYSTEM_DEFAULT 全文', user: 'ASSESS_USER_DEFAULT {{evidenceJson}}' }, synthesis: { system: 'SYNTH_SYSTEM_DEFAULT 全文', user: 'SYNTH_USER_DEFAULT {{evidenceJson}}' } },
+    stages: ['assessment', 'synthesis'],
+    capabilities: { teamCollaboration: { available: false, code: 'TEAM_RUNNER_UNAVAILABLE', reason: '宿主没有安全隔离的团队运行入口' }, workspaceWrite: { available: false, permission: 'workspace-write', reason: '团队运行不可用，因此工作区写入不可用' }, model: { available: true }, web: { available: true } }
+  })
+  const editorialCapabilities = { model: { available: true, provider: 'magpie', model: 'model-a' }, web: { available: true, mode: 'model-builtin' }, threshold: 60 }
+  let watch = clone(fixtures.watch)
+  let writeSeq = 0
+  function bootView() {
+    const base = mode.empty === true
+      ? Object.assign({}, fixtures.bootData, { notes: [], collections: [], tasks: [], subscriptions: [] })
+      : fixtures.bootData
+    const data = clone(base)
+    data.gates = clone(gates)
+    data.autoSync = clone(autoSync)
+    data.settings = Object.assign({}, data.settings || {}, {
+      reading: { receiptDefaultOpen: true },
+      snapshot: { enabled: true, videoBackup: true, hotCommentsLimit: 100 },
+      editorial: clone(editorial)
+    })
+    data.editorialCapabilities = clone(editorialCapabilities)
+    if (mode.sources) data.sources = mode.sources
+    if (mode.collections) data.collections = mode.collections
+    if (mode.notes) data.notes = mode.notes
+    return data
+  }
+  function accountView() {
+    const data = clone(fixtures.account)
+    data.gate = Object.assign({}, fixtures.account.gate, gates)
+    data.supportedActions = clone(fixtures.account.supportedActions)
+    if (mode.accountSignedOut === true) {
+      data.authenticated = false
+      data.auth = { authenticated: false }
+    }
+    return data
+  }
   async function api(action, payload) {
     calls.push({ action: action, payload: payload })
     if (mode.error === true) {
@@ -137,17 +209,7 @@ export function createApi(fixtures, scenario) {
       throw error
     }
     if (action === 'bootstrap') {
-      const base = mode.empty === true
-        ? Object.assign({}, fixtures.bootData, { notes: [], collections: [], tasks: [], subscriptions: [] })
-        : fixtures.bootData
-      const data = Object.assign({}, base)
-      if (mode.accountWritesOn === true) {
-        data.gates = Object.assign({}, base.gates, { accountWrites: true })
-      }
-      if (mode.sources) data.sources = mode.sources
-      if (mode.collections) data.collections = mode.collections
-      if (mode.notes) data.notes = mode.notes
-      return data
+      return bootView()
     }
     if (action === 'get_note') {
       const id = payload && payload.id
@@ -215,27 +277,117 @@ export function createApi(fixtures, scenario) {
       return { id: id, title: title, entries: entries[id] || [{ noteIds: [fixtures.note.id] }] }
     }
     if (action === 'kb_search') return { hits: [] }
-    if (action === 'account_status') {
-      if (mode.accountSignedOut === true) {
-        return Object.assign({}, fixtures.account, { authenticated: false, auth: { authenticated: false } })
+    if (action === 'account_status') return accountView()
+    if (action === 'get_write_grant') return { ok: true, authorization: clone(grant), gates: clone(gates) }
+    if (action === 'begin_write_grant') {
+      if (grant.state === 'active') return { ok: true, authorization: clone(grant), gates: clone(gates) }
+      grant = {
+        state: 'pending', grantId: null, accountMid: 10001, actions: grantActions.slice(),
+        firstConfirmedAt: '2026-12-18T02:00:00.000Z', secondConfirmedAt: null,
+        pending: { id: 'challenge_fixture_0001', expiresAt: '2099-12-31T00:00:00.000Z', firstConfirmedAt: '2026-12-18T02:00:00.000Z' }
       }
-      if (mode.accountWritesOn === true) {
-        return Object.assign({}, fixtures.account, { gate: Object.assign({}, fixtures.account.gate, { accountWrites: true }) })
-      }
-      return fixtures.account
+      return { ok: true, challengeId: 'challenge_fixture_0001', expiresAt: '2099-12-31T00:00:00.000Z', firstConfirmedAt: '2026-12-18T02:00:00.000Z', authorization: clone(grant), gates: clone(gates) }
     }
-    if (action === 'get_watch_rules') return fixtures.watch
-    if (action === 'set_watch_rules') return fixtures.watch
-    if (action === 'preview_watch') return { totalNew: 0, refreshed: true, folders: [] }
+    if (action === 'confirm_write_grant') {
+      if (!grant.pending || !payload || payload.challengeId !== grant.pending.id) {
+        const error = new Error('browser-smoke: grant challenge expired')
+        error.code = 'GRANT_CHALLENGE_EXPIRED'
+        throw error
+      }
+      grant = {
+        state: 'active', grantId: 'grant_fixture_0001', accountMid: 10001, actions: grantActions.slice(),
+        firstConfirmedAt: grant.pending.firstConfirmedAt, secondConfirmedAt: '2026-12-18T02:00:05.000Z', pending: null
+      }
+      gates.accountWrites = true
+      return { ok: true, authorization: clone(grant), gates: clone(gates) }
+    }
+    if (action === 'revoke_write_grant') {
+      grant = { state: 'revoked', grantId: grant.grantId, accountMid: 10001, actions: [], firstConfirmedAt: grant.firstConfirmedAt, secondConfirmedAt: grant.secondConfirmedAt, pending: null }
+      gates.accountWrites = false
+      return { ok: true, authorization: clone(grant), gates: clone(gates) }
+    }
+    if (action === 'list_account_groups') return { ok: true, groups: clone(groups) }
+    if (action === 'write_action') {
+      if (typeof mode.writeAction === 'function') return mode.writeAction(payload)
+      const action = payload && payload.action
+      const batch = Boolean(payload && Array.isArray(payload.objects))
+      const objects = batch ? payload.objects : [payload && payload.object]
+      const results = objects.map(function (object) {
+        writeSeq += 1
+        return { ok: true, status: 'ok', object: object, accountJournal: { seq: writeSeq } }
+      })
+      if (batch) return { ok: true, action: action, status: 'ok', requestSent: true, batchId: 'batch_fixture_0001', results: results }
+      return Object.assign({ ok: true, action: action, status: 'ok', requestSent: true }, results[0])
+    }
+    if (action === 'get_watch_rules') return clone(watch)
+    if (action === 'set_watch_rules') {
+      const patch = payload && payload.patch && typeof payload.patch === 'object' ? payload.patch : {}
+      watch.rules = Object.assign({}, watch.rules, clone(patch))
+      const interval = Number(watch.rules.intervalMinutes) || 0
+      watch.status = Object.assign({}, watch.status, {
+        enabled: interval > 0,
+        nextRunAt: interval > 0 ? new Date(Date.now() + interval * 60000).toISOString() : ''
+      })
+      return clone(watch)
+    }
+    if (action === 'preview_watch') {
+      if (mode.previewWatchError) {
+        const error = new Error('browser-smoke: watch preview failed')
+        error.code = mode.previewWatchError
+        throw error
+      }
+      return {
+        totalNew: 2,
+        refreshed: true,
+        folders: [
+          { sourceId: '1001', title: '餐饮', parentTitle: '', selected: true, initializing: false, entries: 447, known: 446, newCount: 2, alreadyNoted: 1, backlog: 2 },
+          { sourceId: '1002', title: '笔记软件', parentTitle: '', selected: true, initializing: false, entries: 50, known: 50, newCount: 0, alreadyNoted: 1, backlog: 0 }
+        ]
+      }
+    }
+    if (action === 'get_ai_settings') return Object.assign({ ok: true }, clone(ai))
     if (action === 'set_settings') {
       const snapPatch = payload && payload.snapshot && typeof payload.snapshot === 'object' ? payload.snapshot : {}
+      const snapshot = Object.assign({ enabled: true, videoBackup: true, hotCommentsLimit: 100 }, snapPatch)
+      if (payload && payload.collections && typeof payload.collections === 'object') {
+        const minutes = Number(payload.collections.autoSyncMinutes)
+        if (Number.isInteger(minutes) && minutes >= 0 && minutes <= 4320) {
+          autoSync = {
+            enabled: minutes > 0, intervalMinutes: minutes,
+            nextDueAt: minutes > 0 ? '2026-12-18T03:30:00.000Z' : null,
+            lastAttemptAt: null, lastSuccessAt: null, lastOutcome: null, blockedReason: null, backoffUntil: null
+          }
+        }
+      }
+      if (payload && payload.editorial && typeof payload.editorial === 'object') {
+        const edPatch = payload.editorial
+        if (edPatch.assessment && typeof edPatch.assessment === 'object') {
+          if (typeof edPatch.assessment.enabled === 'boolean') editorial.assessment.enabled = edPatch.assessment.enabled
+          if (typeof edPatch.assessment.threshold === 'number') editorial.assessment.threshold = edPatch.assessment.threshold
+        }
+        if (edPatch.synthesis && typeof edPatch.synthesis === 'object') {
+          if (typeof edPatch.synthesis.enabled === 'boolean') editorial.synthesis.enabled = edPatch.synthesis.enabled
+          if (typeof edPatch.synthesis.tier === 'string') editorial.synthesis.tier = edPatch.synthesis.tier
+        }
+        for (const feature of ['assessment', 'synthesis']) {
+          const featurePatch = edPatch[feature]
+          if (!featurePatch || typeof featurePatch !== 'object') continue
+          const target = ai.settings[feature]
+          if (featurePatch.model && typeof featurePatch.model === 'object') target.model = Object.assign({}, target.model, featurePatch.model)
+          if (typeof featurePatch.teamCollaboration === 'boolean') target.teamCollaboration = featurePatch.teamCollaboration
+          if (featurePatch.prompt && typeof featurePatch.prompt === 'object') target.prompt = Object.assign({}, target.prompt, featurePatch.prompt)
+        }
+      }
       return {
         ok: true,
         persisted: true,
         settings: {
           reading: { receiptDefaultOpen: payload && payload.receiptDefaultOpen === false ? false : true },
-          snapshot: Object.assign({ enabled: true, videoBackup: true, hotCommentsLimit: 100 }, snapPatch)
-        }
+          snapshot: snapshot,
+          editorial: clone(editorial)
+        },
+        autoSync: clone(autoSync),
+        editorialCapabilities: clone(editorialCapabilities)
       }
     }
     if (action === 'get_template') {
@@ -302,7 +454,13 @@ export function createApi(fixtures, scenario) {
       }
       return { ok: true, noteId: payload && payload.noteId, templateId: payload && payload.templateId, templateVersion: 2 }
     }
-    if (action === 'set_gate') return { gates: fixtures.bootData.gates }
+    if (action === 'set_gate') {
+      if (payload && typeof payload.gate === 'string') gates[payload.gate] = Boolean(payload.value)
+      if (payload && payload.gate === 'accountWrites' && payload.value === false) {
+        grant = Object.assign({}, grant, { state: 'revoked', actions: [], pending: null })
+      }
+      return { ok: true, gates: clone(gates) }
+    }
     if (action === 'sync_favorites') return { collections: fixtures.account.collections }
     if (action === 'favorite_duplicates') return { duplicates: [] }
     return {}

@@ -278,6 +278,8 @@ function sourcePathsAt(dataRoot, sourceRoot) {
     accountBatchesFile: path.join(localDir, 'account-batches.json'),
     tasksFile: path.join(localDir, 'tasks.json'),
     gatesFile: path.join(localDir, 'gates.json'),
+    writeGrantsFile: path.join(localDir, 'account-write-grants.json'),
+    autoSyncStateFile: path.join(localDir, 'collection-autosync.json'),
     accountFile: path.join(localDir, 'account.json'),
     mergeQueueFile: path.join(localDir, 'merge-queue.json'),
     watchRulesFile: path.join(localDir, 'watch-rules.json'),
