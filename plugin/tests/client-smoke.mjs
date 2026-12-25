@@ -447,6 +447,7 @@ const WATCH_COPY_KEYS = [
   'watchBacklog', 'watchRunningNow', 'watchCycleRunning', 'watchIntervalLabel', 'watchIntervalHint', 'watchFolderScopeHint',
   'watchManualBypass', 'watchMigrationNotice', 'watchSelectAllLabel', 'watchSelectedCount', 'watchPreviewManualScope', 'watchBulkScopeTag',
   'watchRefresh', 'watchRefreshing', 'watchRefreshHint', 'watchLoading',
+  'watchSelectionSaving', 'watchSelectionSaved', 'watchSelectionSaveFailed', 'watchSelectionSavedWorkspaceFailed', 'watchSelectionSavedNoHost',
 ]
 for (const key of WATCH_COPY_KEYS) {
   assert.equal(typeof clientModule.__test.dictionaries.zh[key], 'string', 'watch copy missing (zh): ' + key)
@@ -1962,6 +1963,21 @@ assert.deepEqual(plain(restored.order), ['native', 'reading', 'context', 'librar
 assert.equal(restored.widths.library, 24)
 assert.deepEqual(plain(restored.hidden), ['context'])
 
+// Favourite selection drives both sidebars. Only a complete backend snapshot
+// may hide folders; an unavailable or partial read must keep the legacy tree.
+const visibleIds = clientModule.__test.watchVisibleCollectionIds
+assert.equal(visibleIds(null), null, 'no watch service: leave sidebars unfiltered')
+assert.equal(visibleIds({}), null, 'no folder rows: leave sidebars unfiltered')
+assert.equal(visibleIds({ folders: [] }), null, 'an old host\'s empty list cannot prove everything is unticked')
+assert.equal(visibleIds({ selection: { complete: false, folders: [{ sourceId: '1', selected: true }] } }), null, 'partial read fails open')
+assert.equal(visibleIds({ selection: { complete: false, folders: [] } }), null, 'partial empty read fails open')
+assert.equal(visibleIds({ selection: { complete: true, folders: [] } }).size, 0, 'a complete empty selection hides every favourite')
+assert.deepEqual([...visibleIds({ folders: [{ sourceId: '1', selected: true }, { sourceId: '2', selected: false }, { id: 'fav_3', autoNote: false }] })].sort(), ['1'], 'legacy rows filter by selected/autoNote')
+assert.equal(visibleIds({ selection: { complete: true, folders: [{ sourceId: '1', selected: false }, { sourceId: '2', selected: false }] } }).size, 0, 'all unticked is a real empty answer')
+assert.deepEqual([...visibleIds({ selection: { complete: true, folders: [{ sourceId: '1001', selected: true }, { sourceId: '1002', selected: false }, { id: 'fav_1003', sourceId: '1003', selected: true }] } })].sort(), ['1001', '1003'], 'complete selection keeps only ticked folders')
+assert.equal(visibleIds({ selection: { complete: true, folders: [{ sourceId: '1', selected: false }] } }).has('1'), false, 'a ticked-off folder is not visible')
+
+
 // overlay shell: native conversation lives outside this React tree
 const overlaySplit = {
   snapshot: () => ({
@@ -2870,21 +2886,31 @@ function buttonLabelled(tree, label) {
   assert.equal(checks()[0].props.checked, true, 'the configured favourite starts ticked')
   assert.equal(checks()[1].props.checked, false, 'the unconfigured favourite starts unticked')
   const selectAllBox = () => findElements(tree, (el) => el.props['data-watch-select-all'] === 'true')[0]
+  const setCalls = () => watchCalls.filter((call) => call.action === 'set_watch_rules')
   assert.equal(selectAllBox().props.checked, false, 'select-all starts unchecked while only one favourite is on')
   selectAllBox().props.onChange({ target: { checked: false } })
+  await settle()
   tree = harness.render(element)
   assert.equal(checks().every((el) => el.props.checked === false), true, 'master toggle off clears every favourite')
-  assert.ok(renderNode(tree).text.includes(t('watchDirty')), 'select-none marks the draft dirty')
+  assert.equal(setCalls().length, 1, 'select-none auto-saves immediately instead of waiting for the save button')
+  assert.deepEqual(plain(setCalls()[0].payload.patch), { folders: { '201': { autoNote: false }, '202': { autoNote: false } } }, 'select-none sends the tick map only')
+  assert.ok(!renderNode(tree).text.includes(t('watchDirty')), 'an auto-saved tick map leaves no unsaved marker')
   selectAllBox().props.onChange({ target: { checked: true } })
+  await settle()
   tree = harness.render(element)
   assert.equal(checks().every((el) => el.props.checked === true), true, 'master toggle on ticks every favourite')
   assert.equal(selectAllBox().props.checked, true, 'master toggle reflects all selected')
+  assert.equal(setCalls().length, 2, 'select-all auto-saves once')
 
   checks()[1].props.onChange({ target: { checked: false } })
+  await settle()
   tree = harness.render(element)
-  assert.ok(renderNode(tree).text.includes(t('watchDirty')), 'ticking a favourite marks the draft dirty')
-  assert.equal(buttonLabelled(tree, t('watchRun')).props.disabled, true, 'a dirty draft cannot be run')
+  assert.equal(checks()[1].props.checked, false, 'one unticked favourite stays unticked after the backend confirms')
+  assert.equal(setCalls().length, 3, 'one tick auto-saves once')
+  assert.deepEqual(plain(setCalls()[2].payload.patch), { folders: { '201': { autoNote: true }, '202': { autoNote: false } } }, 'one tick sends the whole confirmed map')
+  assert.ok(!renderNode(tree).text.includes(t('watchDirty')), 'the ticked state is already persisted, not an unsaved draft')
   checks()[1].props.onChange({ target: { checked: true } })
+  await settle()
   tree = harness.render(element)
 
   intervalInput().props.onChange({ target: { value: '0' } })
@@ -2907,7 +2933,8 @@ function buttonLabelled(tree, label) {
   buttonLabelled(tree, t('watchSave')).props.onClick()
   await settle()
   tree = harness.render(element)
-  assert.equal(watchCalls.filter((call) => call.action === 'set_watch_rules').length, 1, 'save posts the rules once')
+  assert.equal(setCalls().length, 5, 'four tick auto-saves plus one explicit numeric save')
+  assert.equal(Object.prototype.hasOwnProperty.call(savedPatch, 'folders'), true, 'the numeric save still carries the current tick map')
   assert.equal(savedPatch.intervalMinutes, 45, 'the patch writes intervalMinutes in minutes')
   assert.equal(savedPatch.maxPerRun, 99, 'the patch writes the clamped per-run cap')
   assert.equal(Object.prototype.hasOwnProperty.call(savedPatch, 'mode'), false, 'the old allowlist/all mode is not sent')
@@ -7262,10 +7289,16 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   const harness = createHarness()
   activeHarness = harness
   let watchRules = { schemaVersion: 1, enabled: true, intervalMinutes: 60, folders: { 201: { autoNote: true }, 202: { autoNote: true } }, maxPerRun: 2 }
-  const wApi = async (action) => {
+  const wApi = async (action, payload) => {
     if (action === 'get_watch_rules') return { rules: watchRules, status: { enabled: true, running: false, nextRunAt: '2026-12-14T01:00:00.000Z', folders: {} }, folders: [{ sourceId: '201', title: '餐饮', entries: 5, noted: 1 }, { sourceId: '202', title: '笔记软件', entries: 3, noted: 0 }] }
     if (action === 'preview_watch') return { totalNew: 1, refreshed: true, folders: [{ sourceId: '201', title: '餐饮', newCount: 1, backlog: 1 }] }
-    if (action === 'set_watch_rules') return { rules: watchRules, status: { enabled: true, running: false, folders: {} } }
+    if (action === 'set_watch_rules') {
+      const patch = payload && payload.patch ? payload.patch : {}
+      watchRules = Object.assign({}, watchRules, {
+        folders: Object.assign({}, watchRules.folders, patch.folders || {})
+      })
+      return { rules: watchRules, status: { enabled: true, running: false, folders: {} } }
+    }
     if (action === 'run_watch_now') return { ok: true, status: 'completed', noted: [{ bvid: 'BV_OLD', title: '旧账号视频' }], failed: [], skipped: [], folderErrors: [], warnings: [] }
     return {}
   }
@@ -7287,7 +7320,8 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   const dirtyChecks = findElements(tree, (el) => el.props && el.props['data-watch-folder'] !== undefined)
   dirtyChecks[0].props.onChange({ target: { checked: false } })
   tree = harness.render(element)
-  // Soft data-changed keeps the unsaved tick draft.
+  // The tick auto-saves first; a soft data-changed refresh then reads the
+  // persisted selection back instead of resetting it to the stale pre-click rule.
   for (const fn of Array.from(windowListeners.get('bili-notes:data-changed') || [])) fn({ type: 'bili-notes:data-changed' })
   await settle()
   tree = harness.render(element)

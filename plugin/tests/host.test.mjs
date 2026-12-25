@@ -1760,6 +1760,149 @@ test('bili_notes.folders/rule/poll delegate to the injected watch service', asyn
   assert.equal(invalidPollRefresh.error.code, 'INVALID_REFRESH')
 })
 
+test('轮询勾选通过 HTTP 和 Agent 写规则都会同步宿主工作区注册，取消只注销不删数据', async (t) => {
+  const workspacePath = tempDir(t)
+  const seedStore = createStore({ workspacePath, now: fixedNow })
+  const stamp = '2026-12-10T05:00:00.000Z'
+  const favoritesDir = path.resolve(seedStore.paths.favoritesDir)
+  for (const [sourceId, title] of [[1001, '餐饮'], [1002, '笔记软件'], [1003, 'NAS 相关']]) {
+    const id = 'fav_' + sourceId
+    seedStore.saveCollection({
+      schemaVersion: 1, id, source: 'bilibili', sourceId, title, kind: 'favorite', entries: [],
+      fetchedAt: stamp, updatedAt: stamp, local: { dirName: id },
+    })
+    const dir = path.join(favoritesDir, id)
+    fs.mkdirSync(dir, { recursive: true })
+    if (sourceId === 1002) fs.writeFileSync(path.join(dir, 'keep-me.txt'), '不随取消勾选删除', 'utf8')
+  }
+  // The active account is required for the workspace mirror to apply the
+  // per-folder tick filter; without it the mirror deliberately fails open.
+  const profilesFile = path.join(seedStore.paths.localDir, 'account-profiles.json')
+  fs.mkdirSync(path.dirname(profilesFile), { recursive: true })
+  fs.writeFileSync(profilesFile, JSON.stringify({ v: 1, activeMid: 1001, accounts: [{ mid: 1001, uname: '演示用户', addedAt: stamp, lastActiveAt: stamp }] }), 'utf8')
+
+  const registryRows = []
+  const attached = []
+  let seq = 0
+  const registry = {
+    list: () => registryRows.map((row) => ({ ...row })),
+    create: async (target, title) => {
+      const canonical = path.resolve(String(target))
+      let row = registryRows.find((item) => path.resolve(item.path) === canonical)
+      if (!row) {
+        seq += 1
+        row = { id: 'ws_auto_' + seq, path: canonical, title }
+        registryRows.push(row)
+      }
+      return { ...row, attachSession: async (sid) => { attached.push({ path: canonical, sid }) } }
+    },
+    delete: async (id) => {
+      const index = registryRows.findIndex((row) => row.id === id)
+      if (index >= 0) registryRows.splice(index, 1)
+    },
+  }
+  const fake = makeFakeContext(t, { workspacePath, registry })
+  t.after(() => {
+    for (const dispose of fake.effects) if (typeof dispose === 'function') dispose()
+  })
+  await apply(fake.ctx, {
+    workspacePath,
+    workspaceTitle: '知库测试',
+    demoFallback: true,
+    accountWrites: false,
+  })
+  const plugin = getLastState()
+  const folderNames = () => registryRows
+    .filter((row) => path.dirname(path.resolve(row.path)) === favoritesDir && path.basename(path.resolve(row.path)).startsWith('fav_'))
+    .map((row) => path.basename(path.resolve(row.path)))
+    .sort()
+  const initialVisible = plugin.state.workspace.folders.length
+  assert.deepEqual(folderNames(), ['fav_1001', 'fav_1002', 'fav_1003'], 'initially every favourite is registered (default selected)')
+  assert.ok(registryRows.some((row) => path.resolve(row.path) === path.resolve(plugin.paths.dataRoot)), 'the knowledge root workspace is registered')
+  const row1002 = registryRows.find((row) => path.resolve(row.path) === path.join(favoritesDir, 'fav_1002'))
+  row1002.sessionIds = ['sid_keep_1002']
+
+  const callHttp = (action, payload = {}) => invoke(fake.routes[0].handler, {
+    headers: jsonHeaders(),
+    body: JSON.stringify({ action, payload }),
+  })
+  const tool = (name) => plugin.tools.definitions.find((row) => row.name === name)
+  const statusTool = tool('bili_notes.status')
+  const foldersTool = tool('bili_notes.folders')
+  const ruleTool = tool('bili_notes.rule')
+  assert.equal(statusTool.guidance.text.includes('状态查询硬规则'), true)
+  assert.equal(statusTool.guidance.text.includes('严禁用「自动电脑操作」、桌面自动化、截图、页面 DOM 或模拟点击'), true)
+  assert.equal(statusTool.guidance.text.includes('bili_notes.rule({action:"get"})'), true)
+  assert.equal(statusTool.guidance.text.includes('不能拿来判断用户勾选'), true)
+  assert.equal(statusTool.description.includes('不要用自动电脑操作或截图'), true)
+  assert.equal(foldersTool.description.includes('不要用自动电脑操作、截图或页面 DOM'), true)
+  assert.equal(ruleTool.description.includes('不要用自动电脑操作或截图'), true)
+
+  const before = await callHttp('get_watch_rules')
+  assert.equal(before.body.ok, true)
+  assert.equal(before.body.data.selection.saved, true)
+  assert.equal(before.body.data.selection.complete, true)
+  assert.equal(before.body.data.selection.totalCount, 3)
+  assert.equal(before.body.data.selection.selectedCount, 3)
+  assert.equal(before.body.data.selection.unselectedCount, 0)
+  assert.equal(before.body.data.selection.allSelected, true)
+  assert.deepEqual(before.body.data.selection.selected.map((row) => row.sourceId).sort(), ['1001', '1002', '1003'])
+  const statusBefore = await statusTool.execute({})
+  assert.equal(statusBefore.ok, true)
+  assert.equal(statusBefore.watch.selection.selectedCount, 3, 'the Agent status tool reads the same saved selection')
+
+  // 1) The settings page saves only the tick map through HTTP.
+  const off = await callHttp('set_watch_rules', { patch: { folders: { '1002': { autoNote: false } } } })
+  assert.equal(off.body.ok, true, JSON.stringify(off.body))
+  const offData = off.body.data
+  assert.equal(offData.rules.folders['1002'].autoNote, false)
+  assert.equal(offData.selection.saved, true)
+  assert.equal(offData.selection.selectedCount, 2)
+  assert.equal(offData.selection.unselectedCount, 1)
+  assert.equal(offData.selection.allSelected, false)
+  assert.deepEqual(offData.selection.unselected.map((row) => ({ id: row.id, sourceId: row.sourceId, title: row.title })), [{ id: 'fav_1002', sourceId: '1002', title: '笔记软件' }])
+  assert.equal(offData.workspaceSync.ok, true)
+  assert.equal(offData.workspaceSync.skipped, false)
+  assert.equal(offData.workspaceSync.visibleFolders, initialVisible - 1)
+  assert.deepEqual(folderNames(), ['fav_1001', 'fav_1003'], 'unticking immediately unregisters only that folder workspace')
+  assert.equal(plugin.state.workspace.folders.length, initialVisible - 1)
+  assert.equal(fs.readFileSync(path.join(favoritesDir, 'fav_1002', 'keep-me.txt'), 'utf8'), '不随取消勾选删除')
+  assert.ok(plugin.store.getCollection('fav_1002'), 'the local collection and its files are kept')
+
+  const afterOff = await callHttp('get_watch_rules')
+  assert.equal(afterOff.body.data.selection.unselectedCount, 1, 'reopening settings reads the saved opt-out')
+  assert.deepEqual(afterOff.body.data.selection.unselected.map((row) => row.sourceId), ['1002'])
+  const statusAfterOff = await statusTool.execute({})
+  assert.deepEqual(statusAfterOff.watch.selection.unselected.map((row) => row.sourceId), ['1002'])
+  const ruleAfterOff = await ruleTool.execute({ action: 'get' })
+  assert.equal(ruleAfterOff.ok, true)
+  assert.deepEqual(ruleAfterOff.selection.unselected.map((row) => row.sourceId), ['1002'])
+  const foldersAfterOff = await foldersTool.execute({})
+  assert.equal(foldersAfterOff.ok, true)
+  assert.deepEqual(foldersAfterOff.selection.unselected.map((row) => row.sourceId), ['1002'])
+  assert.equal(foldersAfterOff.folders.find((row) => row.sourceId === '1002').selected, false)
+
+  // 2) Ticking it again through HTTP restores the workspace and re-attaches its remembered session.
+  const on = await callHttp('set_watch_rules', { patch: { folders: { '1002': { autoNote: true } } } })
+  assert.equal(on.body.ok, true, JSON.stringify(on.body))
+  assert.equal(on.body.data.selection.selectedCount, 3)
+  assert.equal(on.body.data.selection.allSelected, true)
+  assert.equal(on.body.data.workspaceSync.ok, true)
+  assert.deepEqual(folderNames(), ['fav_1001', 'fav_1002', 'fav_1003'])
+  assert.deepEqual(attached.filter((row) => row.path === path.join(favoritesDir, 'fav_1002')).map((row) => row.sid), ['sid_keep_1002'])
+  assert.equal(fs.readFileSync(path.join(favoritesDir, 'fav_1002', 'keep-me.txt'), 'utf8'), '不随取消勾选删除')
+
+  // 3) An Agent saving the same rule through the tool refreshes the host mirror too.
+  const ruleSet = await ruleTool.execute({ action: 'set', patch: { folders: { '1003': { autoNote: false } } } })
+  assert.equal(ruleSet.ok, true, JSON.stringify(ruleSet))
+  assert.deepEqual(ruleSet.selection.unselected.map((row) => row.sourceId), ['1003'])
+  assert.equal(ruleSet.selection.selectedCount, 2)
+  assert.deepEqual(folderNames(), ['fav_1001', 'fav_1002'], 'the Agent rule tool keeps the host sidebar in step')
+  const statusAfterRuleSet = await statusTool.execute({})
+  assert.deepEqual(statusAfterRuleSet.watch.selection.unselected.map((row) => row.sourceId), ['1003'])
+})
+
+
 test('orchestrator.run({allowDemo:false}) refuses the demo fixture and writes nothing', async (t) => {
   const workspacePath = tempDir(t)
   const config = { workspacePath, mode: 'demo', demoFallback: true, editorial: LEGACY_EDITORIAL }

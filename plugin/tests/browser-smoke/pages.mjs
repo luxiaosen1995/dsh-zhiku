@@ -1015,10 +1015,12 @@ var body=document.getElementById('bn-set-body-account-watch');
 out.push(ok(!!sec&&sec.getAttribute('data-open')==='true'&&!!body&&!body.hasAttribute('hidden')&&body.getBoundingClientRect().height>0,'watch group opened via quick-jump and visible'));
 var m=document.querySelector('[data-watch-select-all="true"]');
 out.push(ok(!!m&&!m.checked&&m.getAttribute('data-indeterminate')==='false','master checkbox unchecked after select-none + save'));
-var boxes=Array.prototype.slice.call(document.querySelectorAll('[data-watch-folder]'));
-out.push(ok(boxes.length===3&&boxes.every(function(b){return !b.checked}),'all 3 folder checkboxes unchecked after save round-trip'));
-out.push(ok(!document.querySelector('[data-watch-bulk-dirty]'),'no unsaved dirty badge after save'));
-out.push(ok(!!sec&&sec.textContent.indexOf('手动立即运行预览')>=0&&sec.textContent.indexOf('不受上方勾选限制')>=0,'preview explicitly labelled manual run ignoring folder ticks'));
+ var boxes=Array.prototype.slice.call(document.querySelectorAll('[data-watch-folder]'));
+ out.push(ok(boxes.length===3&&boxes.every(function(b){return !b.checked}),'all 3 folder checkboxes unchecked after save round-trip'));
+ out.push(ok(!document.querySelector('[data-watch-bulk-dirty]'),'no unsaved dirty badge after save'));
+ var notice=document.querySelector('[data-watch-notice="true"]');
+ out.push(ok(!!notice&&notice.getBoundingClientRect().height>0&&notice.textContent.indexOf('勾选已保存')>=0,'auto-save shows persisted acknowledgement'));
+ out.push(ok(!!sec&&sec.textContent.indexOf('手动立即运行预览')>=0&&sec.textContent.indexOf('不受上方勾选限制')>=0,'preview explicitly labelled manual run ignoring folder ticks'));
 var jw=document.querySelector('[data-settings-jump="account.watch"]');
 out.push(ok(!!jw&&jw.getAttribute('data-active')==='true','clicked watch jump chip marked active'));
 return out;`)
@@ -1026,12 +1028,14 @@ return out;`)
 const PROBE_WATCH_INDETERMINATE = P(`var out=[];
 var m=document.querySelector('[data-watch-select-all="true"]');
 out.push(ok(!!m&&!m.checked&&m.getAttribute('data-indeterminate')==='true','master checkbox reports indeterminate state'));
-var boxes=Array.prototype.slice.call(document.querySelectorAll('[data-watch-folder]'));
-var on=boxes.filter(function(b){return b.checked}).length;
-out.push(ok(boxes.length===3&&on===1,'exactly 1 of 3 folder boxes ticked, got '+on));
-var dirty=document.querySelector('[data-watch-bulk-dirty]');
-out.push(ok(!!dirty&&dirty.getBoundingClientRect().height>0,'bulk bar shows unsaved badge beside counter'));
-return out;`)
+ var boxes=Array.prototype.slice.call(document.querySelectorAll('[data-watch-folder]'));
+ var on=boxes.filter(function(b){return b.checked}).length;
+ out.push(ok(boxes.length===3&&on===1,'exactly 1 of 3 folder boxes ticked, got '+on));
+ out.push(ok(!document.querySelector('[data-watch-bulk-dirty]'),'tick changes are saved immediately, so no unsaved badge is shown'));
+ out.push(ok(!document.querySelector('[data-watch-selection-saving]'),'no in-flight saving marker is left after the auto-save settles'));
+ var notice=document.querySelector('[data-watch-notice="true"]');
+ out.push(ok(!!notice&&notice.getBoundingClientRect().height>0&&notice.textContent.indexOf('勾选已保存')>=0,'saved acknowledgement replaces the old dirty badge'));
+ return out;`)
 
 export const PAGES = [
   {
@@ -1694,21 +1698,21 @@ return out;`)
   },
   {
     name: 'settings-watch-select-none-saved',
-    label: '设置页轮询全选/全不选：跳轮询组点全不选保存后全部未勾且干净',
+    label: '设置页轮询全选/全不选：跳轮询组点全不选即自动保存，全部未勾且干净',
     theme: 'light',
     viewports: ['1440x900'],
-    steps: ['openSettings', 'jumpToWatch', 'watchSelectNone', 'saveWatchRules', 'verifyWatchSavedAllFalse'],
-    expect: ['data-watch-bulkbar="true"', 'data-watch-select-all="true"'],
+    steps: ['openSettings', 'jumpToWatch', 'watchSelectNone', 'verifyWatchSavedAllFalse'],
+    expect: ['data-watch-bulkbar="true"', 'data-watch-select-all="true"', 'data-watch-notice="true"'],
     expectText: ['全选/全不选', '已选 0 / 3'],
     probe: PROBE_WATCH_SELECT_NONE_SAVED
   },
   {
     name: 'settings-watch-select-indeterminate',
-    label: '设置页轮询全选/全不选：部分勾选时主复选框呈半选态并显示计数与未保存',
+    label: '设置页轮询全选/全不选：部分勾选时主复选框呈半选态，勾选即自动保存且不显示未保存脏标记',
     theme: 'light',
     viewports: ['1440x900', '390x800'],
     steps: ['openSettings', 'jumpToWatch', 'watchSelectNone', 'watchTickFirstRow'],
-    expect: ['data-watch-bulk-dirty="true"'],
+    expect: ['data-watch-bulkbar="true"', 'data-watch-select-all="true"', 'data-watch-notice="true"'],
     expectText: ['全选/全不选', '已选 1 / 3'],
     probe: PROBE_WATCH_INDETERMINATE
   },

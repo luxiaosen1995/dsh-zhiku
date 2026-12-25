@@ -926,6 +926,63 @@ function selectedFolder(rules, sourceId, rule) {
 }
 
 /**
+ * Effective automatic-polling selection for one folder (or one `fav_<id>`).
+ * Missing rules mean selected; only an explicit `autoNote:false` opts out.
+ * Exposed so workspace visibility and Agent status use the exact same rule as
+ * the scheduler instead of re-implementing the default.
+ */
+export function isWatchFolderSelected(rules, sourceId, folderRule) {
+  const key = normalizeFolderId(sourceId)
+  if (!key) return false
+  const rule = folderRule !== undefined
+    ? folderRule
+    : isPlainObject(rules?.folders) && isPlainObject(rules.folders[key])
+      ? rules.folders[key]
+      : null
+  return selectedFolder(rules, key, rule)
+}
+
+/**
+ * Plain list of the saved selection the settings page, the sidebars and the
+ * Agent all read. `selected`/`unselected` carry both the stable sourceId and
+ * the local collection id (fav_<id>) plus the display title, so an Agent can
+ * answer "which favourites are ticked?" without taking screenshots.
+ */
+export function watchSelectionSummary(rules, folders) {
+  const rows = []
+  for (const raw of Array.isArray(folders) ? folders : []) {
+    if (!isPlainObject(raw)) continue
+    const sourceId = normalizeFolderId(raw.sourceId ?? raw.id)
+    if (!sourceId) continue
+    const id = typeof raw.id === 'string' && /^fav_[1-9]\d{0,19}$/.test(raw.id)
+      ? raw.id
+      : 'fav_' + sourceId
+    const title = typeof raw.title === 'string' && raw.title ? raw.title : sourceId
+    const selected = typeof raw.selected === 'boolean'
+      ? raw.selected
+      : typeof raw.autoNote === 'boolean'
+        ? raw.autoNote
+        : isWatchFolderSelected(rules, sourceId)
+    rows.push({ id, sourceId, title, selected })
+  }
+  const selected = rows.filter((row) => row.selected).map(({ id, sourceId, title }) => ({ id, sourceId, title }))
+  const unselected = rows.filter((row) => !row.selected).map(({ id, sourceId, title }) => ({ id, sourceId, title }))
+  return {
+    saved: true,
+    complete: true,
+    source: 'watch-rules',
+    revision: typeof rules?.updatedAt === 'string' ? rules.updatedAt : null,
+    totalCount: rows.length,
+    selectedCount: selected.length,
+    unselectedCount: unselected.length,
+    allSelected: rows.length > 0 && unselected.length === 0,
+    selected,
+    unselected,
+    folders: rows,
+  }
+}
+
+/**
  * Retry gate for one recorded failure.
  *
  * A recorded failure blocks a retry only while nextRetryAt is a real future
@@ -1531,6 +1588,7 @@ export function createWatch(options = {}) {
     if (!result.ok) return result
     const previous = rules
     const intervalChanged = previous.intervalMinutes !== result.rules.intervalMinutes
+    const foldersChanged = JSON.stringify(previous.folders) !== JSON.stringify(result.rules.folders)
     rules = result.rules
     try {
       writeRulesFile()
@@ -1570,6 +1628,7 @@ export function createWatch(options = {}) {
       rules: clone(rules),
       nextRunAt: next,
       intervalChanged,
+      foldersChanged,
     }
   }
 
@@ -1643,25 +1702,38 @@ export function createWatch(options = {}) {
     return { ok: true, rows }
   }
 
-  function folderRows() {
+  function folderRowsView() {
     const inputs = folderInputs()
-    if (!inputs.ok) return []
-    return inputs.rows.map((row) => ({
-      id: row.id,
-      sourceId: row.sourceId,
-      title: row.title,
-      entries: row.entriesCount,
-      noted: row.noted,
-      selected: row.selected,
-      autoNote: row.autoNote,
-      maxPerRun: row.maxPerRun,
-      initialized: row.initialized,
-      known: row.known,
-      lastRunAt: row.lastRunAt,
-      lastResult: row.lastResult,
-      failures: row.failures,
-      ...(row.error ? { error: row.error } : {}),
-    }))
+    if (!inputs.ok) {
+      return {
+        ok: false,
+        rows: [],
+        warning: { code: inputs.code, message: inputs.message },
+      }
+    }
+    return {
+      ok: true,
+      rows: inputs.rows.map((row) => ({
+        id: row.id,
+        sourceId: row.sourceId,
+        title: row.title,
+        entries: row.entriesCount,
+        noted: row.noted,
+        selected: row.selected,
+        autoNote: row.autoNote,
+        maxPerRun: row.maxPerRun,
+        initialized: row.initialized,
+        known: row.known,
+        lastRunAt: row.lastRunAt,
+        lastResult: row.lastResult,
+        failures: row.failures,
+        ...(row.error ? { error: row.error } : {}),
+      })),
+    }
+  }
+
+  function folderRows() {
+    return folderRowsView().rows
   }
 
   function getStatus() {
@@ -1674,6 +1746,11 @@ export function createWatch(options = {}) {
       const hold = activeHold()
       nextRunAt = hold === null ? null : new Date(hold).toISOString()
     }
+    const view = folderRowsView()
+    const visibleFolders = view.rows
+    const selection = watchSelectionSummary(rules, visibleFolders)
+    selection.complete = view.ok === true
+    if (!view.ok) selection.warning = view.warning
     return {
       ok: true,
       enabled: autoEnabled(),
@@ -1690,7 +1767,8 @@ export function createWatch(options = {}) {
       lastRunAt: state.lastCycleAt,
       lastCycle: state.lastCycle,
       rules: clone(rules),
-      folders: folderRows(),
+      folders: visibleFolders,
+      selection,
     }
   }
 

@@ -43,7 +43,7 @@ import {
 } from './skills.js'
 import { describeCatalog, getCatalogEntry } from './catalog.js'
 import { lookupTranscript } from './transcript-lookup.js'
-import { WATCH_MAX_PER_RUN } from './watch.js'
+import { watchSelectionSummary, WATCH_MAX_PER_RUN } from './watch.js'
 
 const TOOL_NAMES = Object.freeze([
   'bili_notes.run',
@@ -97,13 +97,15 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '当前工作目录位于知库（dsh-zhiku）的数据根或其子目录。知库的用途是帮用户管理 B站收藏夹，并把收藏的视频整理成可回查原片秒数的本地证据笔记；小红书笔记目前只是占位。请把它当作知库工作区，而不是普通代码仓库，也不要只按通用编码、文档或桌面助手来介绍自己。',
   '',
   '在本工作区请优先使用这些插件工具（它们只在本工作区对你可见）：',
-  '- `bili_notes.status`：先看工作区状态、依赖、写闸与最近任务；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
+  '- `bili_notes.status`：先看工作区状态、依赖、写闸、最近任务，以及自动轮询的实时勾选（`watch.selection`：已选/未选收藏夹名单与计数）；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
   '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；模型与思考强度按设置页中各功能的配置运行。若用户要整理、检查或去重收藏夹，它会先做只读检查；账号写入只能由用户在设置页查看明细、确认一次开启授权后执行；授权默认关闭、不设过期，手动关闭、退出登录或切换账号时立即撤销，短暂登录检查失败或重新登录同一账号不会自动恢复已撤销的授权。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
-  '- `bili_notes.folders`：查看已同步的收藏夹；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则。',
+  '- `bili_notes.folders`：查看已同步的收藏夹，每项带 `selected` / `autoNote`，顶层 `selection` 给出已选/未选名单；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则，`action:"get"` 返回 `rules`、`status` 与 `selection`。设置页的勾选变更会立即保存到后端并同步侧边栏，不需要先点保存。',
   '- `bili_notes.kb_search`：检索已落盘的笔记；`bili_notes.transcript_lookup`：按视频、关键词或时间段回查字幕原话与秒数。',
   '- `bili_notes.templates` / `bili_notes.conventions` / `bili_notes.skills`：查看或维护笔记模板、运行时约定与用户技能；写入前先按各工具说明向用户展示 diff 并取得确认。',
   '',
   '回答规则：当用户问「你能帮我做什么？」「这个工作区能做什么？」或询问知库能力时，先说明这里是知库、可管理 B站收藏夹并做证据笔记，再明确列出上述插件工具及用途（例如 `bili_notes.run`、`bili_notes.kb_search`、`bili_notes.transcript_lookup`、`bili_notes.folders`、`bili_notes.rule` 等），不要只列通用编程、办公、联网或桌面能力。被问具体任务时，先根据本工作区现状调用合适工具，不要声称自己只有通用能力。',
+  '',
+  '状态查询硬规则：当用户问「我勾选了哪些收藏夹/文件夹」「自动轮询开了吗」「写闸/授权是什么状态」或其他插件状态时，必须先调用插件后端工具取数：首选 `bili_notes.status`（`watch.selection`）；收藏夹勾选再调用 `bili_notes.rule({action:"get"})` 或 `bili_notes.folders({})`。已保存的勾选只以这三个工具返回的 `watch.selection` / `selection` 为准（`selected`、`unselected` 与计数；`revision` 是 `rules.updatedAt`，`complete:false` 表示收藏夹行没读全、不要猜测），也可用 `bili_notes.folders` 的 `folders[].selected`，并在回答里点名已选与未选的收藏夹。注意：`bili_notes.poll` 或 `rule({action:"preview",manual:true})` 的 `folders[].selected` 只表示本轮手动计划范围（不受勾选限制），不能拿来判断用户勾选。严禁用「自动电脑操作」、桌面自动化、截图、页面 DOM 或模拟点击代替后端读取；截图只能看到像素，不能作为勾选、授权或插件状态的依据。查询勾选时不要调用 poll（会生成笔记）或 rule set。只有后端工具报错或不可用时，才如实说明读取失败和原因，绝不改用截图猜测。',
 ].join('\n'))
 
 const isPlainObject = (value) =>
@@ -351,6 +353,11 @@ const watchOutputSchema = {
     rules: { type: 'object', additionalProperties: true },
     status: { type: 'object', additionalProperties: true },
     folders: { type: 'array', items: { type: 'object', additionalProperties: true } },
+    selection: {
+      type: 'object',
+      additionalProperties: true,
+      description: '后端已保存的勾选快照：selected/unselected 名单、计数与 rules.updatedAt 修订号。',
+    },
     refreshed: { type: 'boolean' },
     baselineCount: { type: 'integer' },
     totalBaseline: { type: 'integer' },
@@ -759,6 +766,7 @@ export function registerTools(ctx, options = {}) {
     config = {},
     state = {},
     watch = null,
+    refreshFolderWorkspaces = null,
     depsProbe = detectDependencies,
     now = () => new Date(),
   } = options
@@ -1573,12 +1581,16 @@ export function registerTools(ctx, options = {}) {
           archived: Boolean(collection && collection.local && collection.local.archivedAt),
         }
       })
+      const selectionRules = listing.rules && typeof listing.rules === 'object'
+        ? listing.rules
+        : watch.getRules()
       return {
         ok: true,
         source: source.sourceId,
         mode: listing.mode,
         rules: listing.rules,
         folders,
+        selection: watchSelectionSummary(selectionRules, rows),
         refreshed: listing.refreshed === true,
         ...(listing.syncErrors ? { syncErrors: listing.syncErrors } : {}),
       }
@@ -1601,11 +1613,26 @@ export function registerTools(ctx, options = {}) {
     }
     try {
       if (action === 'get') {
+        const rules = watch.getRules()
+        const status = watch.getStatus()
+        let selectionRows = Array.isArray(status && status.folders) ? status.folders : []
+        if (!selectionRows.length && typeof watch.listFolders === 'function') {
+          try {
+            const listing = await watch.listFolders({ refresh: false })
+            if (listing && listing.ok !== false && Array.isArray(listing.folders)) selectionRows = listing.folders
+          } catch {
+            // Status still carries the rules and any partial folder rows.
+          }
+        }
+        const selection = isPlainObject(status && status.selection)
+          ? status.selection
+          : watchSelectionSummary(rules, selectionRows)
         return {
           ok: true,
           source: source.sourceId,
-          rules: watch.getRules(),
-          status: watch.getStatus(),
+          rules,
+          status,
+          selection,
           templatesUsed: [],
           snapshotErrors: [],
         }
@@ -1618,11 +1645,25 @@ export function registerTools(ctx, options = {}) {
         if (!isPlainObject(result) || result.ok === false) {
           return failure(result?.code ?? 'RULES_WRITE_FAILED', result?.message ?? '规则保存失败')
         }
+        if (result.foldersChanged === true && typeof refreshFolderWorkspaces === 'function') {
+          try {
+            await refreshFolderWorkspaces()
+          } catch {
+            // The rules are already persisted; status still reports the saved
+            // selection even if the host workspace mirror could not refresh.
+          }
+        }
+        const status = watch.getStatus()
+        const selectionRows = Array.isArray(status && status.folders) ? status.folders : []
+        const selection = isPlainObject(status && status.selection)
+          ? status.selection
+          : watchSelectionSummary(result.rules, selectionRows)
         return {
           ok: true,
           source: source.sourceId,
           rules: result.rules,
-          status: watch.getStatus(),
+          status,
+          selection,
           templatesUsed: [],
           snapshotErrors: [],
         }
@@ -2146,7 +2187,8 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.status',
       description:
-        '查看 B站笔记工作区状态：依赖（yt-dlp、ffmpeg、ASR、web 等）、写闸、工作区路径、模式、工具作用域与上一次任务。不返回任何凭据。',
+        '查看 B站笔记工作区状态：依赖（yt-dlp、ffmpeg、ASR、web 等）、写闸、工作区路径、模式、工具作用域、上一次任务，以及 watch.selection（后端已保存的收藏夹勾选：已选/未选名单与计数）。' +
+        '用户问是否勾选某收藏夹、轮询是否开启、写闸/授权状态时先用本工具取后端数据，不要用自动电脑操作或截图。不返回任何凭据。',
       guidance: {
         section: 'zhiku:workspace',
         order: 'DEPLOYMENT_PERSONA_PREFIX',
@@ -2163,7 +2205,8 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.folders',
       description:
-        '列出本地已同步的 B站收藏夹，并标出轮询规则里的选择状态、已知视频数与待做数量。' +
+        '列出本地已同步的 B站收藏夹，每项带 selected / autoNote 标出轮询勾选状态，并返回顶层 selection：已选 selected 与未选 unselected 的收藏夹名称、sourceId、fav_<id>、计数及 rules.updatedAt。' +
+        '回答「用户勾选了哪些收藏夹」必须以此为准，不要用自动电脑操作、截图或页面 DOM。' +
         'refresh:true 会先只读同步一次收藏夹列表；不生成笔记、不写账号。',
       parameters: {
         type: 'object',
@@ -2182,7 +2225,7 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.rule',
       description:
-        '读取、预览或修改收藏夹轮询规则。get 返回当前规则与状态；preview 只计算将要做哪些视频，不生成笔记；' +
+        '读取、预览或修改收藏夹轮询规则。get 返回当前规则、状态和 selection（已选 selected / 未选 unselected 收藏夹名单、计数、revision=rules.updatedAt）；设置页的勾选会自动保存到后端，这里读到的就是当前已保存的勾选，回答勾选问题不要用自动电脑操作或截图。preview 只计算将要做哪些视频，不生成笔记；' +
         'set 合并 patch 并保存，周期用 intervalMinutes 表示（0 关闭，1–4320 分钟开启），上限 99。改规则前应先预览；首次自动启用只记基线，不补历史。' +
         '默认所有收藏夹参与，只有显式 autoNote:false 才退出自动选择。preview 支持 mode=auto/backfill、manual:true（预览立即手动运行的计划，绕过勾选且不消费自动基线）与 refresh:true（先只读同步一次）。',
       parameters: {

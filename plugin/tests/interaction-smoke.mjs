@@ -1690,21 +1690,26 @@ await test('轮询设置: 读取后回填间隔分钟/收藏夹勾选/上限；�
   eq(find(x, textButton(x.D.watchRun)).props.disabled, true, 'run waits for preview')
 })
 
-await test('轮询设置: 修改文件夹/间隔/上限会标脏并禁用运行；保存发送仅 intervalMinutes,maxPerRun,folders 并手动预览', async () => {
+await test('轮询设置: 勾选立即自动保存；数值修改标脏并禁用运行；保存发送仅 intervalMinutes,maxPerRun,folders 并手动预览', async () => {
   const x = await fresh({ ui: { page: 'settings' }, watch: watchFixture() })
   let html = await x.runtime.settle(x.root)
   includes(html, x.D.watchPreviewEmpty, 'pre-preview hint')
   x.runtime.callHandler(watchCheckbox(x, '餐饮'), 'onChange', { target: { checked: false } })
   html = await x.runtime.settle(x.root)
-  includes(html, x.D.watchDirty, 'dirty marker after folder edit')
-  eq(find(x, textButton(x.D.watchRun)).props.disabled, true, 'run disabled while dirty')
+  eq(callsOf(x, 'set_watch_rules').length, 1, 'unticking a folder auto-saves immediately')
+  eq(callsOf(x, 'set_watch_rules')[0].payload.patch.folders['1001'].autoNote, false, 'the auto-save patch carries the unticked folder')
+  eq(callsOf(x, 'set_watch_rules')[0].payload.patch.folders['1002'].autoNote, false, 'the existing opt-out is kept in the saved map')
+  eq(callsOf(x, 'set_watch_rules')[0].payload.patch.folders['1003'].autoNote, true, 'the ticked folder stays ticked')
+  excludes(html, x.D.watchDirty, 'an auto-saved tick map is not an unsaved draft')
+  includes(html, x.D.watchSelectionSaved, 'the auto-save acknowledgement is visible')
+  eq(find(x, textButton(x.D.watchRun)).props.disabled, true, 'run still waits for a preview')
   const watchSwitch = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.watchEnabled
   await click(x, watchSwitch, 'toggle interval draft off')
   eq(find(x, watchSwitch).props['aria-checked'], 'false', 'draft switch off when interval becomes zero')
   eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel).props.value, '0', 'switch off writes zero minutes')
   await click(x, watchSwitch, 'toggle interval draft on')
   eq(find(x, watchSwitch).props['aria-checked'], 'true', 'draft switch on restores a positive interval')
-  eq(callsOf(x, 'set_watch_rules').length, 0, 'draft edits never auto-save')
+  eq(callsOf(x, 'set_watch_rules').length, 1, 'numeric draft edits do not auto-save; only the tick change did')
   await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel, '6', 'interval minutes')
   await change(x, (el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel, '5000', 'over-limit interval')
   eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props['aria-label'] === x.D.watchIntervalLabel).props.value, '4320', 'interval clamps at the upper bound')
@@ -1715,6 +1720,7 @@ await test('轮询设置: 修改文件夹/间隔/上限会标脏并禁用运行�
   html = await x.runtime.settle(x.root)
   includes(html, x.D.watchDirty, 'still dirty')
   html = await click(x, textButton(x.D.watchSave), 'save watch rules')
+  eq(callsOf(x, 'set_watch_rules').length, 2, 'saving the numeric draft posts one additional full patch')
   const call = callsOf(x, 'set_watch_rules').pop()
   assert(call, 'set_watch_rules sent')
   assert(call.payload.patch.mode === undefined && call.payload.patch.schedule === undefined && call.payload.patch.enabled === undefined, 'legacy mode/schedule/enabled fields are not sent')
@@ -1730,6 +1736,62 @@ await test('轮询设置: 修改文件夹/间隔/上限会标脏并禁用运行�
   includes(html, x.D.watchPreviewTotal, 'the refreshed preview is visible')
   eq(find(x, textButton(x.D.watchRun)).props.disabled, false, 'the refreshed preview unlocks run')
 })
+
+await test('轮询设置: 勾选立即保存并同步插件侧边栏；未勾选文件夹隐藏，切页回来仍保持', async () => {
+  const base = watchFixture()
+  const rows = [
+    { id: 'fav_1', sourceId: '1', title: '餐饮', selected: true },
+    { id: 'fav_2', sourceId: '2', title: '笔记软件', selected: false },
+    { id: 'fav_3', sourceId: '3', title: 'NAS 相关', selected: true }
+  ]
+  const watch = Object.assign({}, base, {
+    rules: Object.assign({}, base.rules, { folders: { '1': { autoNote: true }, '2': { autoNote: false }, '3': { autoNote: true } } }),
+    folders: [
+      { sourceId: '1', title: '餐饮', entries: 447, noted: 1 },
+      { sourceId: '2', title: '笔记软件', entries: 50, noted: 0 },
+      { sourceId: '3', title: 'NAS 相关', entries: 1, noted: 0 }
+    ],
+    selection: {
+      complete: true, saved: true,
+      folders: rows,
+      selected: rows.filter((row) => row.selected),
+      unselected: rows.filter((row) => !row.selected),
+      selectedCount: 2, unselectedCount: 1
+    }
+  })
+  const x = await fresh({ ui: { page: 'settings' }, watch, injectWatch: true })
+  await x.runtime.settle(x.root)
+  const sideText = () => {
+    const aside = x.runtime.elements().find((el) => el.path.includes('/SidebarNav') && el.tag === 'aside' && String(el.props.className).indexOf('bn-side') === 0)
+    return aside ? textOf(aside.children).replace(/\s+/g, ' ') : ''
+  }
+  includes(sideText(), '餐饮', 'ticked folder appears in the plugin sidebar')
+  includes(sideText(), 'NAS 相关', 'other ticked folder appears in the plugin sidebar')
+  excludes(sideText(), '笔记软件', 'unticked folder is hidden from the plugin sidebar')
+  x.runtime.callHandler(watchCheckbox(x, '餐饮'), 'onChange', { target: { checked: false } })
+  await x.runtime.settle(x.root)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  let html = await x.runtime.settle(x.root)
+  eq(callsOf(x, 'set_watch_rules').length, 1, 'unticking immediately sends one save')
+  eq(callsOf(x, 'set_watch_rules')[0].payload.patch.folders['1'].autoNote, false, 'the tick save carries the unticked sourceId')
+  includes(html, x.D.watchSelectionSaved, 'the save acknowledgement is visible')
+  includes(sideText(), 'NAS 相关', 'still-selected folder remains in the sidebar')
+  excludes(sideText(), '餐饮', 'newly unticked folder is immediately removed from the plugin sidebar')
+  excludes(sideText(), '笔记软件', 'already unticked folder stays hidden')
+  eq(x.state.watch.rules.folders['1'].autoNote, false, 'the backend-backed watch state now holds the unticked folder')
+  eq(x.state.watch.selection.folders.find((row) => row.sourceId === '1').selected, false, 'the backend selection snapshot is updated for Agents')
+  // Leave settings for another page and come back: the persisted ticks survive.
+  await click(x, by('data-nav', 'kb'), 'leave settings')
+  html = await click(x, by('data-nav', 'settings'), 'return to settings')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  await x.runtime.settle(x.root)
+  eq(x.runtime.elements().find(watchCheckbox(x, '餐饮')).props.checked, false, 'unticked folder is still unticked after returning')
+  eq(x.runtime.elements().find(watchCheckbox(x, '笔记软件')).props.checked, false, 'existing opt-out is still unticked')
+  eq(x.runtime.elements().find(watchCheckbox(x, 'NAS 相关')).props.checked, true, 'ticked folder stays ticked after returning')
+  includes(sideText(), 'NAS 相关', 'sidebar still shows the only remaining selected folder')
+  excludes(sideText(), '餐饮', 'sidebar stays filtered after returning')
+})
+
 
 await test('轮询设置: 间隔 0 保存为关闭自动轮询，仍可手动立即运行；重开默认 30 分钟', async () => {
   const x = await fresh({ ui: { page: 'settings' }, watch: watchFixture() })

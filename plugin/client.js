@@ -1834,6 +1834,11 @@ window.__ModuleLoader__.load({
       watchSavedOff: '自动轮询已关闭，只会在你点「立即运行」时执行。',
       watchDirty: '有未保存的修改',
       watchDirtyHint: '先保存规则（会自动刷新预览），预览完成后再运行；预览读的是已保存的规则。',
+      watchSelectionSaving: '正在保存勾选…',
+      watchSelectionSaved: '勾选已保存并同步侧边栏',
+      watchSelectionSaveFailed: '勾选保存失败：{text}',
+      watchSelectionSavedWorkspaceFailed: '勾选已保存，但侧边栏同步失败；请重新打开设置或刷新列表核对',
+      watchSelectionSavedNoHost: '勾选已保存；当前宿主不提供侧边栏同步',
       watchPreviewTitle: '预览',
       watchPreview: '预览新增',
       watchPreviewHint: '保存后自动刷新“立即运行”的预览；只统计，不生成笔记、不消耗自动轮询的起算记录。',
@@ -1877,8 +1882,8 @@ window.__ModuleLoader__.load({
       watchCycleRunning: '已有一轮在运行，等它结束再试。',
       watchIntervalLabel: '自动运行间隔（分钟）',
       watchIntervalHint: '0 为关（不自动运行）；开启时填 1–4320 的整数分钟（最长 72 小时）。改动后从保存时刻起排下一次自动运行。',
-      watchFolderScopeHint: '每夹勾选只限制定时自动轮询；点「立即运行」和对话里的手动请求不受勾选限制。默认全部勾选，取消会保存为持续退出。',
-      watchManualBypass: '自动间隔只决定后台何时自己跑，不限制、不排队也不延迟你在对话里让它做笔记。手动请求不受勾选限制；若刚改过勾选或数值，「立即运行」需先保存规则并完成预览后解锁。',
+      watchFolderScopeHint: '每夹勾选只限制定时自动轮询；勾选变更会立即保存并同步宿主和插件的侧边栏，只显示已勾选的收藏夹文件夹，未勾选不会删除本地笔记或视频。点「立即运行」和对话里的手动请求不受勾选限制。',
+      watchManualBypass: '自动间隔只决定后台何时自己跑，不限制、不排队也不延迟你在对话里让它做笔记。手动请求不受勾选限制；若数值改了但还没保存，需先保存规则并完成预览后才解锁「立即运行」。',
       watchPreviewManualScope: '手动立即运行预览 · 不受上方勾选限制',
       watchBulkScopeTag: '定时范围',
       watchMigrationNotice: '旧版运行节奏已暂停，请在这里重新填写自动运行间隔（分钟）；原有勾选会保留。',
@@ -3307,6 +3312,11 @@ window.__ModuleLoader__.load({
       watchSavedOff: 'Automatic polling is off; it only runs when you press Run now.',
       watchDirty: 'Unsaved changes',
       watchDirtyHint: 'Save the rules first (the preview refreshes automatically), then run once the preview finishes; the preview reads the saved rules.',
+      watchSelectionSaving: 'Saving folder ticks…',
+      watchSelectionSaved: 'Folder ticks saved and sidebars synced',
+      watchSelectionSaveFailed: 'Could not save folder ticks: {text}',
+      watchSelectionSavedWorkspaceFailed: 'Ticks were saved, but the sidebar sync failed; reopen settings or refresh the list to verify',
+      watchSelectionSavedNoHost: 'Ticks were saved; this host does not provide sidebar sync',
       watchPreviewTitle: 'Preview',
       watchPreview: 'Preview new',
       watchPreviewHint: 'Refreshes after saving and previews Run now: counts only, no notes and no automatic baseline consumed.',
@@ -3350,8 +3360,8 @@ window.__ModuleLoader__.load({
       watchCycleRunning: 'A round is already running; wait for it to finish.',
       watchIntervalLabel: 'Automatic interval (minutes)',
       watchIntervalHint: '0 is off (no automatic runs). When on, enter an integer from 1 to 4320 minutes (up to 72 hours). Changing it schedules the next run from the save time.',
-      watchFolderScopeHint: 'Folder ticks limit scheduled automatic polling only. Run now and manual requests in chat are never restricted by ticks. Everything starts ticked; unticking is saved as a persistent opt-out.',
-      watchManualBypass: 'The interval only decides when the background loop runs by itself and never limits or delays chat requests. Manual requests ignore folder ticks; if folder ticks or numeric fields have unsaved edits, Run now unlocks after saving the rules and refreshing the preview.',
+      watchFolderScopeHint: 'Folder ticks limit scheduled automatic polling only. A tick change is saved immediately and syncs both the host and plugin sidebars to show only ticked favorite folders; unticking never deletes local notes or videos. Run now and manual requests in chat are never restricted by ticks.',
+      watchManualBypass: 'The interval only decides when the background loop runs by itself and never limits or delays chat requests. Manual requests ignore folder ticks; if numeric fields have unsaved edits, Run now unlocks after saving the rules and refreshing the preview.',
       watchPreviewManualScope: 'Preview for Run now · ignores folder ticks above',
       watchBulkScopeTag: 'Scheduled',
       watchMigrationNotice: 'The old cadence was paused. Enter a new automatic interval in minutes here; your folder ticks are kept.',
@@ -4550,6 +4560,34 @@ window.__ModuleLoader__.load({
       })
       const grouped = groups.length > 1 || groups.some((group) => group.available === false)
       return { grouped, sources: groups }
+    }
+
+    /**
+     * Backend-confirmed folder ids the sidebars may show. `null` means the
+     * watch service is unavailable, so callers keep the legacy unfiltered
+     * sidebar. An empty Set is a real answer (nothing ticked).
+     */
+    function watchVisibleCollectionIds(watch) {
+      if (!isObject(watch)) return null
+      const fromSelection = isObject(watch.selection) && Array.isArray(watch.selection.folders)
+      if (isObject(watch.selection) && watch.selection.complete === false) return null
+      const rows = fromSelection
+        ? watch.selection.folders
+        : Array.isArray(watch.folders) ? watch.folders : null
+      if (!rows) return null
+      // An older host cannot say whether an empty list is a read failure.
+      // Fail open for it; the new selection snapshot explicitly carries
+      // complete:true for a real (possibly all-unticked) answer.
+      if (!rows.length) return fromSelection && watch.selection.complete === true ? new Set() : null
+      const ids = new Set()
+      for (const row of rows) {
+        if (!isObject(row)) continue
+        const sourceId = watchFolderId(row.sourceId !== undefined ? row.sourceId : row.id)
+        if (!sourceId) continue
+        if (row.selected === false || row.autoNote === false) continue
+        ids.add(sourceId)
+      }
+      return ids
     }
 
     function unique(list) {
@@ -13391,18 +13429,41 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
     }
 
     function watchPatchOf(draft) {
-      const folders = {}
-      const source = isObject(draft.folders) ? draft.folders : {}
-      for (const key of Object.keys(source)) {
-        const id = watchFolderId(key)
-        if (id) folders[id] = { autoNote: source[key] !== false }
-      }
+      const folders = watchFoldersOnlyPatch(draft && draft.folders)
       const interval = Math.round(toNumber(draft.intervalMinutes, 0))
       return {
         intervalMinutes: interval >= 1 && interval <= 4320 ? interval : 0,
         maxPerRun: clamp(Math.round(toNumber(draft.maxPerRun, 2)), 1, 99),
         folders
       }
+    }
+
+    /** The folders slice of a rules patch; explicit true/false for every row. */
+    function watchFoldersOnlyPatch(source) {
+      const folders = {}
+      const map = isObject(source) ? source : {}
+      for (const key of Object.keys(map)) {
+        const id = watchFolderId(key)
+        if (id) folders[id] = { autoNote: map[key] !== false }
+      }
+      return folders
+    }
+
+    /** Draft ticks rebuilt from the persisted rules and the known folder rows. */
+    function watchSelectionDraftOf(rules, folders) {
+      const selected = {}
+      for (const row of asArray(folders)) {
+        const configured = rules && isObject(rules.folders) ? rules.folders[row.sourceId] : null
+        selected[row.sourceId] = configured ? configured.autoNote !== false : row.autoNote !== false
+      }
+      return selected
+    }
+
+    /** Only interval/cap remain explicit-save fields; ticks auto-save. */
+    function watchScheduleDirtyOf(draft, rules) {
+      const saved = watchDraftOf(rules, [])
+      return Math.round(toNumber(draft && draft.intervalMinutes, 0)) !== saved.intervalMinutes
+        || Math.round(toNumber(draft && draft.maxPerRun, 2)) !== saved.maxPerRun
     }
 
     function watchStoppedText(code, t) {
@@ -13419,6 +13480,14 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       return humanError(error, t)
     }
 
+    function watchWorkspaceIssueText(data, t) {
+      const sync = isObject(data && data.workspaceSync) ? data.workspaceSync : null
+      if (!sync) return ''
+      if (sync.ok === false) return t('watchSelectionSavedWorkspaceFailed')
+      if (sync.skipped === true) return t('watchSelectionSavedNoHost')
+      return ''
+    }
+
     function WatchSettings(props) {
       const t = props.t
       const api = props.api
@@ -13431,8 +13500,14 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       const [armed, setArmed] = useState(false)
       const [runResult, setRunResult] = useState(null)
       const [refreshing, setRefreshing] = useState(false)
+      const [selectionSaving, setSelectionSaving] = useState(false)
       const dirtyRef = useRef(false)
       const draftRef = useRef(draft)
+      const rowsRef = useRef([])
+      const savedRulesRef = useRef(null)
+      const selectionSavingRef = useRef(false)
+      const selectionSeqRef = useRef(0)
+      const selectionChainRef = useRef(Promise.resolve())
       useEffect(() => { dirtyRef.current = dirty }, [dirty])
       useEffect(() => { draftRef.current = draft }, [draft])
 
@@ -13446,8 +13521,10 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           const rules = normalizeWatchRules(rawRules)
           const watchStatus = normalizeWatchStatus(data && data.status)
           const folders = normalizeWatchFolders(data && data.folders, rules, watchStatus)
+          rowsRef.current = folders
+          savedRulesRef.current = rules
           setModel({ phase: 'ready', rules, status: watchStatus, folders, error: null })
-          if (soft && dirtyRef.current) {
+          if (soft && (dirtyRef.current || selectionSavingRef.current)) {
             // Soft refresh never discards unsaved edits: keep drafts for
             // surviving folders and default newly-discovered ones.
             const prevDraft = draftRef.current || { intervalMinutes: 0, maxPerRun: 2, folders: {} }
@@ -13455,12 +13532,15 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
             for (const row of folders) {
               nextFolders[row.sourceId] = Object.prototype.hasOwnProperty.call(prevDraft.folders || {}, row.sourceId)
                 ? prevDraft.folders[row.sourceId] !== false
-                : row.selected !== false
+                : row.autoNote !== false
             }
             const nextDraft = Object.assign({}, prevDraft, { folders: nextFolders })
             draftRef.current = nextDraft
             setDraft(nextDraft)
           } else {
+            selectionSeqRef.current += 1
+            selectionSavingRef.current = false
+            setSelectionSaving(false)
             const nextDraft = watchDraftOf(rules, folders)
             draftRef.current = nextDraft
             dirtyRef.current = false
@@ -13497,43 +13577,129 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         // Account switch/logout dispatches account-changed: drafts, preview and
         // last run results belong to the previous account and must reset.
         const onDataChanged = () => { void load({ soft: true }) }
-        const onAccountChanged = () => { setRunResult(null); void load() }
+        const onAccountChanged = () => {
+          selectionSeqRef.current += 1
+          selectionSavingRef.current = false
+          setSelectionSaving(false)
+          setRunResult(null)
+          void load()
+        }
+        const onWatchSelectionChanged = () => {
+          // A remounted instance may be showing the pre-save snapshot while
+          // the previous instance's auto-save is still finishing; reload once
+          // it lands. The saving instance already updated its own draft.
+          if (!selectionSavingRef.current) void load({ soft: true })
+        }
         window.addEventListener('bili-notes:data-changed', onDataChanged)
         window.addEventListener(ACCOUNT_EVENT, onAccountChanged)
+        window.addEventListener('bili-notes:watch-selection-changed', onWatchSelectionChanged)
         return () => {
           window.removeEventListener('bili-notes:data-changed', onDataChanged)
           window.removeEventListener(ACCOUNT_EVENT, onAccountChanged)
+          window.removeEventListener('bili-notes:watch-selection-changed', onWatchSelectionChanged)
         }
       }, [load])
 
       function changeDraft(patch) {
-        setDraft((prev) => Object.assign({}, prev, patch))
+        const nextDraft = Object.assign({}, draftRef.current, patch)
+        draftRef.current = nextDraft
+        setDraft(nextDraft)
         setDirty(true)
         setArmed(false)
         // A preview describes the saved rules, so any edit invalidates it.
         setPreview(null)
       }
 
+      // Ticks are persisted the moment the user clicks. Requests are serialized
+      // so rapid clicks cannot land out of order; only the latest response
+      // updates the visible draft, while every response is acknowledged.
+      function queueFolderSelection(nextFolders) {
+        const seq = ++selectionSeqRef.current
+        selectionSavingRef.current = true
+        setSelectionSaving(true)
+        const patch = { folders: watchFoldersOnlyPatch(nextFolders) }
+        const job = async () => {
+          try {
+            const data = await api('set_watch_rules', { patch })
+            const rules = normalizeWatchRules(data && data.rules)
+            const watchStatus = normalizeWatchStatus(data && data.status)
+            // Every acknowledged write is durable, including one superseded by
+            // a newer click. Remember all successes so a later failure rolls
+            // back to the last durable state, not an older snapshot.
+            savedRulesRef.current = rules
+            const updatedRows = rowsRef.current.map((row) => Object.assign({}, row, {
+              autoNote: rules.folders[row.sourceId] ? rules.folders[row.sourceId].autoNote !== false : row.autoNote !== false
+            }))
+            rowsRef.current = updatedRows
+            if (seq !== selectionSeqRef.current) return
+            setModel((prev) => Object.assign({}, prev, { phase: 'ready', rules, status: watchStatus, folders: updatedRows, error: null }))
+            const nextDraft = Object.assign({}, draftRef.current, { folders: watchSelectionDraftOf(rules, updatedRows) })
+            draftRef.current = nextDraft
+            setDraft(nextDraft)
+            const stillDirty = watchScheduleDirtyOf(nextDraft, rules)
+            dirtyRef.current = stillDirty
+            setDirty(stillDirty)
+            const workspaceFailed = isObject(data && data.workspaceSync) && data.workspaceSync.ok === false
+            const workspaceSkipped = isObject(data && data.workspaceSync) && data.workspaceSync.skipped === true
+            setNotice({
+              kind: workspaceFailed ? 'warn' : 'ok',
+              text: workspaceFailed
+                ? t('watchSelectionSavedWorkspaceFailed')
+                : workspaceSkipped
+                  ? t('watchSelectionSavedNoHost')
+                  : t('watchSelectionSaved')
+            })
+            try {
+              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('bili-notes:watch-selection-changed'))
+              }
+            } catch (error) {
+              /* the selection is already saved; refreshing sidebars is best effort */
+            }
+          } catch (error) {
+            if (seq !== selectionSeqRef.current) return
+            // Never leave a failed save looking ticked: roll the ticks back to
+            // the last backend-confirmed rules while keeping numeric edits.
+            const savedRules = savedRulesRef.current
+            const rollback = savedRules ? watchSelectionDraftOf(savedRules, rowsRef.current) : {}
+            const nextDraft = Object.assign({}, draftRef.current, { folders: rollback })
+            draftRef.current = nextDraft
+            setDraft(nextDraft)
+            const stillDirty = savedRules ? watchScheduleDirtyOf(nextDraft, savedRules) : false
+            dirtyRef.current = stillDirty
+            setDirty(stillDirty)
+            setNotice({ kind: 'error', text: t('watchSelectionSaveFailed').replace('{text}', watchErrorText(error, t)) })
+          } finally {
+            if (seq === selectionSeqRef.current) {
+              selectionSavingRef.current = false
+              setSelectionSaving(false)
+            }
+          }
+        }
+        selectionChainRef.current = selectionChainRef.current.then(job, job)
+        return selectionChainRef.current
+      }
+
       function toggleFolder(sourceId, value) {
-        setDraft((prev) => {
-          const folders = Object.assign({}, prev.folders)
-          folders[sourceId] = value === true
-          return Object.assign({}, prev, { folders })
-        })
-        setDirty(true)
+        const folders = Object.assign({}, draftRef.current.folders)
+        folders[sourceId] = value === true
+        const nextDraft = Object.assign({}, draftRef.current, { folders })
+        draftRef.current = nextDraft
+        setDraft(nextDraft)
         setArmed(false)
-        setPreview(null)
+        setNotice(null)
+        void queueFolderSelection(folders)
       }
 
       function setAllFolders(value) {
-        setDraft((prev) => {
-          const folders = Object.assign({}, prev.folders)
-          for (const row of model.folders) folders[row.sourceId] = value === true
-          return Object.assign({}, prev, { folders })
-        })
-        setDirty(true)
+        const folders = Object.assign({}, draftRef.current.folders)
+        for (const row of rowsRef.current) folders[row.sourceId] = value === true
+        const nextDraft = Object.assign({}, draftRef.current, { folders })
+        draftRef.current = nextDraft
+        setDraft(nextDraft)
         setArmed(false)
-        setPreview(null)
+        setNotice(null)
+        void queueFolderSelection(folders)
       }
 
       // Read-only preview of what Run now would process. It is deliberately a
@@ -13568,14 +13734,31 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         setNotice(null)
         setArmed(false)
         try {
-          const data = await api('set_watch_rules', { patch: watchPatchOf(draft) })
+          // Wait for any auto-save already in flight so this full patch is the
+          // last write and carries the latest ticks the user can see.
+          await selectionChainRef.current.catch(() => {})
+          const data = await api('set_watch_rules', { patch: watchPatchOf(draftRef.current) })
           const rules = normalizeWatchRules(data && data.rules)
           const watchStatus = normalizeWatchStatus(data && data.status)
-          const folders = normalizeWatchFolders(model.folders, rules, watchStatus)
-          setModel({ phase: 'ready', rules, status: watchStatus, folders, error: null })
-          setDraft(watchDraftOf(rules, folders))
+          const folders = normalizeWatchFolders(rowsRef.current, rules, watchStatus)
+          rowsRef.current = folders
+          savedRulesRef.current = rules
+          setModel((prev) => Object.assign({}, prev, { phase: 'ready', rules, status: watchStatus, folders, error: null }))
+          const nextDraft = watchDraftOf(rules, folders)
+          draftRef.current = nextDraft
+          dirtyRef.current = false
+          setDraft(nextDraft)
           setDirty(false)
           setPreview(null)
+          const workspaceIssue = watchWorkspaceIssueText(data, t)
+          const workspaceSuffix = workspaceIssue ? ' · ' + workspaceIssue : ''
+          try {
+            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+              window.dispatchEvent(new CustomEvent('bili-notes:watch-selection-changed'))
+            }
+          } catch (error) {
+            /* the rules are saved; refreshing sidebars is best effort */
+          }
           let previewFailed = null
           try {
             await requestPreview()
@@ -13586,14 +13769,14 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           if (previewFailed) {
             setNotice({
               kind: 'error',
-              text: t('watchSavedPreviewFailed').replace('{text}', watchErrorText(previewFailed, t))
+              text: t('watchSavedPreviewFailed').replace('{text}', watchErrorText(previewFailed, t)) + workspaceSuffix
             })
           } else {
             setNotice({
-              kind: 'ok',
-              text: rules.intervalMinutes > 0
+              kind: workspaceIssue ? 'warn' : 'ok',
+              text: (rules.intervalMinutes > 0
                 ? t('watchSaved') + ' · ' + t('watchPreviewDone') + ' · ' + t('watchNextRun') + ' ' + (watchStatus.nextRunAt ? formatDate(watchStatus.nextRunAt, t) : t('watchNextRunNone'))
-                : t('watchSaved') + ' · ' + t('watchPreviewDone') + ' · ' + t('watchSavedOff')
+                : t('watchSaved') + ' · ' + t('watchPreviewDone') + ' · ' + t('watchSavedOff')) + workspaceSuffix
             })
           }
         } catch (error) {
@@ -13738,6 +13921,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           ),
           h('span', { className: 'bn-watch-bulk-scope' }, t('watchBulkScopeTag')),
           dirty ? h('span', { className: 'bn-watch-bulk-dirty', 'data-watch-bulk-dirty': 'true' }, t('watchDirty')) : null,
+          selectionSaving ? h('span', { className: 'bn-watch-saving', 'data-watch-selection-saving': 'true', role: 'status' }, t('watchSelectionSaving')) : null,
           props.embedded ? toolbar : null
         )
         : null
@@ -13835,7 +14019,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
             type: 'button',
             className: 'bn-btn bn-btn--primary',
             'data-watch-action': 'save',
-            disabled: Boolean(busy),
+            disabled: Boolean(busy) || selectionSaving,
             title: t('watchPreviewHint'),
             onClick: () => { void save() }
           }, busy === 'save' ? t('watchSaveAndPreview') : t('watchSave')),
@@ -21749,6 +21933,16 @@ function pbiState(props) {
           if (prevAccountMid !== undefined && prevAccountMid !== nextAccountMid && cur.libraryCollectionId && Array.isArray(data && data.collections) && !data.collections.some((item) => item && item.id === cur.libraryCollectionId)) {
             Object.assign(uiPatch, { libraryCollectionId: null, libraryFilter: 'all' })
           }
+          // Unticking a folder hides it from both sidebars. If that folder was
+          // the open library filter, leave the now-hidden selection instead of
+          // showing a page whose only navigation entry disappeared.
+          const visibleForSidebar = watchVisibleCollectionIds(data && data.watch)
+          if (visibleForSidebar && cur.libraryCollectionId) {
+            const selectedSourceId = watchFolderId(cur.libraryCollectionId)
+            if (selectedSourceId && !visibleForSidebar.has(selectedSourceId)) {
+              Object.assign(uiPatch, { libraryCollectionId: null, libraryFilter: 'all' })
+            }
+          }
           if (Object.keys(uiPatch).length) patchUi(uiPatch)
           if (mode === 'refresh') notify(t('refreshDone'))
         } catch (error) {
@@ -21775,8 +21969,13 @@ function pbiState(props) {
       useEffect(() => {
         if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
         const onDataChanged = () => { void loadBoot('bootstrap') }
+        const onWatchSelectionChanged = () => { void loadBoot('bootstrap') }
         window.addEventListener('bili-notes:data-changed', onDataChanged)
-        return () => window.removeEventListener('bili-notes:data-changed', onDataChanged)
+        window.addEventListener('bili-notes:watch-selection-changed', onWatchSelectionChanged)
+        return () => {
+          window.removeEventListener('bili-notes:data-changed', onDataChanged)
+          window.removeEventListener('bili-notes:watch-selection-changed', onWatchSelectionChanged)
+        }
       }, [loadBoot])
 
       const refreshAccount = useCallback(async () => {
@@ -22304,6 +22503,28 @@ function pbiState(props) {
       const projects = projectSnap && Array.isArray(projectSnap.projects) ? projectSnap.projects : []
       const rawSources = boot.data && Array.isArray(boot.data.sources) ? boot.data.sources : null
       const sourceGroups = useMemo(() => normalizeKbSources(rawSources || [], collections).sources, [rawSources, collections])
+      const watchVisibleIds = useMemo(() => watchVisibleCollectionIds(boot.data && boot.data.watch), [boot.data])
+      // Only navigation is filtered. Settings, sync and account cleanup still
+      // see every active-account collection so an unticked folder can be
+      // ticked again; unticked means hidden, never deleted.
+      const navCollections = useMemo(() => {
+        if (!watchVisibleIds) return collections
+        return collections.filter((item) => {
+          const sourceId = watchFolderId(item && item.id)
+          return sourceId ? watchVisibleIds.has(sourceId) : true
+        })
+      }, [collections, watchVisibleIds])
+      const navRawSources = useMemo(() => {
+        if (!watchVisibleIds) return rawSources || []
+        return (rawSources || []).map((group) => {
+          if (!isObject(group)) return group
+          const list = asArray(group.collections).filter((entry) => {
+            const sourceId = watchFolderId(entry && entry.id)
+            return sourceId ? watchVisibleIds.has(sourceId) : true
+          })
+          return Object.assign({}, group, { collections: list })
+        })
+      }, [rawSources, watchVisibleIds])
       const claimCounts = useMemo(() => (ui.page === 'read' && note ? claimStatusCounts(note) : null), [ui.page, note])
       const liveSourceGroups = sourceGroups.filter((group) => group.available === true)
       const primarySource = liveSourceGroups[0] || { id: 'bilibili', title: '', available: true, collections: [] }
@@ -22698,8 +22919,8 @@ function pbiState(props) {
       }
 
       const sideProps = {
-        t, ui, notes, collections, account: accountCard,
-        sources: boot.data && Array.isArray(boot.data.sources) ? boot.data.sources : [],
+        t, ui, notes, collections: navCollections, account: accountCard,
+        sources: navRawSources,
         bootReady: boot.status === 'ready' || Boolean(boot.data),
         onNavigate: navigate,
         onOpenNote: openNote,
@@ -23874,6 +24095,7 @@ function pbiState(props) {
         reportUiPersistFailure,
         setUiPersistFailedHandler,
         normalizeKbSources,
+        watchVisibleCollectionIds,
         dictionaries: DICTS,
         css: CSS,
         knowledgeRegistry,

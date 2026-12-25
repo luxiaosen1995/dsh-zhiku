@@ -34,7 +34,7 @@ import {
   templateIdForLegacyTemplate,
 } from './compose.js'
 import { catalogSummary, describeCatalog, getCatalogEntry } from './catalog.js'
-import { collectionsSettingsOf, WATCH_MAX_PER_RUN } from './watch.js'
+import { collectionsSettingsOf, watchSelectionSummary, WATCH_MAX_PER_RUN } from './watch.js'
 import { migrateCollectionsConfig } from './collection-autosync.js'
 import { listSources, sourceRootFor } from './source-registry.js'
 import {
@@ -666,6 +666,7 @@ export function createApiHandler(options = {}) {
     accountSessions = null,
     accountLocalCleanup = null,
     cleanupFolderWorkspaces = null,
+    refreshFolderWorkspaces = null,
     relocateWorkspace = null,
     saveSettings = null,
     collector: injectedCollector = null,
@@ -2079,7 +2080,13 @@ export function createApiHandler(options = {}) {
             folders = listing.folders
           }
         }
-        return { rules, status, folders }
+        const selectionRows = folders.length
+          ? folders
+          : Array.isArray(status && status.folders) ? status.folders : []
+        const selection = isPlainObject(status && status.selection)
+          ? status.selection
+          : watchSelectionSummary(rules, selectionRows)
+        return { rules, status, folders, selection }
       }
 
       case 'set_watch_rules': {
@@ -2094,7 +2101,42 @@ export function createApiHandler(options = {}) {
             result?.message ?? '轮询规则保存失败',
           )
         }
-        return { rules: result.rules, status: service.getStatus() }
+        // The tick selection is part of the host UI too: keep the workspace
+        // registry mirror in step before acknowledging this save. The settings
+        // page saves each tick immediately, so the panel, both sidebars and
+        // the Agent status all converge on the same persisted rules.
+        let workspaceSync = null
+        if (typeof refreshFolderWorkspaces === 'function') {
+          try {
+            const refreshed = await refreshFolderWorkspaces()
+            workspaceSync = refreshed && typeof refreshed === 'object'
+              ? {
+                  ok: refreshed.ok !== false,
+                  skipped: refreshed.skipped === true,
+                  visibleFolders: Array.isArray(refreshed.folders) ? refreshed.folders.length : null,
+                }
+              : { ok: true }
+          } catch (cause) {
+            workspaceSync = {
+              ok: false,
+              error: {
+                code: typeof cause?.code === 'string' && cause.code ? cause.code : 'WORKSPACE_SYNC_FAILED',
+                message: messageOf(cause),
+              },
+            }
+          }
+        }
+        const status = service.getStatus()
+        const selectionRows = Array.isArray(status && status.folders) ? status.folders : []
+        const selection = isPlainObject(status && status.selection)
+          ? status.selection
+          : watchSelectionSummary(result.rules, selectionRows)
+        return {
+          rules: result.rules,
+          status,
+          selection,
+          ...(workspaceSync ? { workspaceSync } : {}),
+        }
       }
 
       case 'preview_watch': {

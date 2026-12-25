@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "watch-selection-closure-and-local-desktop-profile-install",
+  "recordedOn": "2026-12-25",
+  "recordedAt": "2026-12-25T15:05:35.947Z",
+  "userRequest": "修好知库插件设置页收藏夹勾选：状态要持久化、未勾选收藏夹从宿主与插件侧边栏隐藏（不删数据）、前后端沟通顺畅，并让知库 Agent 读取后端真实勾选状态而不是用自动电脑操作截图猜。",
+  "rootCause": {
+    "persistence": "旧 WatchSettings 单夹/全选勾选只改 React 本地 draft，只有手动点「保存规则」才 POST set_watch_rules；切换标签或卸载后重新读取后端，未保存时后端默认规则为全选，于是界面恢复全选。",
+    "backendRead": "旧 get_watch_rules / set_watch_rules 与 bili_notes.status / folders / rule 没有统一暴露已保存的已选/未选名单；状态响应不含 selection，Agent 无法直接回答哪些收藏夹被勾选。",
+    "workspaceAndSidebar": "refreshFolderWorkspaces 不按轮询勾选过滤，插件侧边栏直接显示全部收藏夹；取消勾选不会隐藏任何一侧。",
+    "agentPrompt": "WORKSPACE_GUIDANCE 未规定勾选/插件状态必须先读后端工具，也未禁止用自动电脑操作、截图或 DOM 猜测；Agent 被问勾选时转向了截图。"
+  },
+  "changes": {
+    "frontend": "WatchSettings 勾选/全选/全不选立即串行 POST set_watch_rules（只提交 folders patch），保存成功回执并按 workspaceSync 提示，失败回滚到后端已确认勾选；数值字段仍显式保存。保存成功派发 bili-notes:watch-selection-changed，设置页与侧栏重新读取后端。主界面导航只过滤展示用副本，设置页仍能重新勾选全部收藏夹。",
+    "backend": "新增 isWatchFolderSelected / watchSelectionSummary 并复用调度器规则（缺失默认选中，仅显式 autoNote:false 退出）；getStatus、get_watch_rules、set_watch_rules、bili_notes.status、bili_notes.folders、bili_notes.rule get|set 返回 selection（saved/complete/revision/selected/unselected/计数/folders[].selected）；读取失败 complete:false，前端 fail-open。",
+    "sidebars": "refreshFolderWorkspaces 在账号过滤后按保存的轮询勾选过滤宿主收藏夹工作区：取消勾选只注销注册，保留目录、索引、笔记、日志；重选恢复注册并 attachSession 回进程内记住的会话。插件侧边栏按同一 selection 过滤；全部取消是真实空集，不完整/旧宿主空列表 fail-open。",
+    "prompt": "WORKSPACE_GUIDANCE 与 status/folders/rule 工具说明增加状态查询硬规则：先读 bili_notes.status、bili_notes.rule({action:\"get\"})、bili_notes.folders({}) 的 watch.selection/selection，点名已选与未选；严禁自动电脑操作、桌面自动化、截图、DOM、模拟点击代替后端读取；poll/preview manual 的 folders[].selected 只是本轮手动计划范围，不能判断用户勾选。"
+  },
+  "verificationBeforeInstall": {
+    "command": "npm run verify（根目录；verify.mjs 六步 + npm run typecheck / tsc -p tsconfig.json）",
+    "exitCode": 0,
+    "verifySteps": "6/6 全绿，随后 tsc -p tsconfig.json 退出码 0",
+    "unitTests": "738 pass / 0 fail / 0 skipped（新增 watch-selection.test.mjs 4 项、host 集成 1 项）",
+    "clientSmoke": "PASS，i18n 1591 keys（新增 watchVisibleCollectionIds 完整/不完整/空集 fail-open 等断言）",
+    "interactionSmoke": "129 pass / 0 fail（新增：勾选立即自动保存并同步插件侧边栏；未勾选隐藏、切页回来仍保持）",
+    "browserSmoke": "Chrome 157.0.8103.38：134 pass / 0 fail / 0 page skip（89 页 / 134 例；9 个 keyboard-only 静态项 SKIP，不计通过）。轮询全不选/半选用例已改为验证自动保存回执且无未保存脏标记。",
+    "checkSize": "1,521,137 B / 1,572,864 B（1.451 / 1.5 MiB），余量 51,727 B，已用 96.7%",
+    "typecheck": "tsc -p tsconfig.json 退出码 0",
+    "repoClientJsSha256": "e085987b7642d53d17d76fc22f9ce306d83a47f5c37f4cae5a216361e9242167"
+  },
+  "coverageAdded": {
+    "watchSelectionUnit": "默认选中/显式 autoNote:false 退出、fav_<id>/数字 id、selection 名单/计数/revision/空集、读取行优先与缺失字段兜底、提示词禁止截图",
+    "hostIntegration": "真实 apply + 临时工作区 + 三条收藏夹：HTTP get/set_watch_rules 返回 selection/workspaceSync；取消 1002 后宿主注册立即移除而目录/文件/索引保留；重选恢复注册并 attachSession 挂回 sid_keep_1002；Agent status/folders/rule get 读到同一未选名单；rule set 取消 1003 也刷新宿主工作区。",
+    "clientHelper": "watchVisibleCollectionIds：null（不可用/不完整/旧宿主空列表）fail-open；complete:true 空集/全不选隐藏全部；仅保留已勾选。",
+    "promptContract": "WORKSPACE_GUIDANCE 必须点名后端方法、watch.selection/selection、poll/preview 手动范围不等同勾选，并包含严禁自动电脑操作/截图/DOM/模拟点击与后端报错如实说明的语句。"
+  },
+  "installedArchive": {
+    "filename": "dsh-zhiku-0.14.0-watch-selection-20261225.tgz",
+    "path": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-watch-selection-20261225.tgz",
+    "bytes": 819396,
+    "sha256": "f30a05d13b78caa957c1e3ecafa5b11aa756864922407d268c18df1546a98999",
+    "files": 64,
+    "packagedReadmeMatchesRepo": true,
+    "isFormalRelease": false
+  },
+  "officialCliInstall": {
+    "tool": "C:/Users/78221/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+    "dshHome": "C:/Users/78221/.dsh",
+    "profile": "desktop",
+    "commands": [
+      {
+        "cmd": "plugin --profile desktop remove dsh-zhiku",
+        "code": 0
+      },
+      {
+        "cmd": "plugin --profile desktop add file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-watch-selection-20261225.tgz",
+        "code": 0
+      }
+    ],
+    "previousDependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-local-cleanup-20261225.tgz",
+    "outcomeDependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-watch-selection-20261225.tgz"
+  },
+  "profileVerification": {
+    "bundlesContainsZhiku": true,
+    "installedPath": "C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedPathIsSymlink": false,
+    "archiveVsInstalled": {
+      "archiveFiles": 64,
+      "installedFiles": 64,
+      "mismatches": 0,
+      "extras": 0
+    },
+    "installedClientJsSha256": "e085987b7642d53d17d76fc22f9ce306d83a47f5c37f4cae5a216361e9242167",
+    "repoClientJsSha256": "e085987b7642d53d17d76fc22f9ce306d83a47f5c37f4cae5a216361e9242167",
+    "installedMatchesRepoClientJs": true,
+    "unchangedConfigs": [
+      "cordis.patch.yml",
+      "cordis.yml",
+      "pnpm-workspace.yaml"
+    ],
+    "unchangedConfigsVerified": true,
+    "officialReleaseSha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+    "officialReleaseUnchanged": true
+  },
+  "backup": {
+    "directory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-watch-selection-20261225",
+    "note": "安装前备份 profile 配置、pnpm 模块元数据与旧安装目录完整副本，可用于回退；未清除用户真实插件运行数据、配置或凭据。"
+  },
+  "installedCopySmoke": {
+    "command": "BN_SMOKE_CLIENT='C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku/client.js' node plugin/tests/browser-smoke.mjs --only=settings-watch-rules,settings-watch-select-none-saved,settings-watch-select-indeterminate --no-shots",
+    "chrome": "157.0.8103.38",
+    "clientBytes": 1521137,
+    "clientSha256Prefix": "e085987b7642",
+    "result": "5 pass / 0 fail / 0 page skip（3 页：settings-watch-rules、settings-watch-select-none-saved、settings-watch-select-indeterminate；1440x900 与 390x800）",
+    "note": "真实 Chrome 加载安装目录的 client.js（BN_SMOKE_CLIENT），离线夹具验证，不改真实账号数据。"
+  },
+  "liveDesktopHost": {
+    "pidsBefore": [
+      24600,
+      21484,
+      18884,
+      6152,
+      26532,
+      14460,
+      10116,
+      6120,
+      6564,
+      18060,
+      27180,
+      20660,
+      27936,
+      5160,
+      11304
+    ],
+    "pidsAfter": [
+      24600,
+      21484,
+      18884,
+      6152,
+      26532,
+      14460,
+      10116,
+      6120,
+      6564,
+      18060,
+      27180,
+      20660,
+      27936,
+      5160,
+      11304
+    ],
+    "allPidsBeforeStillAlive": true,
+    "forceKilledOrRestarted": false,
+    "realWindowClicked": false,
+    "realAccountOrCookieTouched": false,
+    "reloadNote": "安装全程未强杀/重启桌面宿主，未在真实窗口点选修改真实账号的轮询勾选。若已打开的知库面板仍显示内存旧界面，重开知库面板或重启 DSH Desktop 即加载新安装副本。"
+  },
+  "boundaries": {
+    "notVerifiedLiveWindow": "未在运行中的真实桌面窗口点击勾选（避免改动用户真实账号的收藏夹选择、工作区注册与会话）；验收由真实 Chrome 对当前安装副本的离线夹具用例、真实后端 apply/host 集成测试与安装文件逐字节校验完成。",
+    "explicitSaveStillRequiredForNumbers": "轮询间隔分钟与单轮篇数仍是显式保存；仅勾选（含全选/全不选）即时保存。",
+    "agentRuleSetFrontendPush": "Agent 通过 bili_notes.rule set 改勾选会刷新宿主工作区；已打开插件面板尚无服务端主动推送，面板重开/重读时一致。",
+    "sessionCacheLimit": "取消再勾选可挂回进程内记住的旧会话；宿主/插件服务重启后旧会话映射不持久化，只能新建工作区（与账号切换同一既有机制）。",
+    "remoteWrites": "未向真实 B 站账号发送任何写请求；未发布 GitHub/npm，正式归档与校验和未动。"
+  }
+}

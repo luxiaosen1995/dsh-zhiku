@@ -28,7 +28,7 @@ import { createOrchestrator } from './src/orchestrator.js'
 import { createAccount } from './src/account.js'
 import { createAccountSessions, positiveMid } from './src/account-sessions.js'
 import { createAccountLocalCleanup } from './src/account-local-cleanup.js'
-import { createWatch } from './src/watch.js'
+import { createWatch, isWatchFolderSelected } from './src/watch.js'
 import { createCollectionAutoSync } from './src/collection-autosync.js'
 import { createSnapshotCollector } from './src/snapshot-collect.js'
 import { registerTools } from './src/tools.js'
@@ -874,6 +874,8 @@ export async function apply(ctx, config = {}) {
     warn: (line) => ctx.logger?.warn?.(line),
   })
 
+  let watch = null
+
   async function refreshFolderWorkspaces(targetMid) {
     const reg = getService(ctx, 'workspaceRegistry')
     if (!reg || typeof reg.create !== 'function') return { ok: true, skipped: true }
@@ -888,9 +890,27 @@ export async function apply(ctx, config = {}) {
       } catch {
         visible = []
       }
+      // The host sidebar mirrors the polling selection: only folders ticked
+      // for automatic polling stay registered. Unregistered rows never delete
+      // directories, notes or conversation logs; ticking one again recreates
+      // its workspace and re-attaches the remembered sessions below.
+      const currentRules = watch && typeof watch.getRules === 'function' ? watch.getRules() : null
       allowedPaths = new Set(
         visible
-          .filter((row) => !(row?.local && row.local.archivedAt))
+          .filter((row) => {
+            if (row?.local && row.local.archivedAt) return false
+            if (!currentRules) return true
+            const folderKey = typeof row?.id === 'string' && row.id
+              ? row.id
+              : typeof row?.sourceId === 'string' || typeof row?.sourceId === 'number'
+                ? String(row.sourceId)
+                : ''
+            // Only Bilibili favourite workspaces follow the tick rule. Future
+            // sources or non-numeric rows stay registered instead of silently
+            // disappearing because their id is not a fav_<digits> key.
+            if (!/^(?:fav_)?[1-9]\d{0,19}$/.test(folderKey)) return true
+            return isWatchFolderSelected(currentRules, folderKey)
+          })
           .map((row) => {
             try { return path.resolve(collectionDirFor(paths, row)) } catch { return '' }
           })
@@ -925,7 +945,7 @@ export async function apply(ctx, config = {}) {
 
   // Favourite-folder polling. It owns `local/watch-*.json` and one unref'd
   // timer; a malformed file only warns and falls back to defaults.
-  const watch = createWatch({
+  watch = createWatch({
     store,
     account,
     orchestrator,
@@ -1111,6 +1131,7 @@ export async function apply(ctx, config = {}) {
     config: settings,
     state,
     watch,
+    refreshFolderWorkspaces: async () => refreshFolderWorkspaces(accountSessions.activeMid()),
     skillRuntime: state.skill,
     // Tools are scoped to the knowledge workspace, never to the code checkout.
     workspaceRoot: paths.dataRoot,
@@ -1136,6 +1157,7 @@ export async function apply(ctx, config = {}) {
         config: settings,
         state,
         watch,
+        refreshFolderWorkspaces: async () => refreshFolderWorkspaces(accountSessions.activeMid()),
         autoSync,
         accountSessions,
         accountLocalCleanup,

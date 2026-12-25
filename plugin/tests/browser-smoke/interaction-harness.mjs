@@ -117,10 +117,11 @@ export async function fresh(options = {}) {
         settings: Object.assign({}, state.settings, { editorial: JSON.parse(JSON.stringify(state.editorial)) }),
         editorialCapabilities: state.editorialCapabilities,
         autoSync: JSON.parse(JSON.stringify(state.autoSync)),
-        journal: state.journal
+        journal: state.journal,
+        ...(options.injectWatch === true ? { watch: JSON.parse(JSON.stringify(state.watch)) } : {})
       })
     }
-    if (action === 'refresh') return Object.assign({}, fixtures.bootData, { gates: state.gates, collections: state.collections, settings: state.settings, autoSync: JSON.parse(JSON.stringify(state.autoSync)), journal: state.journal })
+    if (action === 'refresh') return Object.assign({}, fixtures.bootData, { gates: state.gates, collections: state.collections, settings: state.settings, autoSync: JSON.parse(JSON.stringify(state.autoSync)), journal: state.journal, ...(options.injectWatch === true ? { watch: JSON.parse(JSON.stringify(state.watch)) } : {}) })
     function grantView(extra) {
       const src = Object.assign({}, state.grant || {}, extra || {})
       const active = src.state === 'active' || src.active === true
@@ -235,6 +236,18 @@ export async function fresh(options = {}) {
     if (action === 'get_watch_rules') return JSON.parse(JSON.stringify(state.watch))
     if (action === 'set_watch_rules') {
       state.watch.rules = Object.assign({}, state.watch.rules, payload.patch)
+      if (state.watch.selection && Array.isArray(state.watch.selection.folders)) {
+        const rulesFolders = state.watch.rules.folders || {}
+        for (const row of state.watch.selection.folders) {
+          if (!row || row.sourceId === undefined) continue
+          const rule = rulesFolders[String(row.sourceId)]
+          row.selected = rule ? rule.autoNote !== false : row.selected !== false
+        }
+        state.watch.selection.selected = state.watch.selection.folders.filter((row) => row.selected)
+        state.watch.selection.unselected = state.watch.selection.folders.filter((row) => !row.selected)
+        state.watch.selection.selectedCount = state.watch.selection.selected.length
+        state.watch.selection.unselectedCount = state.watch.selection.unselected.length
+      }
       return JSON.parse(JSON.stringify(state.watch))
     }
     if (action === 'preview_watch') return { totalNew: 2, refreshed: true, folders: [{ sourceId: '1001', title: '餐饮', selected: true, entries: 447, known: 445, newCount: 2, alreadyNoted: 1, backlog: 0 }] }
