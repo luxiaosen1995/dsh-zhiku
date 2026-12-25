@@ -43,8 +43,10 @@ test('HTTP actions are a unique allowlist including all public editorial read/wr
     'switch_account',
     'logout_account',
     'remove_account',
+    'list_account_local_assets',
+    'remove_account_local_assets',
   ]) assert.ok(HTTP_ACTIONS.includes(name), name)
-  assert.equal(HTTP_ACTIONS.length, 67)
+  assert.equal(HTTP_ACTIONS.length, 69)
 })
 
 test('settings defaults and editorial threshold boundaries are executable', () => {

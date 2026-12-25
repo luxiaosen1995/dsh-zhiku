@@ -7146,6 +7146,115 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   assert.equal(loggedOut, false, 'non-current removal keeps current session signed in')
 }
 
+
+// ---------------------------------------------------------------------------
+// account local cleanup: button entry, remove-triggered preselected panel, explicit confirm
+// ---------------------------------------------------------------------------
+{
+  const harness = createHarness()
+  activeHarness = harness
+  let activeMid = 10001
+  let removed20002 = false
+  const cleanupCalls = []
+  let localFolders = [{ collectionId: 'fav_201', title: '二号夹', dirName: 'fav_201', relPath: '收藏夹/fav_201', exists: true, fileCount: 3, noteFileCount: 1, bytes: 2048 }]
+  let localNotes = [{ noteId: 'note_c20001', title: '二号笔记甲', bvid: 'BV1clean1', collectionIds: ['fav_201'], folderTitles: ['二号夹'], physicalFolderId: 'fav_201', insideFolder: true, relPath: '收藏夹/fav_201/notes/note_c20001.json', bytes: 200 }]
+  const cleanApi = async (action, payload = {}) => {
+    if (action === 'account_status') {
+      return {
+        ok: true, authenticated: true, state: 'authenticated',
+        auth: { ok: true, authenticated: true, mid: activeMid, uname: '演示用户' }, mid: activeMid, uname: '演示用户',
+        accounts: [{ mid: 10001, uname: '演示用户', hasCookie: true, active: true }].concat(removed20002 ? [] : [{ mid: 20002, uname: '森哥二号', hasCookie: true, active: false }]),
+        activeAccountMid: activeMid, collections: [], gates: { accountWrites: true }, gate: { accountWrites: true }
+      }
+    }
+    if (action === 'bootstrap') return { ok: true, collections: [], sources: [] }
+    if (action === 'remove_account') { removed20002 = true; return { ok: true, removed: true, mid: Number(payload.mid), activeCookieCleared: true, accounts: [{ mid: 10001, uname: '演示用户', hasCookie: true }] } }
+    if (action === 'list_account_local_assets') {
+      cleanupCalls.push(['list', payload.mid || null])
+      const want = Number(payload.mid || 10001)
+      const owners = [{ mid: 10001, uname: '演示用户', maskedMid: '100***01', folderCount: 0, noteCount: 0, saved: true, active: true }, { mid: 20002, uname: removed20002 ? null : '森哥二号', maskedMid: '200***02', folderCount: localFolders.length, noteCount: localNotes.length, saved: !removed20002, active: false }]
+      return {
+        ok: true, activeMid: activeMid, targetMid: want, owners,
+        folders: want === 20002 ? localFolders : [],
+        notes: want === 20002 ? localNotes : []
+      }
+    }
+    if (action === 'remove_account_local_assets') {
+      cleanupCalls.push(['remove', payload])
+      const nCount = (payload.noteIds || []).length
+      const fCount = (payload.collectionIds || []).length
+      localNotes = localNotes.filter((n) => !(payload.noteIds || []).includes(n.noteId))
+      localFolders = localFolders.filter((f) => !(payload.collectionIds || []).includes(f.collectionId))
+      return { ok: true, summary: { trashedNotes: nCount, removedFolders: fCount, failedOrSkipped: 0 }, trashedNotes: [], removedFolders: [] }
+    }
+    return {}
+  }
+  const element = harness.React.createElement(statefulModule.__test.components.AccountSettings, { t, api: cleanApi })
+  let tree = harness.render(element)
+  await settle()
+  tree = harness.render(element)
+  async function flushUi() {
+    tree = harness.render(element)
+    await settle()
+    tree = harness.render(element)
+    await settle()
+    tree = harness.render(element)
+  }
+  const cleanupPanel = () => findElements(tree, (el) => el.props && el.props['data-cleanup-panel'] === 'true')[0]
+  const cleanupReview = () => findElements(tree, (el) => el.props && el.props['data-cleanup-review'] === 'true')[0]
+  assert.ok(!cleanupPanel(), 'cleanup panel closed initially')
+
+  // Manual button opens panel.
+  findElements(tree, (el) => el.props && el.props['data-account-action'] === 'clean-local')[0].props.onClick()
+  await flushUi()
+  assert.ok(cleanupPanel(), 'manual clean-local button opens panel')
+  findElements(tree, (el) => el.props && el.props['data-cleanup-owner'] === 'true')[0].props.onChange({ target: { value: '20002' } })
+  await flushUi()
+  assert.equal(cleanupPanel().props['data-target-mid'], '20002', 'panel targets selected owner 20002')
+  assert.equal(cleanupReview().props.disabled, true, 'review button disabled with 0 items selected')
+
+  // Selecting folder covers its notes and enables two-step confirm; Esc backs out then closes.
+  findElements(tree, (el) => el.props && el.props['data-cleanup-folder'] === 'fav_201')[0].props.onChange({ target: { checked: true } })
+  tree = harness.render(element)
+  assert.equal(cleanupReview().props.disabled, false, 'review enabled once folder selected')
+  cleanupReview().props.onClick()
+  tree = harness.render(element)
+  assert.ok(findElements(tree, (el) => el.props && el.props['data-cleanup-confirm'] === 'true').length === 1, 'review opens inline final confirmation')
+  assert.ok(findElements(tree, (el) => el.props && el.props['data-cleanup-current-warn'] === 'true').length === 0, 'no current-account warning for inactive account 20002')
+  cleanupPanel().props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+  tree = harness.render(element)
+  assert.ok(cleanupPanel() && !findElements(tree, (el) => el.props && el.props['data-cleanup-confirm'] === 'true').length, 'first Escape backs out of confirm only')
+  cleanupPanel().props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+  tree = harness.render(element)
+  assert.ok(!cleanupPanel(), 'second Escape closes cleanup panel')
+  assert.equal(cleanupCalls.filter((c) => c[0] === 'remove').length, 0, 'Escape sent zero remove requests')
+
+  // Removing an account auto-opens cleanup preselected to that removed mid, deleting nothing by itself.
+  findElements(tree, (el) => el.props && el.props['data-account-action'] === 'remove')[0].props.onClick()
+  tree = harness.render(element)
+  buttonLabelled(tree, t('accountRemoveConfirmAction')).props.onClick()
+  await flushUi()
+  assert.ok(cleanupPanel(), 'after clearing an account cleanup panel auto-opens')
+  assert.equal(cleanupPanel().props['data-target-mid'], '20002', 'auto-opened cleanup targets the just-removed account')
+  assert.equal(cleanupCalls.filter((c) => c[0] === 'remove').length, 0, 'clearing account alone deletes zero files')
+  assert.ok(cleanupReview().props.disabled, 'auto-opened cleanup still defaults to zero selected items')
+
+  // Select folder -> notes inside counted together -> confirm calls backend once.
+  findElements(tree, (el) => el.props && el.props['data-cleanup-folder'] === 'fav_201')[0].props.onChange({ target: { checked: true } })
+  tree = harness.render(element)
+  cleanupReview().props.onClick()
+  tree = harness.render(element)
+  findElements(tree, (el) => el.props && el.props['data-cleanup-confirm-btn'] === 'true')[0].props.onClick()
+  await flushUi()
+  const removeCalls = cleanupCalls.filter((c) => c[0] === 'remove')
+  assert.equal(removeCalls.length, 1, 'confirmed cleanup calls backend exactly once')
+  assert.equal(removeCalls[0][1].mid, 20002)
+  assert.equal(removeCalls[0][1].confirm, true)
+  assert.equal(JSON.stringify(removeCalls[0][1].collectionIds), JSON.stringify(['fav_201']))
+  assert.ok(removeCalls[0][1].noteIds.includes('note_c20001'), 'notes inside selected folder are included in remove payload')
+  assert.equal(findElements(tree, (el) => el.props && el.props['data-cleanup-result'] === 'ok').length, 1, 'success receipt displayed')
+}
+
 // ---------------------------------------------------------------------------
 // watch review polish: account switch drops stale run results, soft refresh keeps drafts
 // ---------------------------------------------------------------------------

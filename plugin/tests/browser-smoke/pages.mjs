@@ -948,6 +948,44 @@ var rm=document.querySelector('[data-account-action="remove"]');
 out.push(ok(!!rm&&!rm.disabled,'remove account remains available after logout'));
 return out;`)
 
+const PROBE_ACCT_CLEAN_PANEL = P(`var out=[];
+var p=document.querySelector('[data-cleanup-panel="true"]');
+out.push(ok(!!p,'local cleanup panel rendered'));
+var r=p?p.getBoundingClientRect():null;
+out.push(ok(!!r&&r.left>=-1&&r.right<=window.innerWidth+1,'cleanup panel inside viewport horizontally'));
+var sel=document.querySelector('[data-cleanup-owner]');
+out.push(ok(!!sel&&p.getAttribute('data-target-mid')==='20002','cleanup panel targets owner 20002'));
+var fc=document.querySelector('[data-cleanup-folder="fav_201"]');
+out.push(ok(!!fc&&fc.checked===true,'selected folder checkbox checked'));
+var nc=document.querySelector('[data-cleanup-note="note_second_a"]');
+out.push(ok(!!nc&&nc.checked===true&&nc.disabled===true,'note inside selected folder checked and covered'));
+var rv=document.querySelector('[data-cleanup-review]');
+out.push(ok(!!rv&&!rv.disabled,'review button enabled after selection'));
+return out;`)
+
+const PROBE_ACCT_CLEAN_CONFIRM = P(`var out=[];
+var box=document.querySelector('[data-cleanup-confirm="true"]');
+out.push(ok(!!box,'final local cleanup confirm rendered'));
+var tgt=box?box.querySelector('[data-cleanup-confirm-target]'):null;
+out.push(ok(!!tgt&&tgt.textContent.indexOf('200***02')>=0,'confirm target names masked mid 200***02'));
+var b=document.querySelector('[data-cleanup-confirm-btn]');
+out.push(ok(!!b&&!b.disabled&&b.getBoundingClientRect().right<=window.innerWidth+1&&b.getBoundingClientRect().left>=-1,'confirm remove local files button enabled and inside viewport'));
+return out;`)
+
+const PROBE_ACCT_CLEAN_AFTER_REMOVE = P(`var out=[];
+var p=document.querySelector('[data-cleanup-panel="true"]');
+out.push(ok(!!p&&p.getAttribute('data-target-mid')==='20002','cleanup panel auto-opened targeting removed account 20002'));
+var rv=document.querySelector('[data-cleanup-review]');
+out.push(ok(!!rv&&rv.disabled===true,'review button stays disabled (nothing auto-selected after account removal)'));
+var fcs=Array.prototype.slice.call(document.querySelectorAll('[data-cleanup-folder]'));
+out.push(ok(fcs.length===2&&fcs.every(function(el){return !el.checked}),'all removable folders listed and unchecked by default'));
+return out;`)
+
+const PROBE_ACCT_CLEAN_ACTIVE_WARN = P(`var out=[];
+var w=document.querySelector('[data-cleanup-current-warn="true"]');
+out.push(ok(!!w&&w.textContent.indexOf('正在使用中')>=0,'active account warning visible when current account selected'));
+return out;`)
+
 const PROBE_ACCOUNT_REMOVE_CONFIRM = P(`var out=[];
 var box=document.querySelector('.bn-account-confirm[data-for="remove"]');
 out.push(ok(!!box,'remove inline confirmation rendered'));
@@ -1598,6 +1636,61 @@ return out;`)
     expectText: ['已清除账号 200***02'],
     expectAbsent: ['森哥二号'],
     probe: PROBE_ACCOUNT_REMOVE_INACTIVE
+  },
+  {
+    name: 'settings-account-cleanup-panel',
+    label: '设置页清理本地文件：选定归属账号与收藏夹文件夹，内部笔记自动计入且默认不自动删',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    scenario: { multiAccount: true },
+    steps: ['openSettings', 'openLocalCleanup', 'chooseCleanupOwnerSecond', 'tickCleanupFolder201', 'verifyNoCleanupRemoveYet'],
+    expect: ['data-cleanup-panel="true"', 'data-cleanup-folder="fav_201"', 'data-cleanup-review="true"'],
+    expectText: ['移除账号本地文件', '收藏夹文件夹', '单独笔记文件', '随文件夹移除'],
+    probe: PROBE_ACCT_CLEAN_PANEL
+  },
+  {
+    name: 'settings-account-cleanup-confirm',
+    label: '设置页清理本地文件：二次确认写明回收站可恢复、目录删除与非当前账号无额外警示',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    scenario: { multiAccount: true },
+    steps: ['openSettings', 'openLocalCleanup', 'chooseCleanupOwnerSecond', 'tickCleanupFolder201', 'armCleanupReview', 'verifyNoCleanupRemoveYet'],
+    expect: ['data-cleanup-confirm="true"', 'data-cleanup-confirm-btn="true"'],
+    expectText: ['确认移除所选本地文件', '回收站', '200***02'],
+    expectAbsent: ['data-cleanup-current-warn'],
+    probe: PROBE_ACCT_CLEAN_CONFIRM
+  },
+  {
+    name: 'settings-account-cleanup-after-remove',
+    label: '设置页清除账号后：自动展开本地文件清理并预选被清除账号，默认零勾选不自动删文件',
+    theme: 'light',
+    viewports: ['1440x900', '390x800'],
+    scenario: { multiAccount: true },
+    steps: ['openSettings', 'armRemove', 'chooseRemoveTargetSecond', 'confirmRemove', 'verifyRemoveApiPayload', 'verifyCleanupAutoOpenedClean'],
+    expect: ['data-cleanup-panel="true"', 'data-target-mid="20002"'],
+    expectText: ['移除账号本地文件', '已不在账号列表'],
+    probe: PROBE_ACCT_CLEAN_AFTER_REMOVE
+  },
+  {
+    name: 'settings-account-cleanup-active-warn',
+    label: '设置页清理本地文件：手动选回当前使用账号时出现当前使用中额外警示',
+    theme: 'light',
+    viewports: ['1440x900'],
+    scenario: { multiAccount: true },
+    steps: ['openSettings', 'openLocalCleanup', 'chooseCleanupOwnerFirst', 'tickCleanupFolderFirst', 'armCleanupReview'],
+    expect: ['data-cleanup-current-warn="true"'],
+    expectText: ['当前正在使用中'],
+    probe: PROBE_ACCT_CLEAN_ACTIVE_WARN
+  },
+  {
+    name: 'settings-account-cleanup-done',
+    label: '设置页清理本地文件：确认后发送正确参数并展示回收站与目录清理回执',
+    theme: 'light',
+    viewports: ['1440x900'],
+    scenario: { multiAccount: true },
+    steps: ['openSettings', 'openLocalCleanup', 'chooseCleanupOwnerSecond', 'tickCleanupFolder201', 'armCleanupReview', 'confirmCleanupRemove', 'verifyCleanupRemoveApiPayload'],
+    expect: ['data-cleanup-result="ok"'],
+    expectText: ['已移除', '回收站'],
   },
   {
     name: 'settings-watch-select-none-saved',
@@ -2540,6 +2633,35 @@ const STEPS = {
     const removes = ctx.api.calls.filter(function (c) { return c.action === 'remove_account' })
     const logouts = ctx.api.calls.filter(function (c) { return c.action === 'logout_account' || c.action === 'clear_bili_cookie' })
     return removes.length === 1 && Number(removes[0].payload && removes[0].payload.mid) === 20002 && logouts.length === 0
+  },
+  openLocalCleanup: function (runtime) { return runtime.click(byProp('data-account-action', 'clean-local')) },
+  chooseCleanupOwnerSecond: function (runtime) {
+    return runtime.callHandler(function (el) { return el.tag === 'select' && el.props['data-cleanup-owner'] === 'true' }, 'onChange', { target: { value: '20002' } })
+  },
+  chooseCleanupOwnerFirst: function (runtime) {
+    return runtime.callHandler(function (el) { return el.tag === 'select' && el.props['data-cleanup-owner'] === 'true' }, 'onChange', { target: { value: '10001' } })
+  },
+  tickCleanupFolder201: function (runtime) {
+    return runtime.callHandler(function (el) { return el.tag === 'input' && el.props['data-cleanup-folder'] === 'fav_201' }, 'onChange', { target: { checked: true } })
+  },
+  tickCleanupFolderFirst: function (runtime) {
+    return runtime.callHandler(function (el) { return el.tag === 'input' && el.props['data-cleanup-folder'] === 'fav_1' }, 'onChange', { target: { checked: true } })
+  },
+  armCleanupReview: function (runtime) { return runtime.click(byProp('data-cleanup-review', 'true')) },
+  confirmCleanupRemove: function (runtime) { return runtime.click(byProp('data-cleanup-confirm-btn', 'true')) },
+  verifyNoCleanupRemoveYet: function (runtime, ctx) {
+    return ctx.api.calls.filter(function (c) { return c.action === 'remove_account_local_assets' }).length === 0
+  },
+  verifyCleanupAutoOpenedClean: function (runtime, ctx) {
+    const removes = ctx.api.calls.filter(function (c) { return c.action === 'remove_account_local_assets' }).length
+    const lists = ctx.api.calls.filter(function (c) { return c.action === 'list_account_local_assets' && Number(c.payload && c.payload.mid) === 20002 }).length
+    return removes === 0 && lists >= 1
+  },
+  verifyCleanupRemoveApiPayload: function (runtime, ctx) {
+    const calls = ctx.api.calls.filter(function (c) { return c.action === 'remove_account_local_assets' })
+    if (calls.length !== 1) return false
+    const p = calls[0].payload || {}
+    return p.confirm === true && Number(p.mid) === 20002 && (p.collectionIds || []).indexOf('fav_201') >= 0 && (p.noteIds || []).indexOf('note_second_a') >= 0
   },
   jumpToWatch: function (runtime) { return runtime.click(byProp('data-settings-jump', 'account.watch')) },
   watchSelectNone: function (runtime) {

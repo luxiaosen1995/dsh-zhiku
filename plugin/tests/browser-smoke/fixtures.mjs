@@ -207,6 +207,17 @@ export function createApi(fixtures, scenario) {
   ]
   let activeMultiMid = 10001
   let multiLoggedOut = false
+  let cleanFolders = [
+    { collectionId: 'fav_1', title: '餐饮', dirName: 'fav_1', relPath: '收藏夹/fav_1', exists: true, fileCount: 3, noteFileCount: 1, bytes: 24576, ownerMid: 10001 },
+    { collectionId: 'fav_201', title: '二号工作夹', dirName: 'fav_201', relPath: '收藏夹/fav_201', exists: true, fileCount: 5, noteFileCount: 2, bytes: 53248, ownerMid: 20002 },
+    { collectionId: 'fav_202', title: '二号素材夹', dirName: 'fav_202', relPath: '收藏夹/fav_202', exists: true, fileCount: 4, noteFileCount: 1, bytes: 31744, ownerMid: 20002 }
+  ]
+  let cleanNotes = [
+    { noteId: 'note_main_clean', title: '辣子鸡主夹笔记', bvid: 'BV1demo00001', collectionIds: ['fav_1'], folderTitles: ['餐饮'], physicalFolderId: 'fav_1', insideFolder: true, relPath: '收藏夹/fav_1/notes/note_main_clean.json', bytes: 4096, ownerMid: 10001 },
+    { noteId: 'note_second_a', title: '二号夹工作笔记一', bvid: 'BV1work00001', collectionIds: ['fav_201'], folderTitles: ['二号工作夹'], physicalFolderId: 'fav_201', insideFolder: true, relPath: '收藏夹/fav_201/notes/note_second_a.json', bytes: 8192, ownerMid: 20002 },
+    { noteId: 'note_second_b', title: '二号夹工作笔记二', bvid: 'BV1work00002', collectionIds: ['fav_201'], folderTitles: ['二号工作夹'], physicalFolderId: 'fav_201', insideFolder: true, relPath: '收藏夹/fav_201/notes/note_second_b.json', bytes: 8192, ownerMid: 20002 },
+    { noteId: 'note_second_c', title: '二号素材笔记', bvid: 'BV1matl00001', collectionIds: ['fav_202'], folderTitles: ['二号素材夹'], physicalFolderId: 'fav_202', insideFolder: true, relPath: '收藏夹/fav_202/notes/note_second_c.json', bytes: 6144, ownerMid: 20002 }
+  ]
   function multiAccountRows() {
     return multiAccounts.map(function (row) {
       return {
@@ -406,6 +417,44 @@ export function createApi(fixtures, scenario) {
         revokeMultiGrant('logout_revoked')
       }
       return { ok: true, removed: true, mid: targetMid, activeMid: multiLoggedOut ? null : activeMultiMid, activeCookieCleared: true, accounts: multiAccountRows(), gates: clone(gates) }
+    }
+    if (action === 'list_account_local_assets') {
+      const want = Number(payload && payload.mid ? payload.mid : activeMultiMid)
+      const mask = function (m) { const s = String(m); return s.slice(0, 3) + '***' + s.slice(-2) }
+      const ownersMap = new Map()
+      multiAccounts.forEach(function (r) { ownersMap.set(r.mid, { mid: r.mid, uname: r.uname, maskedMid: mask(r.mid), saved: true, active: !multiLoggedOut && r.mid === activeMultiMid }) })
+      cleanFolders.forEach(function (f) { if (!ownersMap.has(f.ownerMid)) ownersMap.set(f.ownerMid, { mid: f.ownerMid, uname: null, maskedMid: mask(f.ownerMid), saved: false, active: false }) })
+      const owners = Array.from(ownersMap.values()).sort(function (a, b) { return a.mid - b.mid }).map(function (o) {
+        return Object.assign({}, o, { folderCount: cleanFolders.filter(function (f) { return f.ownerMid === o.mid }).length, noteCount: cleanNotes.filter(function (n) { return n.ownerMid === o.mid }).length, bytes: 0 })
+      })
+      const strip = function (row) { const out = Object.assign({}, row); delete out.ownerMid; return out }
+      return {
+        ok: true, activeMid: multiLoggedOut ? null : activeMultiMid, targetMid: want, owners: owners,
+        folders: cleanFolders.filter(function (f) { return f.ownerMid === want }).map(strip),
+        notes: cleanNotes.filter(function (n) { return n.ownerMid === want }).map(strip)
+      }
+    }
+    if (action === 'remove_account_local_assets') {
+      if (!payload || payload.confirm !== true) { const err = new Error('需要确认'); err.code = 'CONFIRM_REQUIRED'; throw err }
+      const targetMid = Number(payload.mid)
+      const fIds = payload.collectionIds || []
+      const nIds = payload.noteIds || []
+      const beforeF = cleanFolders.length
+      const selectedF = cleanFolders.filter(function (f) { return f.ownerMid === targetMid && fIds.indexOf(f.collectionId) >= 0 })
+      const selectedFIds = selectedF.map(function (f) { return f.collectionId })
+      const hitNotes = cleanNotes.filter(function (n) {
+        return n.ownerMid === targetMid && (nIds.indexOf(n.noteId) >= 0 || n.collectionIds.some(function (id) { return selectedFIds.indexOf(id) >= 0 }))
+      })
+      const hitNoteIds = hitNotes.map(function (n) { return n.noteId })
+      cleanNotes = cleanNotes.filter(function (n) { return hitNoteIds.indexOf(n.noteId) < 0 })
+      cleanFolders = cleanFolders.filter(function (f) { return !(f.ownerMid === targetMid && selectedFIds.indexOf(f.collectionId) >= 0) })
+      return {
+        ok: true,
+        trashedNotes: hitNoteIds.map(function (id) { return { noteId: id } }),
+        removedFolders: selectedF.map(function (f) { return { collectionId: f.collectionId } }),
+        skippedNotes: [], failedNotes: [], skippedFolders: [], failedFolders: [],
+        summary: { trashedNotes: hitNotes.length, removedFolders: beforeF - cleanFolders.length, failedOrSkipped: 0 }
+      }
     }
     if (action === 'get_write_grant') return { ok: true, authorization: grantView(), gates: clone(gates) }
     if (action === 'enable_write_grant') {

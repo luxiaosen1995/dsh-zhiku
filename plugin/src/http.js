@@ -114,6 +114,8 @@ export const HTTP_ACTIONS = Object.freeze([
   'switch_account',
   'logout_account',
   'remove_account',
+  'list_account_local_assets',
+  'remove_account_local_assets',
   'login_qr',
   'login_qr_poll',
   'get_note',
@@ -662,6 +664,8 @@ export function createApiHandler(options = {}) {
     depsProbe = detectDependencies,
     autoSync = null,
     accountSessions = null,
+    accountLocalCleanup = null,
+    cleanupFolderWorkspaces = null,
     relocateWorkspace = null,
     saveSettings = null,
     collector: injectedCollector = null,
@@ -1479,6 +1483,42 @@ export function createApiHandler(options = {}) {
         }
         const profiles = await accountProfilesPayload()
         return { ...res, accounts: profiles.accounts }
+      }
+
+      case 'list_account_local_assets': {
+        if (!accountLocalCleanup) {
+          return { ok: true, unavailable: true, activeMid: null, targetMid: null, owners: [], folders: [], notes: [] }
+        }
+        try {
+          return accountLocalCleanup.listAccountLocalAssets({ mid: payload.mid })
+        } catch (cause) {
+          const code = typeof cause?.code === 'string' ? cause.code : 'LOCAL_ASSETS_LIST_FAILED'
+          const status = code === 'INVALID_ACCOUNT_MID' ? 400 : 500
+          fail(code, messageOf(cause), status)
+        }
+      }
+
+      case 'remove_account_local_assets': {
+        if (!accountLocalCleanup) fail('LOCAL_ASSETS_CLEANUP_UNAVAILABLE', '本地文件清理能力未接入', 503)
+        let result
+        try {
+          result = accountLocalCleanup.removeSelectedLocalAssets(payload)
+        } catch (cause) {
+          const code = typeof cause?.code === 'string' ? cause.code : 'LOCAL_ASSETS_REMOVE_FAILED'
+          const badRequest = ['INVALID_PAYLOAD', 'INVALID_ACCOUNT_MID', 'INVALID_IDS', 'CONFIRM_REQUIRED'].includes(code)
+          fail(code, messageOf(cause), badRequest ? 400 : 500)
+        }
+        if (Array.isArray(result.deletedPaths) && result.deletedPaths.length && typeof cleanupFolderWorkspaces === 'function') {
+          try {
+            await cleanupFolderWorkspaces(result.deletedPaths)
+          } catch (cause) {
+            result.workspaceWarning = messageOf(cause)
+            if (result.ok) result.ok = false
+          }
+        }
+        // Never echo internal absolute paths to the client beyond safe relative info.
+        delete result.deletedPaths
+        return result
       }
 
       case 'login_qr': {

@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "local-desktop-profile-install-after-account-local-cleanup",
+  "recordedOn": "2026-12-25",
+  "recordedAt": "2026-12-25T10:34:45.226Z",
+  "userRequest": "清除账号后，应有相应按钮与后端支持移除该账号中由选定的笔记文件/文件夹。",
+  "followsInstallEvidence": "desktop-install-account-switch-2026-12-25.json",
+  "designAndSafety": {
+    "accountRemoveUnchanged": "退出/清除账号动作本身仍不自动删除本地笔记、索引或文件夹。",
+    "newEntrypoints": "账号区下方常驻「清理本地文件」入口；remove_account 成功后自动展开本地清理面板并预选刚清除的账号 mid，默认 0 勾选。",
+    "removedAccountOwners": "即使账号已不在 account-profiles.json 列表中，只要本地收藏夹记录仍有 local.ownerMid 对应资产也会作为归属账号列出，uname 返回 null（不伪造昵称），UI 标注「已不在账号列表」。",
+    "notesBehavior": "选中笔记走 noteLifecycle.trashNote 移入知库回收站（可在回收站恢复，registry 墓碑防同步立即复活），后端用 store.noteContentHash 计算 baseRevision。",
+    "folderBehavior": "选中的收藏夹文件夹先将其归属/内部笔记移入回收站；只要文件夹 notes/ 下仍有未移走的 .json 笔记文件（或目录被其他未删除收藏夹记录引用、是软链接/越界/非目录）就拒绝删除目录并保留索引。通过后才删除目录和 store 的 collections/<id>.json，并通过回调注销对应宿主工作区行、清理会话缓存并刷新当前账号工作区。",
+    "apiSecurity": "客户端只传 mid + noteIds + collectionIds + confirm:true，绝不传文件路径；非数组 ID 返回 400 INVALID_IDS，路径样式恶意字符串按非本账号资产跳过，不碰文件系统。两个 action 不需要也不触发 B 站线上写授权，全程不读写 Cookie。",
+    "storeFix": "修复 store.collectionForNote 只返回 { id, title } 丢弃 local 导致 saveNote 忽略 local.dirName 的问题；无 dirName 遗留行仍沿用原标题目录，findNoteFiles 兼容旧位置。"
+  },
+  "verificationBeforeInstall": {
+    "command": "npm run verify（根目录，verify.mjs 六步 + npm run typecheck / tsc -p tsconfig.json）",
+    "exitCode": 0,
+    "unitTests": "733 pass / 0 fail / 0 skipped",
+    "clientSmoke": "PASS，i18n 1586 keys",
+    "interactionSmoke": "128 pass / 0 fail",
+    "browserSmoke": "134 pass / 0 fail / 0 page skip（89 页 / 134 例；另有 9 个 keyboard-only 静态项 SKIP，不计通过）",
+    "checkSize": "1,508,831 B / 1,572,864 B，余量 64,033 B",
+    "typecheck": "tsc -p tsconfig.json 退出码 0",
+    "repoClientJsSha256": "b5e9e2684380218b9e161f7dfd9b117523d55875b1650edf328878ea28524479"
+  },
+  "installedArchive": {
+    "filename": "dsh-zhiku-0.14.0-account-local-cleanup-20261225.tgz",
+    "path": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-local-cleanup-20261225.tgz",
+    "bytes": 812163,
+    "sha256": "bb55a260e81d41f2bec824cf92494ae7cc379eead7fd3fbb2daa1b2dcfba3061",
+    "files": 64,
+    "packagedReadmeMatchesRepo": true,
+    "isFormalRelease": false
+  },
+  "officialCliInstall": {
+    "tool": "C:/Users/78221/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+    "dshHome": "C:/Users/78221/.dsh",
+    "profile": "desktop",
+    "commands": [
+      {
+        "cmd": "plugin --profile desktop remove dsh-zhiku",
+        "code": 0
+      },
+      {
+        "cmd": "plugin --profile desktop add file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-local-cleanup-20261225.tgz",
+        "code": 0
+      }
+    ],
+    "irrelevantWarning": "CLI 仍提示既有无关插件 @eduwork/dsh-literature@0.1.8 与 dsh 0.3.0-rc.5 的兼容性提示（安装前已存在，未改动或豁免）。"
+  },
+  "profileVerification": {
+    "packageJsonDependencyBefore": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-switch-20261225.tgz",
+    "packageJsonDependencyAfter": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-local-cleanup-20261225.tgz",
+    "dshProfileBundlesContainsZhiku": true,
+    "installedPath": "C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedPathIsSymlink": false,
+    "archiveVsInstalled": {
+      "archiveFiles": 64,
+      "installedFiles": 64,
+      "mismatches": 0,
+      "extras": 0
+    },
+    "installedClientJsSha256": "b5e9e2684380218b9e161f7dfd9b117523d55875b1650edf328878ea28524479",
+    "installedMatchesRepoClientJs": true,
+    "cleanupModulePresentInInstalled": true,
+    "unchangedConfigs": [
+      "cordis.patch.yml",
+      "cordis.yml",
+      "pnpm-workspace.yaml"
+    ],
+    "officialReleaseUnchanged": true
+  },
+  "backup": {
+    "directory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-local-cleanup-20261225",
+    "note": "包含安装前 profile 配置文件、pnpm 模块元数据与旧安装目录完整副本，可用于回退。未清除用户真实插件运行数据、配置或凭据。"
+  },
+  "installedCopySmoke": {
+    "chromeBrowserSmoke": "BN_SMOKE_CLIENT 指向安装目录 client.js：5 页 8 例，8 pass / 0 fail / 0 page skip（sha256 前缀 b5e9e2684380，1,508,831 B）",
+    "backendCleanupSmoke": "直接 import 安装目录的 account-local-cleanup.js + store.js + note-lifecycle.js，在临时目录真实建收藏夹与笔记并清理：EXIT 0，removedFolders=1、trashedNotes=1，本地索引已删、笔记在回收站可恢复。"
+  },
+  "liveDesktopHost": {
+    "pidsBefore": [
+      23660,
+      13224,
+      11248,
+      4280,
+      7340,
+      17772,
+      1664,
+      22880,
+      19056,
+      23804
+    ],
+    "pidsAfter": [
+      23660,
+      13224,
+      11248,
+      4280,
+      7340,
+      17772,
+      1664,
+      22880,
+      19056,
+      23804
+    ],
+    "allPidsBeforeStillAlive": true,
+    "forceKilledOrRestarted": false,
+    "realWindowClicked": false,
+    "realAccountOrCookieTouched": false,
+    "reloadNote": "未强杀/重启桌面宿主，未点击运行中窗口；若当前已打开的知库面板仍显示内存旧界面，重开知库面板或重启 DSH Desktop 即可加载新安装副本。"
+  }
+}

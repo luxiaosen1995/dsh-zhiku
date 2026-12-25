@@ -1155,6 +1155,30 @@ window.__ModuleLoader__.load({
       accountReloginBanner: '「{account}」已退出登录，请在下方扫码或导入 Cookie 重新登录；上方下拉仍可随时切回其他已登录账号。',
       accountLogoutTarget: '当前账号：{account}',
       accountRemoveCurrentWarn: '当前选中的是正在使用的账号：确认后将同时退出登录并撤销写授权。',
+      accountCleanLocalBtn: '清理本地文件',
+      accountCleanupEntryHint: '本地笔记与收藏夹文件夹管理（清除账号后可按需勾选移除）',
+      accountCleanupTitle: '移除账号本地文件',
+      accountCleanupDesc: '清除账号本身不会删除本地文件。可在这里指定账号并勾选要移除的笔记或收藏夹文件夹；只处理本机文件，不影响 B 站线上收藏夹。',
+      accountCleanupOwnerLabel: '归属账号',
+      accountCleanupOwnerRemoved: '已不在账号列表',
+      accountCleanupLoading: '正在读取本地文件…',
+      accountCleanupEmpty: '该账号当前没有可移除的本地笔记或收藏夹文件夹。',
+      accountCleanupFoldersTitle: '收藏夹文件夹',
+      accountCleanupFolderHint: '勾选后先将其中的笔记移入回收站，再删除该文件夹目录与本地索引',
+      accountCleanupNotesTitle: '单独笔记文件',
+      accountCleanupNoteHint: '笔记移入左侧「回收站」，之后可在回收站恢复',
+      accountCleanupCoveredTag: '随文件夹移除',
+      accountCleanupReviewBtn: '下一步：确认移除（{n}）',
+      accountCleanupConfirmTitle: '确认移除所选本地文件？',
+      accountCleanupConfirmBody: '将把 {notes} 篇笔记移入回收站，并移除 {folders} 个收藏夹文件夹目录及其本地索引。不会删除 B 站线上收藏；以后重新登录并同步该账号时，线上仍在的收藏夹列表可能再次拉取。',
+      accountCleanupCurrentWarn: '所选归属账号当前正在使用中，移除后本地对应文件夹与笔记会消失（笔记可在回收站恢复）。',
+      accountCleanupConfirmBtn: '确认移除本地文件',
+      accountCleanupWorking: '正在移除本地文件…',
+      accountCleanupDone: '已移除 {notes} 篇笔记（已进回收站）和 {folders} 个收藏夹文件夹。',
+      accountCleanupPartial: '部分完成：已移除 {notes} 篇笔记、{folders} 个文件夹，另有 {failed} 项未移除。',
+      accountCleanupStatsLabel: '已选笔记 {notes} 篇、文件夹 {folders} 个',
+      accountCleanupFolderMeta: '{files} 个文件（含 {notes} 个笔记文件）· {size}',
+      accountCleanupIndexOnlyTag: '目录不在磁盘，仅清理索引',
       watchSelectAllLabel: '全选/全不选',
       watchSelectedCount: '已选 {selected} / {total}',
       settingsQuickNavLabel: '快速跳转设置分组',
@@ -2604,6 +2628,30 @@ window.__ModuleLoader__.load({
       accountReloginBanner: '"{account}" is signed out. Scan QR or import a cookie below to sign back in; the switcher above can still switch to another saved account anytime.',
       accountLogoutTarget: 'Account to log out: {account}',
       accountRemoveCurrentWarn: 'This is the account currently in use: confirming will also sign it out and revoke write authorization.',
+      accountCleanLocalBtn: 'Clean local files',
+      accountCleanupEntryHint: 'Local notes and collection folders (choose to remove after clearing an account)',
+      accountCleanupTitle: 'Remove account local files',
+      accountCleanupDesc: 'Clearing an account never deletes local files by itself. Choose an account and select which notes or collection folders to remove; only local files are affected, never Bilibili online favourites.',
+      accountCleanupOwnerLabel: 'Owning account',
+      accountCleanupOwnerRemoved: 'Not in saved accounts',
+      accountCleanupLoading: 'Loading local files…',
+      accountCleanupEmpty: 'This account has no removable local notes or collection folders.',
+      accountCleanupFoldersTitle: 'Collection folders',
+      accountCleanupFolderHint: 'Notes inside are moved to recycle bin first; then the folder directory and local index are removed',
+      accountCleanupNotesTitle: 'Individual note files',
+      accountCleanupNoteHint: 'Notes go to the left-side Recycle Bin and can be restored from there',
+      accountCleanupCoveredTag: 'Removed with folder',
+      accountCleanupReviewBtn: 'Review removal ({n})',
+      accountCleanupConfirmTitle: 'Remove selected local files?',
+      accountCleanupConfirmBody: 'Moves {notes} note(s) to recycle bin and removes {folders} collection folder directory/directories with their local index(es). Bilibili online favourites are untouched; re-logging in and syncing may fetch online folder lists again.',
+      accountCleanupCurrentWarn: 'The selected account is currently signed in. Removing its folders and notes removes them locally (notes remain recoverable in recycle bin).',
+      accountCleanupConfirmBtn: 'Remove local files',
+      accountCleanupWorking: 'Removing local files…',
+      accountCleanupDone: 'Removed {notes} note(s) to recycle bin and {folders} collection folder(s).',
+      accountCleanupPartial: 'Partially completed: removed {notes} note(s) and {folders} folder(s); {failed} item(s) were not removed.',
+      accountCleanupStatsLabel: '{notes} note(s) and {folders} folder(s) selected',
+      accountCleanupFolderMeta: '{files} files ({notes} note files) · {size}',
+      accountCleanupIndexOnlyTag: 'Folder absent on disk; index only',
       watchSelectAllLabel: 'Select all / none',
       watchSelectedCount: 'Selected {selected} / {total}',
       settingsQuickNavLabel: 'Jump to a settings group',
@@ -8398,7 +8446,31 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-set-sec{scroll-margin-top:96px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-ident{border:1.5px solid color-mix(in srgb,var(--bn-line) 48%,var(--bn-line-strong));box-shadow:none}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-switcher-block,
-.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-confirm{flex:1 1 100%}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-confirm,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-cleanup{flex:1 1 100%}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-cleanup-entry{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0;padding:6px 10px;border:1px solid var(--bn-line);border-radius:8px;background:var(--bn-sheet-soft)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-cleanup{max-width:100%;min-width:0;margin:0 0 8px;display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--bn-line-strong);border-left:3px solid var(--bn-ink);border-radius:8px;background:var(--bn-sheet-soft)}
+.bn-cleanup-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.bn-cleanup-head b{font-size:13.5px;color:var(--bn-ink)}
+.bn-cleanup-owner{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;max-width:680px}
+.bn-cleanup-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width: 700px){.bn-cleanup-grid{grid-template-columns:minmax(0,1fr)}}
+.bn-cleanup-col{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 11px;border:1px solid var(--bn-line);border-radius:8px;background:var(--bn-sheet)}
+.bn-cleanup-col-head{display:flex;align-items:center;gap:8px;min-height:28px;font-size:13px;font-weight:600;color:var(--bn-ink);cursor:pointer}
+.bn-cleanup-col-head input[type="checkbox"]{flex:0 0 auto;width:16px;height:16px;margin:0;accent-color:var(--bn-red)}
+.bn-cleanup-owner .bn-set-select{min-width:0;width:100%;max-width:100%}
+.bn-cleanup-item > .bn-cleanup-item-text > span:first-child{overflow-wrap:anywhere}
+.bn-cleanup-hint{font-size:12.5px;line-height:1.55;color:var(--bn-muted);margin:0}
+.bn-cleanup-list{display:flex;flex-direction:column;gap:4px;max-height:240px;overflow:auto;padding-right:2px}
+.bn-cleanup-item{display:flex;align-items:flex-start;gap:8px;padding:6px 7px;border-radius:6px;cursor:pointer;font-size:13px;line-height:1.45;color:var(--bn-ink)}
+.bn-cleanup-item:hover{background:color-mix(in srgb,var(--bn-red) 6%,transparent)}
+.bn-cleanup-item input[type="checkbox"]{flex:0 0 auto;width:15px;height:15px;margin:1px 0 0;accent-color:var(--bn-red)}
+.bn-cleanup-item-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+.bn-cleanup-item-meta{font-size:12.5px;color:var(--bn-muted);overflow-wrap:anywhere}
+.bn-cleanup-covered{font-size:12.5px;color:var(--bn-muted);white-space:nowrap}
+.bn-cleanup-summary{font-size:13px;font-weight:600;color:var(--bn-ink)}
+.bn-cleanup-result{font-size:13px;line-height:1.6;color:var(--bn-ink);padding:8px 10px;border-radius:8px;background:var(--bn-sheet);border:1px solid var(--bn-line)}
+.bn-cleanup-issues{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--bn-red)}
 .bn-root.bn-root--paper .bn-pg-settings .bn-account-switcher-block{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 2px 0;border:0;border-top:1px solid var(--bn-line);background:transparent}
 .bn-account-switcher-main{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 14px;min-width:0}
 .bn-account-switcher-field{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;min-width:0}
@@ -15553,7 +15625,306 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
       )
     }
 
-    function AccountSettings(props) {
+    function AccountLocalCleanupPanel(props) {
+const t = props.t
+const api = props.api
+const [targetMid, setTargetMid] = useState(props.initialMid ? String(props.initialMid) : '')
+const [data, setData] = useState(null)
+const [loading, setLoading] = useState(true)
+const [loadError, setLoadError] = useState('')
+const [selectedNoteIds, setSelectedNoteIds] = useState([])
+const [selectedFolderIds, setSelectedFolderIds] = useState([])
+const [confirming, setConfirming] = useState(false)
+const [working, setWorking] = useState(false)
+const [result, setResult] = useState(null)
+const [reloadTick, setReloadTick] = useState(0)
+useEffect(() => {
+setTargetMid(props.initialMid ? String(props.initialMid) : '')
+setSelectedNoteIds([])
+setSelectedFolderIds([])
+setConfirming(false)
+setResult(null)
+}, [props.sessionKey])
+const folderAllRef = useRef(null)
+const noteAllRef = useRef(null)
+const cancelConfirmRef = useRef(null)
+useEffect(() => {
+let alive = true
+setLoading(true)
+setLoadError('')
+api('list_account_local_assets', targetMid ? { mid: Number(targetMid) } : {}).then((res) => {
+if (!alive) return
+setData(isObject(res) ? res : null)
+if (!targetMid && res && res.targetMid) setTargetMid(String(res.targetMid))
+setLoading(false)
+}).catch((err) => {
+if (!alive) return
+setLoadError(humanError(err, t))
+setLoading(false)
+})
+return () => { alive = false }
+}, [api, t, targetMid, reloadTick])
+const folders = data && Array.isArray(data.folders) ? data.folders : []
+const notes = data && Array.isArray(data.notes) ? data.notes : []
+const owners = data && Array.isArray(data.owners) ? data.owners : []
+const folderIdSet = new Set(folders.map((f) => f.collectionId))
+const effFolderIds = selectedFolderIds.filter((id) => folderIdSet.has(id))
+const effFolderSet = new Set(effFolderIds)
+const noteIdSet = new Set(notes.map((n) => n.noteId))
+function noteCoveredByFolder(note) {
+if (note.physicalFolderId && effFolderSet.has(note.physicalFolderId)) return true
+const ids = Array.isArray(note.collectionIds) ? note.collectionIds : []
+return ids.some((id) => effFolderSet.has(id))
+}
+const effNoteIds = []
+const seenNoteIds = new Set()
+for (const id of selectedNoteIds) { if (noteIdSet.has(id) && !seenNoteIds.has(id)) { seenNoteIds.add(id); effNoteIds.push(id) } }
+for (const n of notes) { if (!seenNoteIds.has(n.noteId) && noteCoveredByFolder(n)) { seenNoteIds.add(n.noteId); effNoteIds.push(n.noteId) } }
+const allFoldersChecked = folders.length > 0 && effFolderIds.length === folders.length
+const someFoldersChecked = effFolderIds.length > 0 && !allFoldersChecked
+const standaloneNotes = notes.filter((n) => !noteCoveredByFolder(n))
+const standaloneCheckedCount = standaloneNotes.filter((n) => selectedNoteIds.includes(n.noteId)).length
+const allNotesChecked = standaloneNotes.length > 0 && standaloneCheckedCount === standaloneNotes.length
+const someNotesChecked = standaloneCheckedCount > 0 && !allNotesChecked
+const totalSelected = effNoteIds.length + effFolderIds.length
+useEffect(() => {
+if (folderAllRef.current) folderAllRef.current.indeterminate = someFoldersChecked
+}, [someFoldersChecked])
+useEffect(() => {
+if (noteAllRef.current) noteAllRef.current.indeterminate = someNotesChecked
+}, [someNotesChecked])
+useEffect(() => {
+if (confirming && cancelConfirmRef.current && typeof cancelConfirmRef.current.focus === 'function') cancelConfirmRef.current.focus({ preventScroll: true })
+}, [confirming])
+function fmtBytes(value) {
+const n = Number(value)
+if (!Number.isFinite(n) || n <= 0) return '0 KB'
+if (n < 1048576) return Math.max(1, Math.round(n / 1024)) + ' KB'
+return (n / 1048576).toFixed(1) + ' MB'
+}
+function ownerLabel(row, mid) {
+if (row && row.uname) return row.uname + '（mid ' + row.maskedMid + '）'
+return 'mid ' + (row && row.maskedMid ? row.maskedMid : String(mid))
+}
+const targetOwner = owners.find((o) => String(o.mid) === String(targetMid)) || null
+const targetLabel = ownerLabel(targetOwner, targetMid)
+function handleClose() {
+if (working) return
+props.onClose()
+}
+function changeOwner(event) {
+if (working) return
+const next = toText(event && event.target && event.target.value, '')
+setTargetMid(next)
+setSelectedNoteIds([])
+setSelectedFolderIds([])
+setConfirming(false)
+setResult(null)
+}
+function toggleInList(list, id, checked) {
+if (checked) return list.includes(id) ? list : list.concat(id)
+return list.filter((item) => item !== id)
+}
+async function doRemove() {
+if (working || totalSelected === 0) return
+setWorking(true)
+try {
+const res = await api('remove_account_local_assets', {
+mid: Number(targetMid),
+noteIds: effNoteIds,
+collectionIds: effFolderIds,
+confirm: true
+})
+setResult(isObject(res) ? res : { ok: true, summary: {} })
+setSelectedNoteIds([])
+setSelectedFolderIds([])
+setConfirming(false)
+setReloadTick((n) => n + 1)
+if (typeof props.onDone === 'function') props.onDone()
+} catch (err) {
+setResult({ ok: false, errorText: humanError(err, t) })
+} finally {
+setWorking(false)
+}
+}
+function renderIssues(res) {
+const all = []
+for (const key of ['failedNotes', 'skippedNotes', 'failedFolders', 'skippedFolders']) {
+if (Array.isArray(res[key])) for (const item of res[key]) all.push(item)
+}
+if (!all.length) return null
+return h('ul', { className: 'bn-cleanup-issues' }, all.slice(0, 8).map((item, idx) =>
+h('li', { key: 'ci_' + idx }, toText(item.message || item.code || item.noteId || item.collectionId, ''))
+))
+}
+return h('div', {
+className: 'bn-account-confirm bn-account-cleanup',
+role: 'region',
+'aria-label': t('accountCleanupTitle'),
+'data-cleanup-panel': 'true',
+'data-target-mid': String(targetMid || ''),
+onKeyDown: (event) => {
+if (event && event.key === 'Escape') {
+if (typeof event.preventDefault === 'function') event.preventDefault()
+if (typeof event.stopPropagation === 'function') event.stopPropagation()
+if (confirming) setConfirming(false)
+else handleClose()
+}
+}
+},
+h('div', { className: 'bn-cleanup-head' },
+h('b', null, t('accountCleanupTitle')),
+h('button', { type: 'button', className: 'bn-btn', 'data-cleanup-close': 'true', disabled: working, onClick: handleClose }, t('cancel'))
+),
+h('p', { className: 'bn-cleanup-hint' }, t('accountCleanupDesc')),
+owners.length ? h('label', { className: 'bn-cleanup-owner' },
+h('span', null, t('accountCleanupOwnerLabel')),
+h('select', {
+className: 'bn-set-select',
+'data-cleanup-owner': 'true',
+'data-active-value': String(targetMid || ''),
+value: String(targetMid || ''),
+'aria-label': t('accountCleanupOwnerLabel'),
+disabled: working,
+onChange: changeOwner
+}, (targetMid && !owners.some((o) => String(o.mid) === String(targetMid))
+? [h('option', { key: 'owner_self', value: String(targetMid) }, 'mid ' + String(targetMid))]
+: []
+).concat(owners.map((o) => h('option', { key: 'owner_' + o.mid, value: String(o.mid) },
+ownerLabel(o, o.mid) + (o.active ? ' · ' + t('accountCurrentBadge') : (!o.saved ? ' · ' + t('accountCleanupOwnerRemoved') : ''))
+))))
+) : null,
+loading ? h('p', { className: 'bn-cleanup-hint' }, t('accountCleanupLoading')) : null,
+loadError ? h('p', { className: 'bn-account-notice', 'data-kind': 'error', role: 'alert' }, loadError) : null,
+result ? h('div', {
+className: 'bn-cleanup-result',
+'data-cleanup-result': result.errorText ? 'error' : (result.ok === false ? 'partial' : 'ok'),
+role: result.ok === false ? 'alert' : 'status'
+},
+result.errorText
+? h('p', { className: 'bn-cleanup-hint', style: { margin: 0, color: 'var(--bn-red)' } }, result.errorText)
+: h('p', { style: { margin: 0 } }, (result.ok === false ? t('accountCleanupPartial') : t('accountCleanupDone'))
+.replace('{notes}', String((result.summary && result.summary.trashedNotes) || 0))
+.replace('{folders}', String((result.summary && result.summary.removedFolders) || 0))
+.replace('{failed}', String((result.summary && result.summary.failedOrSkipped) || 0))),
+result.errorText ? null : renderIssues(result)
+) : null,
+data && !loading && folders.length === 0 && notes.length === 0
+? h('p', { className: 'bn-cleanup-hint', 'data-cleanup-empty': 'true' }, t('accountCleanupEmpty'))
+: null,
+data && !confirming ? h('div', { className: 'bn-cleanup-grid' },
+folders.length ? h('div', { className: 'bn-cleanup-col', 'data-cleanup-group': 'folders' },
+h('label', { className: 'bn-cleanup-col-head' },
+h('input', {
+type: 'checkbox',
+'data-cleanup-folder-select-all': 'true',
+ref: (el) => { folderAllRef.current = el },
+checked: allFoldersChecked,
+disabled: working || !folders.length,
+onChange: (event) => setSelectedFolderIds(event.target.checked ? folders.map((f) => f.collectionId) : [])
+}),
+h('span', null, t('accountCleanupFoldersTitle') + ' (' + effFolderIds.length + '/' + folders.length + ')')
+),
+h('p', { className: 'bn-cleanup-hint' }, t('accountCleanupFolderHint')),
+h('div', { className: 'bn-cleanup-list' }, folders.map((f) =>
+h('label', { key: 'fld_' + f.collectionId, className: 'bn-cleanup-item', 'data-cleanup-folder-row': f.collectionId },
+h('input', {
+type: 'checkbox',
+'data-cleanup-folder': f.collectionId,
+checked: effFolderSet.has(f.collectionId),
+disabled: working || Boolean(f.safeError),
+onChange: (event) => setSelectedFolderIds(toggleInList(selectedFolderIds, f.collectionId, Boolean(event.target.checked)))
+}),
+h('span', { className: 'bn-cleanup-item-text' },
+h('span', null, f.title),
+h('span', { className: 'bn-cleanup-item-meta' },
+t('accountCleanupFolderMeta')
+.replace('{files}', String(f.fileCount))
+.replace('{notes}', String(f.noteFileCount))
+.replace('{size}', fmtBytes(f.bytes)) + ' · ' + f.relPath + (!f.exists ? ' · ' + t('accountCleanupIndexOnlyTag') : '')
+)
+)
+)
+))
+) : null,
+notes.length ? h('div', { className: 'bn-cleanup-col', 'data-cleanup-group': 'notes' },
+h('label', { className: 'bn-cleanup-col-head' },
+h('input', {
+type: 'checkbox',
+'data-cleanup-note-select-all': 'true',
+ref: (el) => { noteAllRef.current = el },
+checked: allNotesChecked,
+disabled: working || !standaloneNotes.length,
+onChange: (event) => {
+const ids = standaloneNotes.map((n) => n.noteId)
+setSelectedNoteIds((prev) => {
+const next = prev.filter((id) => !ids.includes(id))
+return event.target.checked ? next.concat(ids) : next
+})
+}
+}),
+h('span', null, t('accountCleanupNotesTitle') + ' (' + standaloneCheckedCount + '/' + standaloneNotes.length + ')')
+),
+h('p', { className: 'bn-cleanup-hint' }, t('accountCleanupNoteHint')),
+h('div', { className: 'bn-cleanup-list' }, notes.map((n) => {
+const covered = noteCoveredByFolder(n)
+return h('label', { key: 'nte_' + n.noteId, className: 'bn-cleanup-item', 'data-cleanup-note-row': n.noteId },
+h('input', {
+type: 'checkbox',
+'data-cleanup-note': n.noteId,
+checked: covered || selectedNoteIds.includes(n.noteId),
+disabled: working || covered,
+onChange: (event) => setSelectedNoteIds(toggleInList(selectedNoteIds, n.noteId, Boolean(event.target.checked)))
+}),
+h('span', { className: 'bn-cleanup-item-text' },
+h('span', null, n.title),
+h('span', { className: 'bn-cleanup-item-meta' }, (n.folderTitles.length ? n.folderTitles.join(' / ') : n.relPath) + (n.bvid ? ' · ' + n.bvid : ''))
+),
+covered ? h('span', { className: 'bn-cleanup-covered' }, t('accountCleanupCoveredTag')) : null
+)
+})
+)
+) : null
+) : null,
+confirming ? h('div', { className: 'bn-account-confirm', 'data-for': 'account-cleanup', 'data-cleanup-confirm': 'true' },
+h('b', { className: 'bn-account-confirm-title' }, t('accountCleanupConfirmTitle')),
+h('p', { className: 'bn-account-confirm-target', 'data-cleanup-confirm-target': String(targetMid) }, t('accountCleanupOwnerLabel') + '：' + targetLabel),
+h('p', { className: 'bn-account-step-hint' }, t('accountCleanupConfirmBody').replace('{notes}', String(effNoteIds.length)).replace('{folders}', String(effFolderIds.length))),
+Number(targetMid) === Number(data && data.activeMid)
+? h('p', { className: 'bn-account-remove-active-warn', 'data-cleanup-current-warn': 'true' }, t('accountCleanupCurrentWarn'))
+: null,
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+'data-cleanup-confirm-cancel': 'true',
+ref: (el) => { cancelConfirmRef.current = el },
+disabled: working,
+onClick: () => setConfirming(false)
+}, t('cancel')),
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger',
+'data-cleanup-confirm-btn': 'true',
+disabled: working || totalSelected === 0,
+onClick: () => { void doRemove() }
+}, working ? t('accountCleanupWorking') : t('accountCleanupConfirmBtn'))
+)
+) : null,
+!confirming && (folders.length || notes.length) ? h('div', { className: 'bn-account-step-actions' },
+h('span', { className: 'bn-cleanup-summary', 'data-cleanup-summary': 'true' }, t('accountCleanupStatsLabel').replace('{notes}', String(effNoteIds.length)).replace('{folders}', String(effFolderIds.length))),
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger',
+'data-cleanup-review': 'true',
+disabled: working || totalSelected === 0,
+onClick: () => setConfirming(true)
+}, t('accountCleanupReviewBtn').replace('{n}', String(totalSelected)))
+) : null
+)
+}
+
+function AccountSettings(props) {
 const t = props.t
 const api = props.api
 const [account, setAccount] = useState({ status: 'loading', data: null, error: null })
@@ -15571,6 +15942,9 @@ const [pickerMid, setPickerMid] = useState(null)
 const [logoutArmed, setLogoutArmed] = useState(false)
 const [removeArmed, setRemoveArmed] = useState(false)
 const [removeTargetMid, setRemoveTargetMid] = useState('')
+const [cleanupOpen, setCleanupOpen] = useState(false)
+const [cleanupInitialMid, setCleanupInitialMid] = useState('')
+const [cleanupNonce, setCleanupNonce] = useState(0)
 const [reloginTargetLabel, setReloginTargetLabel] = useState('')
 const logoutCancelRef = useRef(null)
 const removeCancelRef = useRef(null)
@@ -15697,6 +16071,7 @@ const next = tab === 'cookie' ? 'cookie' : 'qr'
 setLogoutArmed(false)
 setRemoveArmed(false)
 setClearArmed(false)
+setCleanupOpen(false)
 setReloginTargetLabel(reloginLabel || '')
 setLoginOpen(true)
 setLoginTab(next)
@@ -15713,6 +16088,25 @@ if (kind === 'logout') setLogoutArmed(false)
 else setRemoveArmed(false)
 if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
 const btn = document.querySelector('.bn-account [data-account-action="' + kind + '"]')
+if (btn && typeof btn.focus === 'function') btn.focus({ preventScroll: true })
+}
+}
+function openCleanupPanel(mid) {
+if (busy) return
+setLogoutArmed(false)
+setRemoveArmed(false)
+setClearArmed(false)
+setLoginOpen(false)
+setReloginTargetLabel('')
+setCleanupInitialMid(mid ? String(mid) : '')
+setCleanupNonce((n) => n + 1)
+setCleanupOpen(true)
+setNotice(null)
+}
+function closeCleanupPanel() {
+setCleanupOpen(false)
+if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+const btn = document.querySelector('.bn-account [data-account-action="clean-local"]')
 if (btn && typeof btn.focus === 'function') btn.focus({ preventScroll: true })
 }
 }
@@ -15790,6 +16184,7 @@ setPlanId('')
 setLogoutArmed(false)
 setRemoveArmed(false)
 setRemoveTargetMid('')
+setCleanupOpen(false)
 setClearArmed(false)
 setPickerMid(null)
 }
@@ -15871,6 +16266,7 @@ setBusy('')
 }
 }
 function armRemoveAccount() {
+setCleanupOpen(false)
 const saved = account.data && Array.isArray(account.data.accounts) ? account.data.accounts : []
 if (!saved.length || busy) return
 const activeRow = saved.find((row) => row.active)
@@ -15892,6 +16288,9 @@ if (result && isObject(result.gates)) publishGates(result.gates)
 clearAccountScopedDrafts()
 setLoginOpen(false)
 setQr(null)
+setCleanupInitialMid(String(targetMid))
+setCleanupNonce((n) => n + 1)
+setCleanupOpen(true)
 if (result && result.activeCookieCleared === false) {
 setNotice({ kind: 'warn', text: toText(result.warning, '') || t('accountCookieNotCleared'), step: 'cookie' })
 } else {
@@ -16280,6 +16679,13 @@ className: 'bn-btn bn-btn--danger-outline',
 disabled: Boolean(busy) || !saved,
 onClick: armRemoveAccount
 }, t('accountRemoveBtn'))
+const cleanupBtn = h('button', {
+type: 'button',
+className: 'bn-btn',
+'data-account-action': 'clean-local',
+disabled: Boolean(busy),
+onClick: () => openCleanupPanel('')
+}, t('accountCleanLocalBtn'))
 const accountSwitcherBlock = savedAccounts.length
 ? h('div', { className: 'bn-account-switcher-block', 'data-account-switcher': 'true' },
 h('div', { className: 'bn-account-switcher-main' },
@@ -16469,6 +16875,23 @@ loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : au
 loginOpen || !authenticated ? null : accountSwitcherBlock,
 accountConfirmBlock
 ),
+h('div', { className: 'bn-account-cleanup-entry', 'data-cleanup-entry': 'true' },
+h('span', { className: 'bn-cleanup-hint' }, t('accountCleanupEntryHint')),
+cleanupBtn
+),
+cleanupOpen ? h(AccountLocalCleanupPanel, {
+key: 'cleanup_' + cleanupNonce,
+sessionKey: cleanupNonce,
+t,
+api,
+initialMid: cleanupInitialMid,
+onClose: closeCleanupPanel,
+onDone: () => {
+void load()
+publishAccountChanged()
+try { if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('bili-notes:data-changed')) } catch (e) {}
+}
+}) : null,
 h(SettingsSection, { id: 'account.write', nested: true, title: t('accountWriteTitle'), summary: t('accountWriteHint'), open: subOpen('account.write'), onToggle: toggleSub },
 h(GateSettings, { t, api, embedded: true, part: 'accountWrites' }),
 h(AccountWriteSettings, { key: activeSavedMid || 'account-none', t, api, account: account.data, authenticated, reload: load, onOpenJournal: props.onOpenJournal, onOpenGate: props.onOpenGate })

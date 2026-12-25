@@ -993,7 +993,7 @@ export function createStore(options = {}) {
       const rows = listCollections()
       for (const id of ids) {
         const row = rows.find((item) => item.id === id)
-        if (row) return { id: row.id, title: row.title }
+        if (row) return { id: row.id, title: row.title, local: row.local }
       }
     } catch {
       return null

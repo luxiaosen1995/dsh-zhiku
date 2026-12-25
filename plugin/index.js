@@ -27,6 +27,7 @@ import { createNoteLifecycle } from './src/note-lifecycle.js'
 import { createOrchestrator } from './src/orchestrator.js'
 import { createAccount } from './src/account.js'
 import { createAccountSessions, positiveMid } from './src/account-sessions.js'
+import { createAccountLocalCleanup } from './src/account-local-cleanup.js'
 import { createWatch } from './src/watch.js'
 import { createCollectionAutoSync } from './src/collection-autosync.js'
 import { createSnapshotCollector } from './src/snapshot-collect.js'
@@ -901,6 +902,27 @@ export async function apply(ctx, config = {}) {
     return { ok: true, activeMid: accountSessions.activeMid(), folders }
   }
 
+  async function cleanupDeletedFolderWorkspaces(deletedPaths) {
+    const targetPaths = new Set((Array.isArray(deletedPaths) ? deletedPaths : []).map((p) => path.resolve(String(p))))
+    if (!targetPaths.size) return
+    for (const cached of Array.from(workspaceSessionCache.keys())) {
+      if (targetPaths.has(path.resolve(String(cached)))) workspaceSessionCache.delete(cached)
+    }
+    const reg = getService(ctx, 'workspaceRegistry')
+    if (reg && typeof reg.list === 'function' && typeof reg.delete === 'function') {
+      let rows = []
+      try { rows = reg.list() } catch { rows = [] }
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (!row || !row.id || !row.path) continue
+        if (!targetPaths.has(path.resolve(row.path))) continue
+        try { await reg.delete(row.id) } catch { /* registry best effort */ }
+      }
+    }
+    await refreshFolderWorkspaces(accountSessions.activeMid())
+  }
+
+  const accountLocalCleanup = createAccountLocalCleanup({ store, paths, noteLifecycle, accountSessions })
+
   // Favourite-folder polling. It owns `local/watch-*.json` and one unref'd
   // timer; a malformed file only warns and falls back to defaults.
   const watch = createWatch({
@@ -1116,6 +1138,8 @@ export async function apply(ctx, config = {}) {
         watch,
         autoSync,
         accountSessions,
+        accountLocalCleanup,
+        cleanupFolderWorkspaces: cleanupDeletedFolderWorkspaces,
         ctx: targetCtx,
         // Capability checks read plain service properties (`ctx.llm`,
         // `ctx.agentDefaultModel`, `ctx.web`). A raw Cordis context only has
