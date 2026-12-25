@@ -1017,6 +1017,34 @@ test('a 412 from the sync stops the cycle before the next folder and defers it',
   assert.equal(state.nextRunAt, result.nextRunAt)
 })
 
+test('a configuration-wide editorial failure stops a poll cycle after the first video', async (t) => {
+  const env = makeEnv(t, {
+    rules: watchRules({ folders: { '3670210175': { autoNote: true } } }),
+    state: watchState({ fav_3670210175: folderState([]) }),
+    run: () => ({
+      ok: false,
+      code: 'EDITORIAL_MODEL_UNAVAILABLE',
+      stage: 'synthesis',
+      routeErrorCode: 'EDITORIAL_EFFORT_UNSUPPORTED',
+      retryable: false,
+      message: '成文写作模型当前不可用：模型不支持推理等级',
+    }),
+  })
+  env.saveFolder('3670210175', [NEW, OTHER])
+
+  const result = await env.watch.runCycle({ manual: true, limit: 1 })
+  assert.equal(result.ok, true)
+  assert.deepEqual(env.runCalls.map((call) => call.request), [NEW], 'the same config error is not repeated for every remaining video')
+  assert.equal(result.stoppedBy, 'EDITORIAL_MODEL_UNAVAILABLE')
+  assert.equal(result.failed.length, 1)
+  assert.equal(result.noted.length, 0)
+  assert.equal(result.assessed.length, 0)
+  assert.equal(result.failed[0].code, 'EDITORIAL_MODEL_UNAVAILABLE')
+  const state = env.readState()
+  assert.equal(state.folders.fav_3670210175.failures[NEW].code, 'EDITORIAL_MODEL_UNAVAILABLE')
+  assert.equal(state.folders.fav_3670210175.failures[NEW].attempts, 1)
+})
+
 test('a stop without a schedule reports the hold without inventing a plan', async (t) => {
   const env = makeEnv(t, {
     rules: watchRules({ folders: { '3670210175': { autoNote: true } } }),

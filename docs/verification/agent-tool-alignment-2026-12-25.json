@@ -1,0 +1,665 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "agent-tool-alignment-and-host-follow-effort-audit",
+  "recordedOn": "2026-12-25",
+  "recordedAt": "2026-12-25T17:01:42.751Z",
+  "status": "final public source verified and prepared for GitHub main push; no new GitHub Release",
+  "hostFollowEffort": {
+    "question": "“跟随宿主模型”之后为何还会不兼容？",
+    "answer": "旧实现只跟随了宿主的 provider/model，并没有跟随宿主的思考等级：bili_notes 的设置 UI 在选择跟随宿主时为成文阶段强制保存 reasoningEffort:\"low\"，服务端 routeProfile/STAGE_DEFAULTS 也在缺失时补 low，实际调用 llm.stream 时把它作为显式 reasoningEffort:\"low\" 发送。宿主在对话框里正常使用的是宿主当前选择（例如 high），从不发送这个 low；provider 返回该模型只允许 high/xhigh/max。因此不兼容的是“模型 + 显式思考等级”的组合，不是模型不可用，也不是 DSH 对话本身有问题。",
+    "before": {
+      "synthesisDefault": "low",
+      "hostFollowBehavior": "follow host provider/model only; saved/default synthesis effort low sent explicitly",
+      "observedError": "EDITORIAL_MODEL_UNAVAILABLE; routeErrorCode EDITORIAL_EFFORT_UNSUPPORTED",
+      "observedModel": "magpie / qwenwork/kimi-k3.2-flash",
+      "advertisedEfforts": [
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "earlierFallback": "superseded: the first iteration omitted low and returned fallbackFrom low; that was a band-aid that still did not inherit the host effort"
+    },
+    "after": {
+      "rule": "provider/model null = host-follow. Both assessment and synthesis ignore any saved stage reasoningEffort and inherit the host currentSelection().reasoningEffort; if host selection has no effort, omit reasoningEffort and let the model default apply. Only custom provider/model routes have explicit effort validated against the model catalog; unsupported explicit effort still fails EDITORIAL_EFFORT_UNSUPPORTED.",
+      "normalizedDefaultEffort": null,
+      "customMissingEffort": "model-default (no hidden low)",
+      "customExplicitLow": "honored only when model advertises low; otherwise fails closed",
+      "ui": "hydrate/select/save store null effort for host-follow for both stages; helper shows 跟随宿主当前等级（{effort}）; stale aiEffortSynthDefault i18n key removed",
+      "fallbackRemoved": true,
+      "runtimeProfileFields": "reasoningEffort is the host effort when following host; effortSource is host or model-default; inheritedFromHost:true is recorded when inherited (runtime stages and result.editorial.profiles)"
+    }
+  },
+  "surfaceAudit": {
+    "source": "plugin/client.js direct api()/helper call sites vs HTTP_ACTIONS in plugin/src/http.js vs Agent tool executors/schemas/guidance in plugin/src/tools.js; per-action matrix in surfaceAudit.matrix below",
+    "totals": {
+      "httpActions": 69,
+      "uiInvoked": 57,
+      "notDirectlyWired": 12,
+      "coveredByAgentTools": 58,
+      "humanOnly": 11
+    },
+    "humanOnly": [
+      "set_bili_cookie",
+      "clear_bili_cookie",
+      "login_qr",
+      "login_qr_poll",
+      "speech_set_api_key",
+      "speech_clear_api_key",
+      "set_gate",
+      "enable_write_grant",
+      "begin_write_grant",
+      "confirm_write_grant",
+      "revoke_write_grant"
+    ],
+    "humanOnlyPolicy": "Explicit user exception: permission gates, write grant lifecycle, cookie import/clear, QR login/poll and speech API key writes/clears stay human-only in settings. Agent must state reason and ask user, never use CUA or credentials bypass. Account session switch/logout/remove and workspace relocation are exposed only with top-level confirm:true and explicit user request; backend/authorization semantics unchanged.",
+    "gapClosures": [
+      "organize_favorites",
+      "remove_account_local_assets",
+      "update_workspace_location",
+      "evidence_frame",
+      "video_ticket",
+      "list_accounts",
+      "switch_account",
+      "logout_account",
+      "remove_account",
+      "bootstrap/refresh"
+    ],
+    "matrix": [
+      {
+        "action": "bootstrap",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "bootstrap",
+        "status": "covered",
+        "note": "library bootstrap returns the same first-screen aggregate; status/folders/library/settings cover individual slices"
+      },
+      {
+        "action": "list_collections",
+        "frontEnd": "none",
+        "agentTool": "bili_notes.library",
+        "toolAction": "list_collections",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "get_collection",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "get_collection",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "sync_favorites",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "sync_favorites",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "favorite_duplicates",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "favorite_duplicates",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "organize_favorites",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "organize_favorites",
+        "status": "covered",
+        "note": "NEW: dryRun:true preview; apply requires payload.dryRun:false + planId + top-level confirm:true; backend re-reads account, checks plan, uses writeAction gates/journal/rollback"
+      },
+      {
+        "action": "set_bili_cookie",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only settings/account UI)",
+        "toolAction": "set_bili_cookie",
+        "status": "human-only",
+        "note": "credential import; never expose Cookie to Agent"
+      },
+      {
+        "action": "clear_bili_cookie",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only settings/account UI)",
+        "toolAction": "clear_bili_cookie",
+        "status": "human-only",
+        "note": "credential clearing; logout_account for saved accounts is separately available with confirm"
+      },
+      {
+        "action": "list_accounts",
+        "frontEnd": "none (bootstrap contains accounts; helper not direct api)",
+        "agentTool": "bili_notes.account",
+        "toolAction": "accounts -> list_accounts",
+        "status": "covered",
+        "note": "NEW: read-only profiles without cookies"
+      },
+      {
+        "action": "switch_account",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "switch",
+        "status": "covered",
+        "note": "NEW: mid + top-level confirm:true; explicit user request only; revokes write authorization by backend"
+      },
+      {
+        "action": "logout_account",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "logout",
+        "status": "covered",
+        "note": "NEW: top-level confirm:true, optional mid else current; explicit user request only"
+      },
+      {
+        "action": "remove_account",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "remove",
+        "status": "covered",
+        "note": "NEW: mid + top-level confirm:true; explicit user request only; local assets cleanup is separate"
+      },
+      {
+        "action": "list_account_local_assets",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "list_account_local_assets",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "remove_account_local_assets",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "remove_account_local_assets",
+        "status": "covered",
+        "note": "NEW: top-level confirm:true injected; backend requires payload.confirm"
+      },
+      {
+        "action": "login_qr",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only settings/account UI)",
+        "toolAction": "login_qr",
+        "status": "human-only",
+        "note": "requires user phone scan; no CUA substitute"
+      },
+      {
+        "action": "login_qr_poll",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only settings/account UI)",
+        "toolAction": "login_qr_poll",
+        "status": "human-only",
+        "note": "completed login writes credentials"
+      },
+      {
+        "action": "get_note",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "get_note",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "list_notes",
+        "frontEnd": "none (bootstrap returns list)",
+        "agentTool": "bili_notes.library",
+        "toolAction": "list_notes",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "kb_search",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.kb_search",
+        "toolAction": "kb_search direct",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "export_note",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "export_note",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "list_note_versions",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "list_note_versions",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "restore_note_version",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "restore_note_version",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "update_note_details",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "update_note_details",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "trash_note",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "trash_note",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "list_note_trash",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "list_note_trash",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "restore_note_from_trash",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "restore_note_from_trash",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "purge_note_from_trash",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "purge_note_from_trash",
+        "status": "covered",
+        "note": "top-level confirm:true injected; backend permanent delete guard"
+      },
+      {
+        "action": "evidence_frame",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "evidence_frame",
+        "status": "covered",
+        "note": "NEW: backend base64 JPEG is written by the tool under dataRoot/local/agent-evidence-frames and replaced by framePath + read_image hint; base64 never floods text"
+      },
+      {
+        "action": "speech_status",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "speech_status",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "speech_prepare",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "speech_prepare",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "speech_cancel",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "speech_cancel",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "speech_set_api_key",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only speech settings UI)",
+        "toolAction": "speech_set_api_key",
+        "status": "human-only",
+        "note": "secret write"
+      },
+      {
+        "action": "speech_clear_api_key",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only speech settings UI)",
+        "toolAction": "speech_clear_api_key",
+        "status": "human-only",
+        "note": "secret clear"
+      },
+      {
+        "action": "speech_remove_model",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "speech_remove_model",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "export_bundle",
+        "frontEnd": "none (not directly wired in client)",
+        "agentTool": "bili_notes.library",
+        "toolAction": "export_bundle",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "import_bundle",
+        "frontEnd": "none (not directly wired in client)",
+        "agentTool": "bili_notes.library",
+        "toolAction": "import_bundle",
+        "status": "covered",
+        "note": "requires top-level confirm:true"
+      },
+      {
+        "action": "account_status",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "status (account.status + getWriteGrantStatus) and library account_status",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "set_gate",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only settings/permission UI)",
+        "toolAction": "set_gate",
+        "status": "human-only",
+        "note": "explicit user exception: permission gates stay human-only"
+      },
+      {
+        "action": "get_write_grant",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "status -> grant (account.getWriteGrantStatus)",
+        "status": "covered",
+        "note": "same authorization status as HTTP get_write_grant"
+      },
+      {
+        "action": "enable_write_grant",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only settings UI)",
+        "toolAction": "enable_write_grant",
+        "status": "human-only",
+        "note": "explicit user exception: agent never enables authorization"
+      },
+      {
+        "action": "begin_write_grant",
+        "frontEnd": "none (legacy HTTP flow, not called by current client)",
+        "agentTool": "none (human-only)",
+        "toolAction": "begin_write_grant",
+        "status": "human-only",
+        "note": "legacy authorization flow remains excluded"
+      },
+      {
+        "action": "confirm_write_grant",
+        "frontEnd": "none (legacy HTTP flow, not called by current client)",
+        "agentTool": "none (human-only)",
+        "toolAction": "confirm_write_grant",
+        "status": "human-only",
+        "note": "legacy authorization flow remains excluded"
+      },
+      {
+        "action": "revoke_write_grant",
+        "frontEnd": "ui",
+        "agentTool": "none (human-only settings UI)",
+        "toolAction": "revoke_write_grant",
+        "status": "human-only",
+        "note": "authorization lifecycle stays human-only; tool never auto-revokes"
+      },
+      {
+        "action": "list_account_groups",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "relation_groups (account.listRelationGroups) and library list_account_groups",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "reconcile_account_write",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "reconcile",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "get_ai_settings",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.settings",
+        "toolAction": "get",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "write_action",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "write -> account.writeAction",
+        "status": "covered",
+        "note": "same writeAction gates/queue/journal/readback/idempotency"
+      },
+      {
+        "action": "update_workspace_location",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "update_workspace_location",
+        "status": "covered",
+        "note": "NEW: requires top-level confirm:true and explicit user request; delegates to same HTTP relocateWorkspace, returns reloading:true; agent never moves root on its own"
+      },
+      {
+        "action": "refresh",
+        "frontEnd": "none (client loadBoot uses bootstrap; refresh is HTTP alias)",
+        "agentTool": "bili_notes.library",
+        "toolAction": "refresh",
+        "status": "covered",
+        "note": "same buildBootstrap read as bootstrap"
+      },
+      {
+        "action": "get_watch_rules",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.rule",
+        "toolAction": "get",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "set_watch_rules",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.rule",
+        "toolAction": "set",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "preview_watch",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.rule",
+        "toolAction": "preview",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "run_watch_now",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.poll",
+        "toolAction": "direct",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "list_templates",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.templates",
+        "toolAction": "list",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "get_template",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.templates",
+        "toolAction": "read",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "save_template",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.templates",
+        "toolAction": "write/save",
+        "status": "covered",
+        "note": "confirm:true per tool contract"
+      },
+      {
+        "action": "delete_template",
+        "frontEnd": "none (not directly invoked through HTTP by client api calls)",
+        "agentTool": "bili_notes.templates",
+        "toolAction": "delete",
+        "status": "covered",
+        "note": "confirm:true; same backend module deleteTemplate"
+      },
+      {
+        "action": "get_snapshot",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "get_snapshot",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "video_ticket",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "video_ticket",
+        "status": "covered",
+        "note": "NEW: read-only short-lived local playback ticket; not needed for normal note tasks but no UI-only gap"
+      },
+      {
+        "action": "prune_snapshots",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "prune_snapshots",
+        "status": "covered",
+        "note": "preview by default; confirm:true to delete"
+      },
+      {
+        "action": "refresh_snapshot",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "refresh_snapshot",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "reapply_template",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "reapply_template",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "set_settings",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.settings",
+        "toolAction": "update -> shared applySettingsPatch",
+        "status": "covered",
+        "note": "same validator/persistence as HTTP, not a separate weaker path"
+      },
+      {
+        "action": "get_account_journal",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "journal",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "rollback_account_batch",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.account",
+        "toolAction": "rollback",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "reconcile_collections",
+        "frontEnd": "none (not directly wired in current client calls)",
+        "agentTool": "bili_notes.library",
+        "toolAction": "reconcile_collections",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "describe_catalog",
+        "frontEnd": "none (backend/tool read)",
+        "agentTool": "bili_notes.catalog",
+        "toolAction": "list",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "get_catalog_entry",
+        "frontEnd": "none (backend/tool read)",
+        "agentTool": "bili_notes.catalog",
+        "toolAction": "read",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "action": "list_assessments",
+        "frontEnd": "ui",
+        "agentTool": "bili_notes.library",
+        "toolAction": "list_assessments",
+        "status": "covered",
+        "note": ""
+      }
+    ]
+  },
+  "verification": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "result": "verify: 6/6 全绿 + tsc -p tsconfig.json exit 0",
+    "unit": {
+      "tests": 746,
+      "pass": 746,
+      "fail": 0,
+      "skipped": 0
+    },
+    "clientSmoke": "PASS",
+    "i18nKeys": 1590,
+    "interactionSmoke": "129 pass / 0 fail",
+    "browserSmoke": "Chrome 157.0.8103.38: 134 pass / 0 fail / 0 page skip; 9 keyboard-only SKIP",
+    "clientJs": {
+      "bytes": 1520771,
+      "budgetBytes": 1572864,
+      "spareBytes": 52093,
+      "sha256": "a62d2aed0445502596100699671c0e1a893f152ff511a9068b66412c503c77d8"
+    },
+    "changedSourceSha256": {
+      "src/model-profiles.js": "0e017cd1e20318938f784ecff58031251a401985476ea0a340fdf1fde4564b3d",
+      "src/tools.js": "1f4cfb4f71f05d28f1171260c2d37537e4daa2fb38dc7ef79686c0b0b07a7363",
+      "src/orchestrator.js": "34a1083661edb8060d6a090aa9a309b2ce909a4110e64db8494ec8456948d0c5"
+    },
+    "newAssertionsCovered": [
+      "host-follow synthesis ignores saved low and sends host high when catalog only advertises high/xhigh/max; full two-stage run",
+      "host-follow with host selection lacking effort omits reasoningEffort",
+      "explicit custom low still rejected when not advertised; explicit custom low accepted when advertised",
+      "settings tool legacy saved low reported but stage inherits host high; explicit custom low rejected at update",
+      "UI host-follow synthesis displays host current high and saves reasoningEffort:null; i18n unused key removed",
+      "library organize preview no confirm, apply needs confirm; cleanup/workspace confirm; account switch/logout/remove confirm+mid; frame exported without base64"
+    ]
+  },
+  "redaction": {
+    "publicEvidence": true,
+    "localUserPaths": "normalized to ~ / %LOCALAPPDATA%",
+    "processIds": "counts and equality only; raw OS process IDs not published",
+    "sessionIdentifiers": "redacted",
+    "secrets": "no cookies/tokens/API keys included"
+  },
+  "worktreeBaseNote": "Audited in the local working tree on origin/main d2fbb6e before squashing the unpublished fixes into the public main commit; local intermediate commit hashes were rewritten away for de-identification."
+}

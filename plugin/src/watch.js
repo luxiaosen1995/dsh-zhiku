@@ -2359,9 +2359,16 @@ export function createWatch(options = {}) {
             failedInFolder += 1
             failed.push({ bvid, code, message })
             // A 412 folded into reason.code or liveAttempt.nodes.*.code still
-            // stops the cycle here.
-            const stop = demoResult ? null : stopCodeOf(result)
-            if (stop) {
+            // stops the cycle here. A configuration-wide editorial failure (for
+            // example an unsupported model effort) is just as global: trying
+            // every remaining video would repeat the same error and fan out
+            // dozens of doomed model calls; stop this cycle after the first one
+            // and report the real code so the agent/user can fix settings.
+            const fatalConfigCode = !demoResult && (code === 'EDITORIAL_MODEL_UNAVAILABLE' || code === 'EDITORIAL_TEAM_UNAVAILABLE' || code === 'EDITORIAL_TEMPLATE_INVALID') ? code : null
+            const stop = demoResult || fatalConfigCode ? null : stopCodeOf(result)
+            if (fatalConfigCode) {
+              stoppedBy = fatalConfigCode
+            } else if (stop) {
               stoppedBy = stop
               noteStop(result)
             }

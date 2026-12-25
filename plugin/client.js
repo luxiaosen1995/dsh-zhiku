@@ -1766,8 +1766,8 @@ window.__ModuleLoader__.load({
       aiLoading: '正在读取模型目录与提示词…', aiLoadFailed: '无法读取模型与提示词设置：', aiRetry: '重试',
       aiModelHeading: '模型与思考强度', aiFollowHostBadge: '跟随宿主', aiCustomBadge: '自定义模型', aiProviderLabel: '模型提供方', aiModelLabel: '模型', aiReasoningLabel: '思考强度',
       aiFollowHostOption: '跟随宿主默认', aiHostUnreported: '宿主未报告默认模型', aiNoModels: '该提供方没有可选模型', aiEffortDefault: '使用模型默认（不指定等级）',
-      aiEffortFollowHostCurrent: '跟随宿主当前等级', aiEffortFollowHostNamed: '跟随宿主当前等级（{effort}）', aiEffortSynthDefault: '默认：{effort}',
-      aiReasoningHelp: '跟随宿主时，评估沿用宿主当前思考等级，综合沿用服务端默认 low；只有选择自定义模型后才能指定思考强度。',
+      aiEffortFollowHostCurrent: '跟随宿主当前等级', aiEffortFollowHostNamed: '跟随宿主当前等级（{effort}）',
+      aiReasoningHelp: '跟随宿主时，判断与成文都沿用宿主当前选择的思考等级；只有选择自定义模型后才能指定思考强度。',
       aiSaveModel: '保存模型设置', aiSaving: '正在保存…', aiModelSaved: '模型设置已保存', aiModelSaveFailed: '保存模型设置失败，原设置未变。', aiChooseModel: '请先选择有可用模型的提供方和模型。',
       aiTeamHeading: '团队协作（由宿主运行）', aiTeamToggle: '允许该功能使用团队协作', aiTeamAvailableNote: '当前宿主报告团队协作可用；开启后由宿主在任务工作区内运行子任务。',
       aiTeamUnavailable: '当前宿主不可用：{reason}。开关已禁用，不能在这里开启。', aiTeamReasonFallback: '未报告可用的团队运行入口',
@@ -3244,8 +3244,8 @@ window.__ModuleLoader__.load({
       aiLoading: 'Loading model catalog and prompts…', aiLoadFailed: 'Could not load model and prompt settings: ', aiRetry: 'Retry',
       aiModelHeading: 'Model and reasoning effort', aiFollowHostBadge: 'Host default', aiCustomBadge: 'Custom model', aiProviderLabel: 'Provider', aiModelLabel: 'Model', aiReasoningLabel: 'Reasoning effort',
       aiFollowHostOption: 'Use host default', aiHostUnreported: 'Host did not report a default model', aiNoModels: 'This provider has no selectable models', aiEffortDefault: 'Use the model default (no explicit effort)',
-      aiEffortFollowHostCurrent: 'Inherit host’s current effort', aiEffortFollowHostNamed: 'Inherit host’s current effort ({effort})', aiEffortSynthDefault: 'Default: {effort}',
-      aiReasoningHelp: 'On host default, assessment inherits the host’s current reasoning effort and synthesis uses the server default low. An explicit effort can be chosen only with a custom model.',
+      aiEffortFollowHostCurrent: 'Inherit host’s current effort', aiEffortFollowHostNamed: 'Inherit host’s current effort ({effort})',
+      aiReasoningHelp: 'On host default, both assessment and synthesis inherit the host’s current reasoning effort. An explicit effort can be chosen only with a custom model.',
       aiSaveModel: 'Save model settings', aiSaving: 'Saving…', aiModelSaved: 'Model settings saved', aiModelSaveFailed: 'Could not save model settings; the previous settings are unchanged.', aiChooseModel: 'Choose a provider and a model it offers first.',
       aiTeamHeading: 'Team collaboration (run by the host)', aiTeamToggle: 'Allow team collaboration for this feature', aiTeamAvailableNote: 'This host reports team collaboration as available. When enabled, the host runs subtasks inside the task workspace.',
       aiTeamUnavailable: 'Unavailable on this host: {reason}. The switch is disabled and cannot be turned on here.', aiTeamReasonFallback: 'no safe team runner was reported',
@@ -20318,7 +20318,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         setCustomDraft(nextView.custom)
         setProviderDraft(nextView.custom ? nextView.provider : '')
         setModelDraft(nextView.custom ? nextView.model : '')
-        setEffortDraft(nextView.custom ? (nextView.effort || '') : (feature === 'synthesis' ? (nextView.effort || 'low') : ''))
+        setEffortDraft(nextView.custom ? (nextView.effort || '') : '')
         setTeamDraft(nextView.teamAvailable && nextView.team === true)
         setModelError('')
         setModelSaved('')
@@ -20359,7 +20359,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
           setCustomDraft(false)
           setProviderDraft('')
           setModelDraft('')
-          setEffortDraft(feature === 'synthesis' ? 'low' : '')
+          setEffortDraft('')
           return
         }
         const row = view.providers.filter((item) => item.id === value)[0]
@@ -20387,7 +20387,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         }
         const modelPatch = customDraft
           ? { provider: providerDraft, model: modelDraft, reasoningEffort: effortDraft ? effortDraft : null }
-          : { provider: null, model: null, reasoningEffort: feature === 'synthesis' ? 'low' : null }
+          : { provider: null, model: null, reasoningEffort: null }
         const stagePatch = { model: modelPatch }
         // An unavailable team runner must not be reported as enabled, and a
         // model-only save must not silently rewrite a previously stored flag.
@@ -20475,9 +20475,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         const providerMissing = customDraft && providerDraft && !selectedProvider
         const modelMissing = customDraft && modelDraft && !selectedModel
         const effortMissing = customDraft && effortDraft && !effortRows.some((row) => row.id === effortDraft)
-        const followEffortText = feature === 'synthesis'
-          ? t('aiEffortSynthDefault').replace('{effort}', view.effort || 'low')
-          : (host.reasoningEffort ? t('aiEffortFollowHostNamed').replace('{effort}', host.reasoningEffort) : t('aiEffortFollowHostCurrent'))
+        const followEffortText = host.reasoningEffort ? t('aiEffortFollowHostNamed').replace('{effort}', host.reasoningEffort) : t('aiEffortFollowHostCurrent')
         const teamDisabled = !view.teamAvailable
         return h('div', { className: 'bn-ai-body' },
           h('p', { className: 'bn-ai-context', 'data-ai-context': feature }, t(feature === 'assessment' ? 'aiContextAssessment' : 'aiContextSynthesis')),

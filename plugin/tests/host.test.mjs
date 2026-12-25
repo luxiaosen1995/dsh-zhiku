@@ -296,7 +296,7 @@ function activeToolNames(rows) {
 // Registration and visibility
 // ---------------------------------------------------------------------------
 
-test('apply registers exactly the twelve tools, the exact route and the workspace', async (t) => {
+test('apply registers exactly the fifteen tools, the exact route and the workspace', async (t) => {
   const workspacePath = tempDir(t)
   const notesRoot = path.join(workspacePath, DEFAULT_DATA_DIR_NAME)
   const repoAgent = makeFakeAgent({
@@ -332,13 +332,16 @@ test('apply registers exactly the twelve tools, the exact route and the workspac
   assert.deepEqual(
     definitions.map((definition) => definition.name).sort(),
     [
+      'bili_notes.account',
       'bili_notes.catalog',
       'bili_notes.conventions',
       'bili_notes.folders',
       'bili_notes.kb_search',
+      'bili_notes.library',
       'bili_notes.poll',
       'bili_notes.rule',
       'bili_notes.run',
+      'bili_notes.settings',
       'bili_notes.skills',
       'bili_notes.status',
       'bili_notes.templates',
@@ -356,7 +359,7 @@ test('apply registers exactly the twelve tools, the exact route and the workspac
     assert.equal(rendered[0].type, 'text')
     assert.equal(typeof rendered[0].text, 'string')
   }
-  assert.equal(fake.registered.length, 12)
+  assert.equal(fake.registered.length, 15)
   assert.equal(
     fake.registered.some((row) => row.definition.name.includes('fetch_video_meta')),
     false,
@@ -368,13 +371,16 @@ test('apply registers exactly the twelve tools, the exact route and the workspac
   assert.deepEqual(
     [...SCOPED_TOOL_NAMES].sort(),
     [
+      'bili_notes.account',
       'bili_notes.catalog',
       'bili_notes.conventions',
       'bili_notes.folders',
       'bili_notes.kb_search',
+      'bili_notes.library',
       'bili_notes.poll',
       'bili_notes.rule',
       'bili_notes.run',
+      'bili_notes.settings',
       'bili_notes.skills',
       'bili_notes.status',
       'bili_notes.templates',
@@ -431,6 +437,13 @@ test('apply registers exactly the twelve tools, the exact route and the workspac
   assert.equal(fake.routes[1].kind, 'exact')
   assert.equal(fake.routes[1].path, VIDEO_PATH)
   assert.equal(typeof fake.routes[1].handler, 'function')
+  assert.equal(typeof fake.routes[0].handler.dispatchAction, 'function')
+  const libraryTool = definitions.find((row) => row.name === 'bili_notes.library')
+  const listed = await libraryTool.execute({ action: 'list_notes' })
+  assert.equal(listed.ok, true, JSON.stringify(listed))
+  assert.equal(listed.action, 'list_notes')
+  assert.equal(listed.operation, 'library.manage')
+  assert.equal(Array.isArray(listed.notes), true, 'the library tool uses the live HTTP dispatcher wired by apply')
 
   // The scope restriction is owned by a context effect: unloading the plugin
   // must lift it instead of leaving it on a live Agent.
@@ -504,7 +517,7 @@ test('a missing agents service fails closed and keeps no tool registered', async
   await apply(fake.ctx, { workspacePath })
   const plugin = getLastState()
 
-  assert.equal(fake.registered.length, 12, 'every definition is attempted once')
+  assert.equal(fake.registered.length, 15, 'every definition is attempted once')
   assert.deepEqual(activeToolNames(fake.registered), [])
   assert.equal(plugin.state.scopeUnverified, true)
   assert.equal(plugin.state.scopeMode, 'blocked')
@@ -669,7 +682,7 @@ test('a workspace registration failure is recorded without blocking tools or HTT
   const plugin = getLastState()
   assert.equal(plugin.state.workspace.registered, false)
   assert.equal(plugin.state.workspace.error.code, 'WORKSPACE_FAILED')
-  assert.equal(fake.registered.length, 12)
+  assert.equal(fake.registered.length, 15)
   assert.equal(fake.routes.length, 2, 'a workspace registration failure must not block either route')
 })
 
@@ -705,7 +718,7 @@ test('a missing skills service does not block activation or revive the retired s
   const fake = makeFakeContext(t, { workspacePath })
   await apply(fake.ctx, { workspacePath })
   const plugin = getLastState()
-  assert.equal(fake.registered.length, 12)
+  assert.equal(fake.registered.length, 15)
   assert.equal(plugin.state.skill.status, 'retired')
   assert.equal(plugin.state.skill.mode, 'unavailable')
 })
@@ -1199,6 +1212,9 @@ test('bili_notes.run writes the offline demo note with 3 anchors and 2 pending c
     'bili_notes.folders',
     'bili_notes.rule',
     'bili_notes.poll',
+    'bili_notes.settings',
+    'bili_notes.account',
+    'bili_notes.library',
     'bili_notes.templates',
     'bili_notes.conventions',
     'bili_notes.skills',
@@ -1688,7 +1704,7 @@ test('bili_notes.folders/rule/poll delegate to the injected watch service', asyn
     now: fixedNow,
     depsProbe: async () => ({ ok: true, deps: {}, missing: [] }),
   })
-  assert.equal(tools.names.length, 12)
+  assert.equal(tools.names.length, 15)
 
   const folders = registered.find((row) => row.name === 'bili_notes.folders')
   const foldersValue = await folders.execute({ refresh: true })
@@ -1836,7 +1852,7 @@ test('轮询勾选通过 HTTP 和 Agent 写规则都会同步宿主工作区注�
   assert.equal(statusTool.guidance.text.includes('不能拿来判断用户勾选'), true)
   assert.equal(statusTool.description.includes('不要用自动电脑操作或截图'), true)
   assert.equal(foldersTool.description.includes('不要用自动电脑操作、截图或页面 DOM'), true)
-  assert.equal(ruleTool.description.includes('不要用自动电脑操作或截图'), true)
+  assert.equal(ruleTool.description.includes('不要用自动电脑操作、截图、DOM 或模拟点击'), true)
 
   const before = await callHttp('get_watch_rules')
   assert.equal(before.body.ok, true)

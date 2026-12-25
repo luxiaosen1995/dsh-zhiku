@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "agent-tool-alignment-second-install-desktop-profile",
+  "recordedOn": "2026-12-25",
+  "recordedAt": "2026-12-25T17:02:21.367Z",
+  "status": "final sanitized public package verified and installed in desktop profile; repository changes prepared for GitHub main push; no new GitHub Release",
+  "userRequest": "核对“跟随宿主模型”与思考等级的关系，并完整对照前后端工具，补齐 Agent 因拿不到后端工具而可能绕路 CUA 的入口。",
+  "auditEvidence": "./agent-tool-alignment-2026-12-25.json",
+  "supersedes": {
+    "previousArchive": "~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-tools-20261225.tgz",
+    "previousEvidence": "./desktop-install-agent-tools-2026-12-25.json",
+    "note": "The first iteration added settings/account/library tools and a low->model-default fallback. This second build replaces that fallback with true host-follow effort inheritance for both stages, updates the UI to save null effort and label the host current effort, and closes the remaining non-credential runtime gaps."
+  },
+  "installedArchive": {
+    "path": "~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-aligned-20261225.tgz",
+    "bytes": 836091,
+    "unpackedBytes": 3498297,
+    "files": 65,
+    "sha256": "85965c228571fbeded6ec312a9818bd661f7cf87303cbc05a0fcbe5075e38b89",
+    "shasum": "991f48a40618460b8be762e31d91de56be35f456",
+    "integrity": "sha512-YdhFAt/n9doWVOyznZFCf32dkLVEyJdqgJB9ZPhSzmACBeSxu2jObPwg8iHn9Mo7gK1OlGyODV8NPWtJSD2rFg==",
+    "builtBy": "cd plugin && npm pack --ignore-scripts",
+    "contents": {
+      "testsIncluded": false,
+      "credentialFileNamesIncluded": false,
+      "note": "65 packaged files (npm files whitelist); package not committed; old official release archive unchanged. Final public repack after README and evidence de-identification changed only documentation inside the package; reinstalled with official CLI and byte-verified against archive and repository."
+    }
+  },
+  "officialCliInstall": {
+    "tool": "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+    "dshHome": "~/.dsh",
+    "profile": "desktop",
+    "commands": [
+      {
+        "cmd": "plugin --profile desktop remove dsh-zhiku",
+        "code": 0
+      },
+      {
+        "cmd": "plugin --profile desktop add file:~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-aligned-20261225.tgz",
+        "code": 0
+      }
+    ],
+    "previousDependency": "file:~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-tools-20261225.tgz",
+    "outcomeDependency": "file:~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-aligned-20261225.tgz",
+    "unrelatedWarning": "CLI still warns about pre-existing @eduwork/dsh-literature@0.1.8 vs DSH 0.3.0-rc.5; unchanged and outside this task.",
+    "finalReinstall": "Public evidence and packaged README were de-identified. The stabilized tarball (which no longer embeds its own archive hash in packaged README) was rebuilt from plugin/ with npm pack --ignore-scripts: 836,091 B, 65 files, unpacked 3,498,297 B, SHA-256 85965c228571fbeded6ec312a9818bd661f7cf87303cbc05a0fcbe5075e38b89. It was copied to ~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-aligned-20261225.tgz and installed with official CLI remove/add (both exit 0). Installed copy, extracted archive and repository counterparts are byte-identical (65/65; 0 mismatches/extras/missing); README SHA-256 09d06b529ac25ecc80f8cfe67accacc6680f9c85797763c1de3794e4172530a6 and code hashes match.",
+    "publicRepack": {
+      "reason": "Public README/evidence de-identification removed local session identifiers, OS process IDs and local user-directory spelling from documentation; code files unchanged.",
+      "codeFilesChangedFromPriorAlignedBuild": false,
+      "readmeChangedFromPriorAlignedBuild": true,
+      "archiveSha256": "85965c228571fbeded6ec312a9818bd661f7cf87303cbc05a0fcbe5075e38b89",
+      "unpackedBytes": 3498297,
+      "files": 65,
+      "cliRemoveExitCode": 0,
+      "cliAddExitCode": 0
+    }
+  },
+  "profileVerification": {
+    "installedPath": "~\\.dsh\\profiles\\desktop\\node_modules\\dsh-zhiku",
+    "installedPathIsSymlink": false,
+    "archiveVsInstalled": {
+      "archiveFiles": 65,
+      "installedFiles": 65,
+      "mismatches": [],
+      "extras": [],
+      "missing": []
+    },
+    "archiveVsRepoDiffering": [],
+    "installedClientSha256": "a62d2aed0445502596100699671c0e1a893f152ff511a9068b66412c503c77d8",
+    "repoClientSha256": "a62d2aed0445502596100699671c0e1a893f152ff511a9068b66412c503c77d8",
+    "installedReadmeSha256": "09d06b529ac25ecc80f8cfe67accacc6680f9c85797763c1de3794e4172530a6",
+    "repoReadmeSha256": "09d06b529ac25ecc80f8cfe67accacc6680f9c85797763c1de3794e4172530a6",
+    "installedSourceSha256": {
+      "src/tools.js": "1f4cfb4f71f05d28f1171260c2d37537e4daa2fb38dc7ef79686c0b0b07a7363",
+      "src/model-profiles.js": "0e017cd1e20318938f784ecff58031251a401985476ea0a340fdf1fde4564b3d",
+      "src/orchestrator.js": "34a1083661edb8060d6a090aa9a309b2ce909a4110e64db8494ec8456948d0c5"
+    },
+    "installedIndexSha256": "48d62a0341d2eda5241f3cbc8729d2bb4756659034ccc7591a0ab4cbf25ddaba",
+    "configs": {
+      "unchangedProfileConfigFilesComparedWithBackup": [
+        "cordis.yml",
+        "pnpm-workspace.yaml"
+      ],
+      "changedFilesComparedWithBackup": [
+        "cordis.patch.yml",
+        "package.json",
+        "pnpm-lock.yaml",
+        "node_modules/.modules.yaml"
+      ],
+      "cordisFileSha256": {
+        "cordis.patch.yml": "d14d281b7a83cea6e9ebede38c2136bfc9717b55c604865cd19163b601940a64",
+        "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+        "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d"
+      },
+      "backupCordisPatchSha256": "3258c3142531b4acae9ecbe1c80e2ebd0452d156d3fc5b2e043358f00a9e12aa",
+      "cordisPatchDifference": {
+        "field": "agent-default-model.model",
+        "before": "qwenwork/kimi-k3.2-flash",
+        "after": "qwenwork/deepseek-flash",
+        "profileMtimeLocal": "2026-12-26 00:45 before final reinstall at 00:56",
+        "attribution": "Host default-model selection changed during this session before the final reinstall; not edited by the plugin install scripts or by the operator in this round. Left as-is, not reverted."
+      },
+      "note": "cordis.yml and pnpm-workspace.yaml equal the pre-aligned-upgrade backup. cordis.patch.yml differs from that backup only in the host agent-default-model selection recorded above, already present before the final reinstall. package.json/pnpm-lock/node_modules metadata necessarily changed by official dsh plugin remove/add; no account data, cookies or grants were opened, edited or printed."
+    },
+    "officialRelease": {
+      "path": "release/dsh-zhiku-0.14.0.tgz",
+      "sha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+      "unchanged": true
+    }
+  },
+  "backup": {
+    "directory": "~/.dsh/backups/zhiku-desktop-before-agent-aligned-20261225",
+    "files": 71,
+    "contents": "Before the first aligned upgrade, copied package.json/pnpm-lock.yaml/pnpm-workspace.yaml/cordis.patch.yml/cordis.yml/node_modules/.modules.yaml and installed-old dsh-zhiku directory. No user data or credentials.",
+    "note": "No credentials or user data copied; earlier pre-first-iteration backup remains at ~/.dsh/backups/zhiku-desktop-before-agent-tools-20261225."
+  },
+  "installedCopySmoke": {
+    "toolCount": 15,
+    "names": [
+      "bili_notes.run",
+      "bili_notes.kb_search",
+      "bili_notes.transcript_lookup",
+      "bili_notes.status",
+      "bili_notes.folders",
+      "bili_notes.rule",
+      "bili_notes.poll",
+      "bili_notes.settings",
+      "bili_notes.account",
+      "bili_notes.library",
+      "bili_notes.templates",
+      "bili_notes.conventions",
+      "bili_notes.skills",
+      "bili_notes.catalog",
+      "knowledge.sources"
+    ],
+    "httpImportOk": true,
+    "settingsGetOk": true,
+    "hostSelectionEffort": "high",
+    "synthesis": {
+      "available": true,
+      "reasoningEffort": "high",
+      "effortSource": "host",
+      "inheritedFromHost": true,
+      "fallbackFrom": null,
+      "availableEfforts": [
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "savedLegacyLowReportedAs": "low",
+    "legacySavedConfigWasLow": true,
+    "accountsOk": true,
+    "accountsCount": 1,
+    "organizePreviewOk": true,
+    "organizeApplyWithoutConfirm": {
+      "ok": false,
+      "code": "CONFIRM_REQUIRED"
+    },
+    "organizeApplyWithConfirm": {
+      "ok": true,
+      "requestSent": true
+    },
+    "accountSwitchWithoutConfirm": {
+      "ok": false,
+      "code": "CONFIRM_REQUIRED"
+    },
+    "accountSwitchWithConfirm": {
+      "ok": true,
+      "operation": "account.switch"
+    },
+    "dispatchedActions": [
+      "list_accounts",
+      "organize_favorites",
+      "organize_favorites",
+      "switch_account"
+    ],
+    "guidanceChars": 5421,
+    "guidanceHasNewHostRule": true,
+    "guidanceHasNoCuaRule": true,
+    "copyNote": "Installed-module smoke used a temp data root and fake model/account/dispatch dependencies; legacy saved low config was normalized to report low while both stages inherited host high with no fallback. tools.js/model-profiles.js/orchestrator.js hashes and client/index hashes are unchanged across the first aligned install and the stabilized public repack; only packaged README changed. Existing smoke results therefore describe the identical installed code files; no new billing call was made."
+  },
+  "liveDesktopHost": {
+    "processCountBefore": 24,
+    "processCountAfter": 24,
+    "beforeStillAliveAfter": 24,
+    "newProcessesAfter": 0,
+    "allBeforeStillAlive": true,
+    "observedIdenticalBeforeAfterInstall": true,
+    "fullHostRestartObserved": false,
+    "snapshotScope": "Windows tasklist names matching DeepSeek Harness.exe or dsh-cua*.exe",
+    "operatorForcedKillOrRestart": false,
+    "realWindowClicked": false,
+    "realAccountOrCookieTouched": false,
+    "authenticatedLiveHttpCheck": "Not performed in this round; no credentials read. Module and file integrity verified on installed copy.",
+    "reloadNote": "The stabilized final build was installed via official CLI while desktop host stayed up; all 24 DSH-related processes in the before snapshot (DeepSeek Harness.exe and dsh-cua helpers) were still present with the same IDs after add, and none were added. If an already-open chat still has the old tool schema/prompt, start a fresh 知库 conversation or reload/restart DSH Desktop to load this build. No real account config was changed.",
+    "processIdsOmittedFromPublicEvidence": true
+  },
+  "boundaries": {
+    "realBillingModelCall": false,
+    "realBilibiliWrite": false,
+    "realAccountOrGrantChange": false,
+    "humanOnlyControls": [
+      "set_bili_cookie",
+      "clear_bili_cookie",
+      "login_qr",
+      "login_qr_poll",
+      "speech_set_api_key",
+      "speech_clear_api_key",
+      "set_gate",
+      "enable_write_grant",
+      "begin_write_grant",
+      "confirm_write_grant",
+      "revoke_write_grant"
+    ],
+    "confirmationGatedControls": [
+      "bili_notes.library organize_favorites apply",
+      "bili_notes.library remove_account_local_assets",
+      "bili_notes.library update_workspace_location",
+      "bili_notes.library import_bundle",
+      "bili_notes.account switch/logout/remove"
+    ],
+    "note": "All new automated tests use offline fakes/temp directories. The installed-copy smoke used fake model/account/dispatch dependencies and temp data only. Moving workspace, cleanup, account session changes and organize apply were not run against real user data."
+  },
+  "redaction": {
+    "publicEvidence": true,
+    "localUserPaths": "normalized to ~ / %LOCALAPPDATA%",
+    "processIds": "aggregate counts and before/after overlap only; raw OS process IDs not published",
+    "sessionIdentifiers": "redacted",
+    "secrets": "no cookies/tokens/API keys included",
+    "repackedAfterRedaction": true,
+    "note": "Packaged README points to this evidence for archive hashes instead of embedding a self-referential archive hash; root README and CHANGELOG are outside the tarball and may state the final archive digest. Local intermediate commit hashes referenced in earlier drafts were removed after squashing unpublished history for de-identification."
+  }
+}

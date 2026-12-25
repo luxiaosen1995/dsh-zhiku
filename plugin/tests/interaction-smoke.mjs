@@ -3403,11 +3403,11 @@ await test('AI 设置: 模型/思考强度下拉跟随与自定义；保存带�
   includes(textOf(summaryBadge().children), x.D.aiSummaryHost, 'summary returns to host default')
 })
 
-await test('AI 设置: 宿主可用时团队协作可显式勾选并随模型保存；synthesis 跟随宿主时保持默认 low', async () => {
+await test('AI 设置: 宿主可用时团队协作可显式勾选并随模型保存；synthesis 跟随宿主时继承宿主思考等级并保存 null 等级', async () => {
   const ai = {
     settings: {
       assessment: { model: { provider: null, model: null, reasoningEffort: null }, teamCollaboration: false, prompt: { system: null, user: null } },
-      synthesis: { model: { provider: null, model: null, reasoningEffort: 'low' }, teamCollaboration: false, prompt: { system: null, user: null } }
+      synthesis: { model: { provider: null, model: null, reasoningEffort: null }, teamCollaboration: false, prompt: { system: null, user: null } }
     },
     providers: [{ id: 'magpie', name: 'Magpie', models: [{ id: 'model-a', name: 'Model A', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }], defaultEffort: 'medium' } }] }],
     hostDefault: { provider: 'magpie', model: 'model-a', reasoningEffort: 'high' },
@@ -3446,7 +3446,7 @@ await test('AI 设置: 宿主可用时团队协作可显式勾选并随模型保
   eq(x.runtime.elements().find(select('provider')).props.value, '__host_default__', 'synthesis starts following host')
   eq(x.runtime.elements().find(select('reasoning')).props.value, '__follow_effort__', 'synthesis effort select follows host/default')
   eq(x.runtime.elements().find(select('reasoning')).props.disabled, true, 'synthesis effort not editable while following host')
-  includes(html, x.D.aiEffortSynthDefault.replace('{effort}', 'low'), 'synthesis copy names default low instead of host high')
+  includes(html, x.D.aiEffortFollowHostNamed.replace('{effort}', 'high'), 'synthesis copy names the host current high effort instead of forcing low')
   includes(html, 'SYNTH_SYSTEM_DEFAULT 全文', 'synthesis shows its own default prompt full text')
   team = x.runtime.elements().find(teamPred)
   eq(team.props.disabled, false, 'synthesis team checkbox also available')
@@ -3457,9 +3457,9 @@ await test('AI 设置: 宿主可用时团队协作可显式勾选并随模型保
   const synthesisSaves = callsOf(x, 'set_settings').filter((call) => call.payload && call.payload.editorial && call.payload.editorial.synthesis && call.payload.editorial.synthesis.model)
   eq(synthesisSaves.length, 1, 'synthesis model save sent')
   patch = synthesisSaves[0].payload.editorial.synthesis
-  eq(JSON.stringify(patch.model), JSON.stringify({ provider: null, model: null, reasoningEffort: 'low' }), 'follow-host synthesis keeps explicit low default')
+  eq(JSON.stringify(patch.model), JSON.stringify({ provider: null, model: null, reasoningEffort: null }), 'follow-host synthesis saves null effort like assessment, so the host selection is inherited')
   eq(patch.teamCollaboration, false, 'synthesis team flag saved independently as false')
-  eq(x.state.ai.settings.synthesis.model.reasoningEffort, 'low', 'backend synthesis effort remains low')
+  eq(x.state.ai.settings.synthesis.model.reasoningEffort, null, 'backend synthesis effort stays unspecified while following host')
   eq(x.state.ai.settings.synthesis.teamCollaboration, false, 'synthesis team flag remains false')
   eq(x.state.ai.settings.assessment.teamCollaboration, true, 'assessment team flag remains true')
 })

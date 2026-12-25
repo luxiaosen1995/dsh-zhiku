@@ -379,7 +379,7 @@ test('callEditorialModel keeps an explicit route verbatim, returns usage, and ne
   assert.equal(override.calls[0].reasoningEffort, 'high')
 })
 
-test('callEditorialModel with a profile resolves each stage route, including custom null effort and synthesis low', async () => {
+test('callEditorialModel with a profile resolves each stage route: custom null effort is model-default, host-follow inherits host effort', async () => {
   const custom = makeModelCtx([reply('alt custom')])
   const result = await callEditorialModel(custom.ctx, {
     profile: { provider: 'alt', model: 'alt-m', reasoningEffort: null }, stage: 'assessment', prompt: 'p', teamCollaboration: false,
@@ -394,16 +394,24 @@ test('callEditorialModel with a profile resolves each stage route, including cus
   assert.deepEqual(custom.catalog.models, ['alt'])
   assert.deepEqual(custom.catalog.infos, [], 'custom assessment null effort is model default, not host inherited high')
 
-  const synthesis = makeModelCtx([reply('synth low')])
-  const low = await callEditorialModel(synthesis.ctx, {
+  const synthesis = makeModelCtx([reply('host effort')])
+  const hostFollow = await callEditorialModel(synthesis.ctx, {
     profile: { provider: null, model: null, reasoningEffort: 'low' }, stage: 'synthesis', prompt: 'p',
   })
+  assert.equal(hostFollow.ok, true, JSON.stringify(hostFollow))
+  assert.equal(hostFollow.provider, 'host')
+  assert.equal(hostFollow.model, 'host-m')
+  assert.equal(hostFollow.reasoningEffort, 'high', 'host-follow synthesis inherits the host current effort and ignores the stored low')
+  assert.equal(synthesis.calls[0].reasoningEffort, 'high')
+  assert.deepEqual(synthesis.catalog.infos, [], 'inherited host effort is not revalidated against the explicit-effort catalog path')
+
+  const customLow = makeModelCtx([reply('synth low')])
+  const low = await callEditorialModel(customLow.ctx, {
+    profile: { provider: 'synth', model: 'synth-m', reasoningEffort: 'low' }, stage: 'synthesis', prompt: 'p',
+  })
   assert.equal(low.ok, true, JSON.stringify(low))
-  assert.equal(low.provider, 'host')
-  assert.equal(low.model, 'host-m')
   assert.equal(low.reasoningEffort, 'low')
-  assert.equal(synthesis.calls[0].reasoningEffort, 'low')
-  assert.deepEqual(synthesis.catalog.infos, ['host/host-m'])
+  assert.equal(customLow.calls[0].reasoningEffort, 'low', 'an explicit custom low is still sent when the model advertises it')
 
   const inherited = makeModelCtx([reply('host effort')])
   const hostProfile = await callEditorialModel(inherited.ctx, { profile: { provider: null, model: null, reasoningEffort: null }, stage: 'assessment', prompt: 'p' })

@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "agent-control-tools-and-desktop-profile-install",
+  "recordedOn": "2026-12-25",
+  "recordedAt": "2026-12-25T16:04:33Z",
+  "userRequest": "本插件一切功能（权限开启状态下）都可以在对话框的 Agent 里调用插件工具执行，而不是让 Agent 进入插件、打开设置、用“伪人工”的 CUA 方式运行任务。",
+  "rootCause": {
+    "session": "local-session-redacted",
+    "whatWorked": "第 7 轮 Agent 已先用 bili_notes.status / rule get / folders 读到后端 5 个勾选收藏夹；selection 功能没有再次坏。",
+    "directFailure": "手动 bili_notes.poll({folderIds:[fav_3670210175],limit:1}) 全部失败：EDITORIAL_MODEL_UNAVAILABLE，模型 magpie/qwenwork/kimi-k3.2-flash 不支持推理等级 low（仅支持 high/xhigh/max）。当前 config 的 editorial.synthesis 只有 tier:web，写作跟随宿主默认模型但沿用默认 low。",
+    "whyCua": "旧工具集没有可读写模型/思考强度/提示词等设置的接口；WORKSPACE_GUIDANCE 只硬禁止用 CUA 查勾选/状态，没有普遍禁止 CUA 操作插件设置/排障。Agent 找不到设置工具，才转去 CUA 点设置页。",
+    "earlierBypass": "同一会话第 4 轮要整理线上收藏夹时，旧工具集没有账号写入入口；Agent 读到 .credentials.yaml 临时拼 Cookie、直接调用 B 站写接口，并用 CUA 操作授权开关。这不符合全功能工具化目标。",
+    "retryAmplification": "手动 limit:1 失败后 runCycle 没把配置级错误视为整轮停止，一次模型等级错误导致同夹 24 个视频继续尝试失败。"
+  },
+  "changes": {
+    "settings": "新增 bili_notes.settings：共享 settings-patch.js 复用 HTTP set_settings 的白名单/范围校验；get 返回全部设置、editorial catalog（含各模型真实 reasoning.efforts/defaultEffort）、stages 可用性/原因与提示词；update 支持 reading/snapshot/collections/transcript/versions/visual/editorial 等全部设置并持久化、重算能力。index 注入 saveSettings、autoSync、editorialCtx。",
+    "account": "新增 bili_notes.account：status、write（只调用 account.writeAction，含 fav-move/批量/幂等键，仍走写授权、写闸、串行队列、抖动、日志、读回、熔断）、journal、reconcile、rollback、relation_groups。未授权返回原写闸拒绝；不暴露 enable/revoke grant、gate、Cookie、账号登录/切换/清除、语音 API key。",
+    "library": "新增 bili_notes.library：createApiHandler 暴露与 HTTP 相同的 dispatchAction，registerHttpRoute 的 onApiHandler 在 apply 中传给工具闭包；29 个运行维护动作白名单（笔记读取/编辑/回收站/版本/重新套用模板/导出导入/快照/同步/分组读取/语音模型）。import_bundle 要求顶层 confirm:true；其余后端确认动作注入 payload.confirm；权限/凭据/设置/账号写入等动作被白名单拒绝。",
+    "guidance": "WORKSPACE_GUIDANCE 与工具说明升级：插件一切可执行功能、设置与排障只用对话内插件工具；禁止 CUA/桌面自动化/截图/DOM/模拟键鼠进入或操作设置页/插件页；禁止 shell/Node/Python 读 .credentials.yaml/Cookie/Token、直连 B 站写接口或改 local 授权/状态文件；报错先读后端并最小修复；工具缺失/权限未开如实报告；授权开关、凭据与工作区位置只由用户操作；不得自动关闭授权。",
+    "compatibility": "仅宿主跟随的 synthesis 隐式默认 low 且当前宿主模型目录明确声明非空可用等级但不含 low 时，省略等级走 model-default，返回 fallbackFrom:low / fallbackCode:HOST_MODEL_LOW_UNSUPPORTED / availableEfforts；runtime stages 带 fallbackNote。显式自定义模型、assessment、无能力目录时仍报错不降级。",
+    "poll": "runCycle 对 EDITORIAL_MODEL_UNAVAILABLE / EDITORIAL_TEAM_UNAVAILABLE / EDITORIAL_TEMPLATE_INVALID 配置级错误首条即设置 stoppedBy 并停止本轮；记录该条失败/attempts，未成功/未评估不消耗生成篇数，其他视频级失败与重试策略不变。",
+    "docs": "根 README、plugin/README、CHANGELOG 同步为 15 个工具、当前根因/修复/安全边界/验证与安装记录。"
+  },
+  "verification": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "result": "verify: 6/6 全绿；随后 tsc -p tsconfig.json 退出码 0",
+    "unit": {
+      "tests": 746,
+      "pass": 746,
+      "fail": 0,
+      "skipped": 0,
+      "newFile": "plugin/tests/agent-control-tools.test.mjs (5 tests)",
+      "additional": [
+        "model-profiles implicit fallback + explicit failure",
+        "editorial full two-stage fallback run",
+        "watch poll stops configuration-wide failure",
+        "host apply wiring to library dispatcher"
+      ]
+    },
+    "clientSmoke": "PASS，i18n keys 1591",
+    "interactionSmoke": "129 pass / 0 fail",
+    "browserSmoke": "Chrome 157.0.8103.38：134 pass / 0 fail / 0 page skip；9 keyboard-only SKIP 不计通过",
+    "clientBytes": 1521137,
+    "clientBudget": 1572864,
+    "clientSha256": "e085987b7642d53d17d76fc22f9ce306d83a47f5c37f4cae5a216361e9242167",
+    "typecheck": "tsc -p tsconfig.json exit 0"
+  },
+  "installedArchive": {
+    "path": "~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-tools-20261225.tgz",
+    "bytes": 832681,
+    "unpackedBytes": 3488731,
+    "files": 65,
+    "sha256": "1bd8074bea325dc7c0e03b4406a447b2dd189ee47f8f487c66f9bdbc00734c36",
+    "builtBy": "cd plugin && npm pack --ignore-scripts",
+    "contentsNote": "npm files 白名单打包；65 文件，不含 tests/docs/CHANGELOG/tmp/凭据；旧正式 0.14.0 归档与 Release 未替换。"
+  },
+  "officialCliInstall": {
+    "tool": "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+    "dshHome": "~/.dsh",
+    "profile": "desktop",
+    "commands": [
+      {
+        "cmd": "plugin --profile desktop remove dsh-zhiku",
+        "code": 0
+      },
+      {
+        "cmd": "plugin --profile desktop add file:~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-tools-20261225.tgz",
+        "code": 0
+      }
+    ],
+    "previousDependency": "file:~/.dsh/local-plugins/dsh-zhiku-0.14.0-watch-selection-20261225.tgz",
+    "outcomeDependency": "file:~/.dsh/local-plugins/dsh-zhiku-0.14.0-agent-tools-20261225.tgz",
+    "unrelatedWarning": "dsh CLI continues to warn about pre-existing @eduwork/dsh-literature@0.1.8 incompatibility; no exemption or change was made to that plugin."
+  },
+  "profileVerification": {
+    "installedPath": "~/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedPathIsSymlink": false,
+    "archiveVsInstalled": {
+      "archiveFiles": 65,
+      "installedFiles": 65,
+      "mismatches": 0,
+      "extras": 0,
+      "missing": 0
+    },
+    "archiveVsRepo": {
+      "differing": 0,
+      "note": "package 文件与仓库 plugin/ 对应文件逐字节一致（仓库多出 scripts/tests 等不入包文件）"
+    },
+    "installedClientJsSha256": "e085987b7642d53d17d76fc22f9ce306d83a47f5c37f4cae5a216361e9242167",
+    "repoClientJsSha256": "e085987b7642d53d17d76fc22f9ce306d83a47f5c37f4cae5a216361e9242167",
+    "installedFilesSha256": {
+      "index.js": "48d62a0341d2eda5241f3cbc8729d2bb4756659034ccc7591a0ab4cbf25ddaba",
+      "src/settings-patch.js": "9a174c41754ff195350110f2acd2520524184194f5f0060a41b29eac5316eb3f",
+      "src/tools.js": "1c60d41d495decd49d0cc5600a9fb58c2e99b7ddfdd30101428f717b0375f3a9"
+    },
+    "unchangedConfigs": [
+      "cordis.patch.yml",
+      "cordis.yml",
+      "pnpm-workspace.yaml"
+    ],
+    "unchangedConfigsVerified": true,
+    "officialReleaseSha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+    "officialReleaseUnchanged": true
+  },
+  "backup": {
+    "directory": "~/.dsh/backups/zhiku-desktop-before-agent-tools-20261225",
+    "files": 70,
+    "note": "安装前备份 profile 的 package.json、cordis.patch.yml、cordis.yml、pnpm-lock.yaml、pnpm-workspace.yaml、node_modules/.modules.yaml 与旧 dsh-zhiku 安装目录完整副本；未清除或修改真实插件运行数据、配置或凭据。"
+  },
+  "installedCopySmoke": {
+    "moduleImport": "installed src/http.js and src/tools.js import cleanly",
+    "toolCount": 15,
+    "names": [
+      "bili_notes.account",
+      "bili_notes.catalog",
+      "bili_notes.conventions",
+      "bili_notes.folders",
+      "bili_notes.kb_search",
+      "bili_notes.library",
+      "bili_notes.poll",
+      "bili_notes.rule",
+      "bili_notes.run",
+      "bili_notes.settings",
+      "bili_notes.skills",
+      "bili_notes.status",
+      "bili_notes.templates",
+      "bili_notes.transcript_lookup",
+      "knowledge.sources"
+    ],
+    "settingsGetOk": true,
+    "synthesis": {
+      "available": true,
+      "reasoningEffort": null,
+      "effortSource": "model-default",
+      "fallbackFrom": "low"
+    },
+    "hostModelEfforts": [
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "note": "使用安装副本的工具模块与临时数据根、假宿主模型目录做只读 smoke，不接触真实配置或账号。"
+  },
+  "liveDesktopHost": {
+    "processCountBefore": 21,
+    "processCountAfter": 21,
+    "allBeforeStillAlive": true,
+    "forceKilledOrRestarted": false,
+    "realWindowClicked": false,
+    "realAccountOrCookieTouched": false,
+    "authenticatedLiveHttpCheck": "未进行；本地匿名 POST get_ai_settings 返回 401 unauthorized，未尝试绕过认证。",
+    "reloadNote": "只通过 dsh plugin CLI 安装并核验磁盘副本/模块导入。没有强杀或重启桌面宿主；已有会话是否已刷新工具清单未用已认证界面核实。若当前会话仍是旧工具列表，新开一个知库工作区对话或重载/重启 DSH Desktop 后即使用新安装副本；不改变真实用户配置或账号。",
+    "processIdsOmittedFromPublicEvidence": true
+  },
+  "testsWithoutLiveSideEffects": "全部新增自动化使用离线 fake ctx/fake model catalog/fake account/manifest transport；未进行真实 B站写入、真实计费模型调用或真实账号配置修改。",
+  "supersededBy": {
+    "evidence": "./desktop-install-agent-aligned-2026-12-25.json",
+    "reason": "This is the first local iteration (fallbackFrom low). The final build replaces that patch with true host-follow effort inheritance for both stages, updates the UI, and closes remaining non-credential runtime gaps; the installed profile now points to dsh-zhiku-0.14.0-agent-aligned-20261225.tgz."
+  },
+  "redaction": {
+    "publicEvidence": true,
+    "localUserPaths": "normalized to ~ / %LOCALAPPDATA%",
+    "processIds": "counts and equality only; raw OS process IDs not published",
+    "sessionIdentifiers": "redacted",
+    "secrets": "no cookies/tokens/API keys included"
+  }
+}

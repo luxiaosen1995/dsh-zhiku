@@ -1862,7 +1862,7 @@ export function createOrchestrator(options = {}) {
       }
       const resolved = await resolveEditorialRoute(ctx, settings[stage].model, { stage })
       if (!resolved.ok) {
-        const notice = label + '模型当前不可用（不是视频不值得）：' + resolved.message + ' [提供方 ' + String(resolved.provider ?? '未配置') + ' / 模型 ' + String(resolved.model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”记录；请到设置页检查这一阶段的模型与推理等级。'
+        const notice = label + '模型当前不可用（不是视频不值得）：' + resolved.message + ' [提供方 ' + String(resolved.provider ?? '未配置') + ' / 模型 ' + String(resolved.model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”记录；请用 bili_notes.settings 查看可用模型/推理等级并调整这一阶段的配置（或由用户在设置页修改）。'
         return fail('EDITORIAL_MODEL_UNAVAILABLE', label + '模型当前不可用：' + resolved.message, {
           capabilities: baseCaps, warnings, provider: resolved.provider ?? null, model: resolved.model ?? null,
           retryable: resolved.code === 'EDITORIAL_MODEL_UNAVAILABLE' || resolved.code === 'EDITORIAL_CATALOG_UNAVAILABLE',
@@ -1891,6 +1891,7 @@ export function createOrchestrator(options = {}) {
       return {
         source: meta.source, provider: meta.provider, model: meta.model,
         reasoningEffort: meta.reasoningEffort, effortSource: meta.effortSource,
+        ...(meta.inheritedFromHost ? { inheritedFromHost: true } : {}),
         teamCollaboration: meta.teamCollaboration === true, templateHash: meta.templateHash,
         profileFingerprint: meta.profileFingerprint,
       }
@@ -2050,14 +2051,14 @@ export function createOrchestrator(options = {}) {
         if (missing.length > 0) parts.push('缺少或不足：' + missing.join('；'))
         if (reasons.length > 0) parts.push('原因：' + reasons.join('；'))
         if (Number.isFinite(Number(record.score))) parts.push('总分 ' + record.score + ' / 当前阈值 ' + recordThreshold + '，差 ' + Math.max(0, Math.round((recordThreshold - Number(record.score)) * 10) / 10) + ' 分')
-        notice = '材料不足，本次未达到可查证成文的条件。' + parts.join('。') + '。未生成笔记、快照或原片备份，仅记入本地“未收录”记录（提供方 ' + recordProvider + ' / 模型 ' + recordModel + ' / 档位 ' + recordTier + '）。补足材料后可直接重试；收录判断阈值当前为 ' + recordThreshold + ' 分（默认 60，可在设置页手动调整）。'
+        notice = '材料不足，本次未达到可查证成文的条件。' + parts.join('。') + '。未生成笔记、快照或原片备份，仅记入本地“未收录”记录（提供方 ' + recordProvider + ' / 模型 ' + recordModel + ' / 档位 ' + recordTier + '）。补足材料后可直接重试；收录判断阈值当前为 ' + recordThreshold + ' 分（默认 60，可用 bili_notes.settings 调整阈值）。'
       } else {
         const score = Number(record.score)
         const diff = Number.isFinite(score) ? Math.max(0, Math.round((recordThreshold - score) * 10) / 10) : null
         notice = '综合评分 ' + (Number.isFinite(score) ? score : '未知') + ' / 当前阈值 ' + recordThreshold + (diff === null ? '' : '，差 ' + diff + ' 分') + '，未达到收录标准。' +
           (reasons.length > 0 ? '理由：' + reasons.join('；') + '。' : '') +
           '本次未生成笔记、快照或原片备份，仅记入本地“未收录”记录（提供方 ' + recordProvider + ' / 模型 ' + recordModel + ' / 档位 ' + recordTier + '）。' +
-          '阈值默认 60，可在设置页手动调整；调整阈值后重试即可重新判断（阈值不变时命中同一缓存不会重复调用模型）。'
+          '阈值默认 60，可用 bili_notes.settings 调整；调整阈值后重试即可重新判断（阈值不变时命中同一缓存不会重复调用模型）。'
       }
       return {
         ok: true,
@@ -2258,7 +2259,7 @@ export function createOrchestrator(options = {}) {
       if (!prompt.ok) {
         return fail('EDITORIAL_TEMPLATE_INVALID', '收录判断提示词无法渲染：' + prompt.message, {
           warnings, provider: assessmentMeta.provider, model: assessmentMeta.model, retryable: false, tier,
-          notice: '收录判断提示词配置无效，本次未调用模型，也未生成笔记。请到设置页修正或恢复默认提示词。',
+          notice: '收录判断提示词配置无效，本次未调用模型，也未生成笔记。请用 bili_notes.settings 修正对应阶段的 prompt 或恢复默认。',
         })
       }
       const answer = await askJson({
@@ -2373,7 +2374,7 @@ export function createOrchestrator(options = {}) {
       return fail('EDITORIAL_TEMPLATE_INVALID', '成文写作提示词无法渲染：' + synthesisPrompt.message, {
         warnings, provider: stages.synthesis?.provider ?? provider, model: stages.synthesis?.model ?? model,
         retryable: false, tier,
-        notice: '成文写作提示词配置无效，本次未调用模型，也未生成笔记。请到设置页修正或恢复默认提示词。',
+        notice: '成文写作提示词配置无效，本次未调用模型，也未生成笔记。请用 bili_notes.settings 修正对应阶段的 prompt 或恢复默认。',
       })
     }
     const synthAnswer = await askJson({
@@ -2392,7 +2393,7 @@ export function createOrchestrator(options = {}) {
     const citedExternalRefs = draft.references.filter((row) => row.kind === 'external' && typeof row.sourceUrl === 'string' && row.sourceUrl)
     const citedExternalUrls = new Set(citedExternalRefs.map((row) => row.sourceUrl))
     if (tier === 'web' && citedExternalUrls.size === 0) {
-      const missingNotice = '联网档（web）没有取得可引用的外部来源：模型本次未返回任何合法的 external 引用（需要 url、quote，title 可省略时取域名），因此不会输出假装联网的稿子。这不是视频不值得；未生成笔记、快照或原片备份，也未写入“未收录”记录，没有降档或伪造引用。请确认所选成文模型支持并实际使用自带网络搜索后重试，或到设置页把多信源改为 basic / community 档。'
+      const missingNotice = '联网档（web）没有取得可引用的外部来源：模型本次未返回任何合法的 external 引用（需要 url、quote，title 可省略时取域名），因此不会输出假装联网的稿子。这不是视频不值得；未生成笔记、快照或原片备份，也未写入“未收录”记录，没有降档或伪造引用。请确认所选成文模型支持并实际使用自带网络搜索后重试，或用 bili_notes.settings 把 editorial.synthesis.tier 改为 basic / community 档后重试。'
       return fail('EDITORIAL_WEB_SOURCES_MISSING', missingNotice, {
         notice: missingNotice,
         warnings,

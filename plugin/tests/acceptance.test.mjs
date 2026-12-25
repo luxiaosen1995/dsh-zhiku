@@ -477,13 +477,16 @@ test('acceptance: the six tools are registered, heavy ones restricted to the Bç«
     'bili_notes.folders',
     'bili_notes.rule',
     'bili_notes.poll',
+    'bili_notes.settings',
+    'bili_notes.account',
+    'bili_notes.library',
     'bili_notes.templates',
     'bili_notes.conventions',
     'bili_notes.skills',
     'bili_notes.catalog',
     'knowledge.sources',
   ])
-  assert.equal(scoped.registered.length, 12)
+  assert.equal(scoped.registered.length, 15)
   for (const row of scoped.registered) {
     assert.equal(row.definition.parameters.type, 'object')
     assert.equal(row.definition.output.schema.type, 'object')
@@ -517,10 +520,10 @@ test('acceptance: the six tools are registered, heavy ones restricted to the Bç«
     workspaceRoot: notesRoot,
     depsProbe: async () => ({ ok: true, deps: {}, missing: [] }),
   })
-  assert.equal(unscoped.registered.length, 12)
+  assert.equal(unscoped.registered.length, 15)
   assert.equal(unscoped.registered.every((row) => row.options === undefined), true)
   assert.equal(state.scopeUnverified, true)
-  assert.equal(tools2.names.length, 12)
+  assert.equal(tools2.names.length, 15)
 })
 
 // ---------------------------------------------------------------------------

@@ -133,10 +133,9 @@ function makeRoutes({ playerEmpty = false } = {}) {
   ]
 }
 
-function fakeModelCtx(responses) {
+function fakeModelCtx(responses, { efforts = ['low', 'medium', 'high'], selectionEffort = null } = {}) {
   const calls = []
-  const selection = { provider: ROUTE, model: MODEL }
-  const efforts = ['low', 'medium', 'high']
+  const selection = { provider: ROUTE, model: MODEL, ...(selectionEffort ? { reasoningEffort: selectionEffort } : {}) }
   const ctx = {
     agentDefaultModel: { currentSelection: () => selection },
     llm: {
@@ -468,7 +467,7 @@ test('low score writes only a local not-collected record with explicit notice an
   assert.equal(first.notice.includes('档位 basic'), true)
   assert.equal(first.notice.includes('未生成笔记、快照或原片备份'), true)
   assert.equal(first.notice.includes('仅记入本地“未收录”记录'), true)
-  assert.equal(first.notice.includes('设置页手动调整'), true)
+  assert.equal(first.notice.includes('可用 bili_notes.settings 调整'), true)
   assert.equal(first.reason.code, 'BELOW_THRESHOLD')
   assert.equal(collectorCalls, 0)
   assert.equal(store.listNotes().length, 0)
@@ -539,7 +538,7 @@ test('model says material is insufficient: skipped with notice, missing list, no
   assert.equal(result.notice.includes('判断模型认为现有材料不足以判断或成文'), true)
   assert.equal(result.notice.includes('未生成笔记、快照或原片备份'), true)
   assert.equal(result.notice.includes('收录判断阈值当前为 60 分'), true)
-  assert.equal(result.notice.includes('可在设置页手动调整'), true)
+  assert.equal(result.notice.includes('可用 bili_notes.settings 调整阈值'), true)
   assert.equal(result.reason.message, result.notice)
   assert.deepEqual(result.reason.missing, ['可靠的实验数据', '完整的步骤说明'])
   assert.equal(store.listNotes().length, 0)
@@ -1441,4 +1440,27 @@ test('custom stage prompts stay in force across bounded JSON retries and the sam
   assert.equal(texts[2].startsWith('S_RETRY_EVIDENCE={"video":'), true)
   assert.equal(model.calls[2].provider, 'altB')
   assert.equal(model.calls[2].reasoningEffort, 'low')
+})
+
+test('host-follow synthesis inherits the host current effort and never sends a saved low to an incompatible host model', async (t) => {
+  const model = fakeModelCtx([WORTH, DRAFT_BASIC], { efforts: ['high', 'xhigh', 'max'], selectionEffort: 'high' })
+  const made = makeOrchestrator(t, {
+    model,
+    config: { editorial: { assessment: { enabled: true }, synthesis: { enabled: true, tier: 'basic', model: { provider: null, model: null, reasoningEffort: 'low' } } } },
+  })
+  const result = await made.orchestrator.run({ request: BVID })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.created, true)
+  assert.equal(model.calls.length, 2, 'assessment and synthesis both run without a configuration edit')
+  assert.equal(model.calls[0].reasoningEffort, 'high', 'assessment follows the host effort')
+  assert.equal(model.calls[1].reasoningEffort, 'high', 'synthesis uses the host working effort, not the saved low the host model cannot accept')
+  assert.equal(model.calls.some((call) => call.reasoningEffort === 'low'), false)
+  for (const stage of ['assessment', 'synthesis']) {
+    assert.equal(result.editorial.profiles[stage].reasoningEffort, 'high')
+    assert.equal(result.editorial.profiles[stage].effortSource, 'host')
+    assert.equal(result.editorial.profiles[stage].inheritedFromHost, true)
+    assert.equal(result.editorial.profiles[stage].provider, ROUTE)
+    assert.equal(result.editorial.profiles[stage].model, MODEL)
+  }
+  assert.equal(made.store.listNotes().length, 1)
 })

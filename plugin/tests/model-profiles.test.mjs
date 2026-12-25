@@ -80,7 +80,7 @@ test('default settings expose independent stage model, team and prompt fields; n
     },
     synthesis: {
       enabled: true, tier: 'basic',
-      model: { provider: null, model: null, reasoningEffort: 'low' },
+      model: { provider: null, model: null, reasoningEffort: null },
       teamCollaboration: false, prompt: { system: null, user: null },
     },
   })
@@ -312,7 +312,7 @@ test('discoverEditorialModels fails honestly when catalog services are absent or
   assert.deepEqual({ ok: emptyFound.ok, providers: emptyFound.providers, errors: emptyFound.errors, default: emptyFound.default }, { ok: true, providers: [], errors: [], default: HOST_SELECTION })
 })
 
-test('host routes: assessment follows host selection and inherits its effort; synthesis validates its explicit default low', async () => {
+test('host routes: both stages follow host selection and inherit its effort; a saved low is ignored', async () => {
   const first = makeCtx()
   const assessed = await resolveEditorialRoute(first.ctx, DEFAULT_EDITORIAL_SETTINGS.assessment.model, { stage: 'assessment' })
   assert.equal(assessed.ok, true, JSON.stringify(assessed))
@@ -329,14 +329,14 @@ test('host routes: assessment follows host selection and inherits its effort; sy
   assert.equal(first.calls.infos.length, 0)
 
   const second = makeCtx()
-  const written = await resolveEditorialRoute(second.ctx, DEFAULT_EDITORIAL_SETTINGS.synthesis.model, { stage: 'synthesis' })
+  const written = await resolveEditorialRoute(second.ctx, { provider: null, model: null, reasoningEffort: 'low' }, { stage: 'synthesis' })
   assert.equal(written.ok, true, JSON.stringify(written))
   assert.equal(written.source, 'host')
-  assert.equal(written.reasoningEffort, 'low')
-  assert.equal(written.effortSource, 'explicit')
-  assert.equal(written.inheritedFromHost, false)
-  assert.deepEqual(written.route, { provider: 'host', model: 'host-m', reasoningEffort: 'low' })
-  assert.deepEqual(second.calls.infos.map((row) => [row.provider, row.model]), [['host', 'host-m']])
+  assert.equal(written.reasoningEffort, 'medium', 'host-follow synthesis inherits the host current effort, not the saved legacy low')
+  assert.equal(written.effortSource, 'host')
+  assert.equal(written.inheritedFromHost, true)
+  assert.deepEqual(written.route, { provider: 'host', model: 'host-m', reasoningEffort: 'medium' })
+  assert.deepEqual(second.calls.infos, [], 'an inherited host effort needs no explicit model-catalog validation')
   assert.equal(second.calls.providers, 0)
   assert.equal(second.calls.stream.length, 0)
 
@@ -349,14 +349,14 @@ test('host routes: assessment follows host selection and inherits its effort; sy
   assert.equal(Object.hasOwn(plain.route, 'reasoningEffort'), false)
 })
 
-test('explicit effort null disables synthesis low and never inherits host effort, including on a custom route', async () => {
+test('host-follow ignores saved effort including explicit null; only a custom null effort becomes model-default', async () => {
   const { ctx, calls } = makeCtx()
-  const hostNoEffort = await resolveEditorialRoute(ctx, { provider: null, model: null, reasoningEffort: null }, { stage: 'synthesis' })
-  assert.equal(hostNoEffort.ok, true, JSON.stringify(hostNoEffort))
-  assert.equal(hostNoEffort.source, 'host')
-  assert.equal(hostNoEffort.reasoningEffort, null)
-  assert.equal(hostNoEffort.effortSource, 'model-default')
-  assert.equal(Object.hasOwn(hostNoEffort.route, 'reasoningEffort'), false)
+  const hostStoredNull = await resolveEditorialRoute(ctx, { provider: null, model: null, reasoningEffort: null }, { stage: 'synthesis' })
+  assert.equal(hostStoredNull.ok, true, JSON.stringify(hostStoredNull))
+  assert.equal(hostStoredNull.source, 'host')
+  assert.equal(hostStoredNull.reasoningEffort, 'medium')
+  assert.equal(hostStoredNull.effortSource, 'host')
+  assert.deepEqual(hostStoredNull.route, { provider: 'host', model: 'host-m', reasoningEffort: 'medium' })
 
   const custom = await resolveEditorialRoute(ctx, { provider: 'alt', model: 'alt-m' }, { stage: 'assessment' })
   assert.equal(custom.ok, true, JSON.stringify(custom))
@@ -376,9 +376,15 @@ test('custom routes must be advertised and explicit efforts must exist on the re
   const { ctx, calls } = makeCtx()
   const customSynthesis = await resolveEditorialRoute(ctx, { provider: 'synth', model: 'synth-m' }, { stage: 'synthesis' })
   assert.equal(customSynthesis.ok, true, JSON.stringify(customSynthesis))
-  assert.deepEqual(customSynthesis.route, { provider: 'synth', model: 'synth-m', reasoningEffort: 'low' })
-  assert.equal(customSynthesis.effortSource, 'explicit')
+  assert.deepEqual(customSynthesis.route, { provider: 'synth', model: 'synth-m' }, 'a custom route without an explicit effort uses the model default')
+  assert.equal(customSynthesis.effortSource, 'model-default')
   assert.equal(customSynthesis.source, 'custom')
+
+  const customLow = await resolveEditorialRoute(ctx, { provider: 'synth', model: 'synth-m', reasoningEffort: 'low' }, { stage: 'synthesis' })
+  assert.equal(customLow.ok, true, JSON.stringify(customLow))
+  assert.deepEqual(customLow.route, { provider: 'synth', model: 'synth-m', reasoningEffort: 'low' }, 'an explicit custom effort is still honored when advertised')
+  assert.equal(customLow.effortSource, 'explicit')
+  assert.equal(customLow.source, 'custom')
 
   const high = await resolveEditorialRoute(ctx, { provider: 'alt', model: 'alt-m', reasoningEffort: 'high' }, { stage: 'assessment' })
   assert.equal(high.ok, true, JSON.stringify(high))
@@ -467,7 +473,7 @@ test('validateEditorialProfilePatch checks model/effort patches after merging wi
 
   const follow = await validateEditorialProfilePatch({ assessment: { model: { provider: null, model: null } } }, ctx, { base })
   assert.equal(follow.ok, true, JSON.stringify(follow))
-  assert.deepEqual(follow.profiles.assessment, { provider: 'host', model: 'host-m', reasoningEffort: 'high', source: 'host' }, 'switching to host keeps the explicitly saved effort sibling; only an untouched/null effort inherits the host selection')
+  assert.deepEqual(follow.profiles.assessment, { provider: 'host', model: 'host-m', reasoningEffort: 'medium', source: 'host' }, 'switching to host follows the host-selected effort; a stored custom effort is ignored while provider/model are null')
 })
 
 test('validateEditorialProfilePatch returns the resolver reason and never requires host services for prompt-only patches', async () => {
@@ -726,3 +732,38 @@ test('editorialRuntimeInfo reports unavailable stages and team mode without fall
   assert.equal(custom.capabilities.web.available, false)
 })
 
+test('host-follow synthesis inherits the host effort even when the host model does not advertise low; explicit custom low still fails', async () => {
+  const changed = makeCtx({ selection: { provider: 'host', model: 'host-m', reasoningEffort: 'high' }, efforts: { 'host/host-m': ['high', 'xhigh', 'max'] } })
+  const resolved = await resolveEditorialRoute(changed.ctx, { provider: null, model: null, reasoningEffort: 'low' }, { stage: 'synthesis' })
+  assert.equal(resolved.ok, true, JSON.stringify(resolved))
+  assert.equal(resolved.reasoningEffort, 'high')
+  assert.equal(resolved.effortSource, 'host')
+  assert.equal(resolved.inheritedFromHost, true)
+  assert.equal(resolved.fallbackFrom, undefined)
+  assert.deepEqual(resolved.route, { provider: 'host', model: 'host-m', reasoningEffort: 'high' }, 'the saved legacy low is never sent; the host current effort is used')
+  assert.equal(changed.calls.stream.length, 0)
+
+  const info = await editorialRuntimeInfo(changed.ctx, { editorial: { synthesis: { tier: 'web', model: { provider: null, model: null, reasoningEffort: 'low' } } } })
+  const stage = info.capabilities.stages.synthesis
+  assert.equal(stage.available, true)
+  assert.equal(stage.reasoningEffort, 'high')
+  assert.equal(stage.effortSource, 'host')
+  assert.equal(stage.inheritedFromHost, true)
+  assert.equal(stage.fallbackFrom, undefined)
+  assert.equal(stage.fallbackNote, undefined)
+  assert.deepEqual(info.settings.synthesis.model, { provider: null, model: null, reasoningEffort: 'low' }, 'the saved legacy value is reported but ignored while following host')
+
+  const noEffort = makeCtx({ selection: { provider: 'host', model: 'host-m' }, efforts: { 'host/host-m': ['high'] } })
+  const omitted = await resolveEditorialRoute(noEffort.ctx, { provider: null, model: null, reasoningEffort: 'low' }, { stage: 'synthesis' })
+  assert.equal(omitted.ok, true, JSON.stringify(omitted))
+  assert.equal(omitted.reasoningEffort, null)
+  assert.equal(omitted.effortSource, 'model-default')
+  assert.equal(Object.hasOwn(omitted.route, 'reasoningEffort'), false, 'without a host-selected effort the field is omitted so the model default applies')
+
+  const custom = await resolveEditorialRoute(changed.ctx, { provider: 'alt', model: 'alt-m', reasoningEffort: 'low' }, { stage: 'synthesis' })
+  assert.equal(custom.ok, false)
+  assert.equal(custom.code, 'EDITORIAL_EFFORT_UNSUPPORTED')
+  const customAssessment = await resolveEditorialRoute(changed.ctx, { provider: 'alt', model: 'alt-m', reasoningEffort: 'low' }, { stage: 'assessment' })
+  assert.equal(customAssessment.ok, false)
+  assert.equal(customAssessment.code, 'EDITORIAL_EFFORT_UNSUPPORTED')
+})

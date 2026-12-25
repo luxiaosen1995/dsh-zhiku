@@ -10,8 +10,12 @@ test('agent tool vocabulary: no global tool; every plugin tool including status 
   assert.equal(SCOPED_TOOL_NAMES.includes('bili_notes.status'), true)
   assert.equal(new Set(TOOL_NAMES).size, TOOL_NAMES.length)
   assert.deepEqual([...TOOL_NAMES].sort(), [...GLOBAL_TOOL_NAMES, ...SCOPED_TOOL_NAMES].sort())
-  assert.equal(TOOL_NAMES.length, 12)
-  assert.equal(SCOPED_TOOL_NAMES.length, 12)
+  assert.equal(TOOL_NAMES.length, 15)
+  assert.equal(SCOPED_TOOL_NAMES.length, 15)
+  for (const name of ['bili_notes.settings', 'bili_notes.account', 'bili_notes.library']) {
+    assert.equal(TOOL_NAMES.includes(name), true)
+    assert.equal(SCOPED_TOOL_NAMES.includes(name), true)
+  }
 })
 
 test('HTTP actions are a unique allowlist including all public editorial read/write names', () => {
@@ -58,7 +62,7 @@ test('settings defaults and editorial threshold boundaries are executable', () =
   // New per-stage defaults: follow the host model by default, no team run,
   // no custom prompt override.
   assert.deepEqual(editorial.assessment.model, { provider: null, model: null, reasoningEffort: null })
-  assert.deepEqual(editorial.synthesis.model, { provider: null, model: null, reasoningEffort: 'low' })
+  assert.deepEqual(editorial.synthesis.model, { provider: null, model: null, reasoningEffort: null })
   assert.equal(editorial.assessment.teamCollaboration, false)
   assert.equal(editorial.synthesis.teamCollaboration, false)
   assert.deepEqual(editorial.assessment.prompt, { system: null, user: null })

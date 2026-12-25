@@ -1154,13 +1154,16 @@ test('SEC-02: a not-yet-bound host suspends scoped tools until services appear',
   scope.lateBind()
 
   assert.deepEqual(scope.activeNames(), [
+    'bili_notes.account',
     'bili_notes.catalog',
     'bili_notes.conventions',
     'bili_notes.folders',
     'bili_notes.kb_search',
+    'bili_notes.library',
     'bili_notes.poll',
     'bili_notes.rule',
     'bili_notes.run',
+    'bili_notes.settings',
     'bili_notes.skills',
     'bili_notes.status',
     'bili_notes.templates',

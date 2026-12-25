@@ -17,7 +17,7 @@ import { editorialTeamCapability, TEAM_UNAVAILABLE_CODE } from './team-runner.js
 export const EDITORIAL_STAGES = Object.freeze(['assessment', 'synthesis'])
 export const STAGE_DEFAULTS = Object.freeze({
   assessment: Object.freeze({ reasoningEffort: null }),
-  synthesis: Object.freeze({ reasoningEffort: 'low' }),
+  synthesis: Object.freeze({ reasoningEffort: null }),
 })
 export const MAX_MODEL_ID_LENGTH = 256
 export const MAX_EFFORT_ID_LENGTH = 64
@@ -33,7 +33,7 @@ export const DEFAULT_EDITORIAL_SETTINGS = Object.freeze({
   synthesis: Object.freeze({
     enabled: true,
     tier: 'basic',
-    model: Object.freeze({ provider: null, model: null, reasoningEffort: 'low' }),
+    model: Object.freeze({ provider: null, model: null, reasoningEffort: null }),
     teamCollaboration: false,
     prompt: Object.freeze({ system: null, user: null }),
   }),
@@ -364,9 +364,12 @@ function routeProfile(raw, stage) {
 
 /**
  * Resolve one stage's effective route. A null provider/model follows the host's
- * selected default. An assessment with a null effort inherits the host-selected
- * effort; otherwise null means no explicit effort (the model default). Every
- * custom route and every explicit effort is checked against host metadata.
+ * selected model AND effort: both stages inherit the host current effort (or
+ * omit the field when the host selection has none, letting the model use its
+ * default). Saved reasoningEffort under a host-following profile is ignored so
+ * an old/global default (for example the historical synthesis low) can never
+ * be sent to a host model that does not support it. Only a custom route's
+ * explicit effort is validated against the advertised model metadata.
  */
 export async function resolveEditorialRoute(ctx, rawProfile, { stage = 'assessment', signal } = {}) {
   if (!EDITORIAL_STAGES.includes(stage)) return failure('INVALID_EDITORIAL_STAGE', '未知的编辑阶段：' + String(stage))
@@ -409,19 +412,20 @@ export async function resolveEditorialRoute(ctx, rawProfile, { stage = 'assessme
     }
   }
 
-  let inheritedEffort = null
+  // Host-following is all-or-nothing: both stages use the host's selected
+  // effort, never a stored stage default. The host already validated its own
+  // selection, so only a custom route's explicit effort is checked here.
   let effort = null
   let effortSource = 'model-default'
-  if (profile.explicitEffort !== null) {
+  if (source === 'host') {
+    const selected = hostDefaultSelection(ctx)
+    const hostEffort = selected?.reasoningEffort ?? null
+    if (hostEffort) { effort = hostEffort; effortSource = 'host' }
+  } else if (profile.explicitEffort !== null) {
     effort = profile.explicitEffort
     effortSource = 'explicit'
-  } else if (source === 'host' && stage === 'assessment') {
-    const selected = hostDefaultSelection(ctx)
-    inheritedEffort = selected?.reasoningEffort ?? null
-    if (inheritedEffort) { effort = inheritedEffort; effortSource = 'host' }
   }
 
-  // An effort inherited from the host's own selection was already validated there.
   if (effort && effortSource === 'explicit') {
     if (typeof llm.resolveModelInfo !== 'function') {
       return failure('EDITORIAL_EFFORT_UNSUPPORTED', `宿主不公开 ${provider} / ${model} 的推理等级信息，无法验证 reasoningEffort=${effort}。`, { stage, provider, model })
@@ -438,7 +442,7 @@ export async function resolveEditorialRoute(ctx, rawProfile, { stage = 'assessme
   const route = { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
   return {
     ok: true, stage, source, route, provider, model,
-    reasoningEffort: effort, effortSource, inheritedFromHost: inheritedEffort !== null,
+    reasoningEffort: effort, effortSource, inheritedFromHost: source === 'host' && effort !== null,
     followsHost: source === 'host',
   }
 }
@@ -562,6 +566,7 @@ export async function editorialRuntimeInfo(ctx, config = {}, { signal } = {}) {
         ...base, available: true, source: resolved.source,
         provider: resolved.provider, model: resolved.model,
         reasoningEffort: resolved.reasoningEffort, effortSource: resolved.effortSource,
+        ...(resolved.inheritedFromHost ? { inheritedFromHost: true } : {}),
         profileFingerprint: editorialStageProfileFingerprint(stage, settings, resolved),
       }
     } else {

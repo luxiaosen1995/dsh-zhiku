@@ -131,7 +131,9 @@ test('get_ai_settings exposes full read-only defaults, host catalog and per-stag
     assert.equal(data.settings[stage].prompt.system, null, 'null means use the complete default template')
     assert.equal(data.settings[stage].prompt.user, null)
   }
-  assert.equal(data.settings.synthesis.model.reasoningEffort, 'low')
+  assert.equal(data.settings.synthesis.model.reasoningEffort, null, 'default synthesis effort is unspecified so host-follow inherits the host effort')
+  assert.equal(data.stages.synthesis.reasoningEffort, 'low', 'the fixture host selection is low, inherited as effortSource host')
+  assert.equal(data.stages.synthesis.effortSource, 'host')
   assert.equal(data.settings.assessment.model.reasoningEffort, null)
   assert.equal(data.capabilities.teamCollaboration.available, false)
   assert.equal(data.capabilities.teamCollaboration.permission, undefined)

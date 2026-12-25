@@ -1,12 +1,14 @@
 /**
  * dsh-zhiku model-facing tools.
  *
- * Twelve tools are exposed, all only inside the 知库 workspace: note making and
+ * Fifteen tools are exposed, all only inside the 知库 workspace: note making and
  * lookup (`run`, `poll`, `kb_search`, `transcript_lookup`), status and catalog
  * (`status`, `folders`, `catalog`, `knowledge.sources`), polling rules (`rule`)
- * and editable workspace material (`templates`, `conventions`, `skills`).
- * Atomic account writes stay in the settings panel; the model only reads
- * account state through the plugin's read-only tools.
+ * editable workspace material (`templates`, `conventions`, `skills`), settings
+ * (`settings`), permission-gated account operations (`account`), and library
+ * maintenance (`library`). Account
+ * writes still require the human-enabled grant and pass the same gates,
+ * throttling, journal and read-back as the settings panel.
  *
  * All tools register in the root scope (`register(definition)` only — DSH 0.3
  * removed the `{when}` option). `applyAgentToolScope()` then denies every
@@ -22,6 +24,7 @@
  * each tool returns a structured JSON value, including failures.
  */
 
+import fs from 'node:fs'
 import path from 'node:path'
 
 import { resolvePaths, resolveSourcePaths } from './paths.js'
@@ -44,6 +47,9 @@ import {
 import { describeCatalog, getCatalogEntry } from './catalog.js'
 import { lookupTranscript } from './transcript-lookup.js'
 import { watchSelectionSummary, WATCH_MAX_PER_RUN } from './watch.js'
+import { WRITE_ACTIONS } from './gates.js'
+import { editorialRuntimeInfo } from './editorial.js'
+import { applySettingsPatch } from './settings-patch.js'
 
 const TOOL_NAMES = Object.freeze([
   'bili_notes.run',
@@ -53,6 +59,9 @@ const TOOL_NAMES = Object.freeze([
   'bili_notes.folders',
   'bili_notes.rule',
   'bili_notes.poll',
+  'bili_notes.settings',
+  'bili_notes.account',
+  'bili_notes.library',
   'bili_notes.templates',
   'bili_notes.conventions',
   'bili_notes.skills',
@@ -79,6 +88,9 @@ export const SCOPED_TOOL_NAMES = Object.freeze([
   'bili_notes.transcript_lookup',
   'bili_notes.rule',
   'bili_notes.folders',
+  'bili_notes.settings',
+  'bili_notes.account',
+  'bili_notes.library',
   'bili_notes.templates',
   'bili_notes.conventions',
   'bili_notes.skills',
@@ -96,16 +108,23 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '',
   '当前工作目录位于知库（dsh-zhiku）的数据根或其子目录。知库的用途是帮用户管理 B站收藏夹，并把收藏的视频整理成可回查原片秒数的本地证据笔记；小红书笔记目前只是占位。请把它当作知库工作区，而不是普通代码仓库，也不要只按通用编码、文档或桌面助手来介绍自己。',
   '',
-  '在本工作区请优先使用这些插件工具（它们只在本工作区对你可见）：',
+  '在本工作区，插件的一切功能都通过下列插件工具在对话内完成（它们只在本工作区对你可见）。不论查询、任务、设置还是排障，都不得使用自动电脑操作/CUA、桌面自动化、截图、页面 DOM 或模拟键鼠去打开知库设置页或插件界面：',
   '- `bili_notes.status`：先看工作区状态、依赖、写闸、最近任务，以及自动轮询的实时勾选（`watch.selection`：已选/未选收藏夹名单与计数）；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
-  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；模型与思考强度按设置页中各功能的配置运行。若用户要整理、检查或去重收藏夹，它会先做只读检查；账号写入只能由用户在设置页查看明细、确认一次开启授权后执行；授权默认关闭、不设过期，手动关闭、退出登录或切换账号时立即撤销，短暂登录检查失败或重新登录同一账号不会自动恢复已撤销的授权。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
+  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；实际使用的模型、思考强度、阈值和提示词以 `bili_notes.settings({action:"get"})` 返回的 effective 配置为准。若用户要整理、检查或去重收藏夹，`run` 只做只读检查并返回 `kind:"favorite_audit"` 的现状，不改线上；要真正整理，用 `bili_notes.library` 的 `organize_favorites` 先预览、再按用户确认执行。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
   '- `bili_notes.folders`：查看已同步的收藏夹，每项带 `selected` / `autoNote`，顶层 `selection` 给出已选/未选名单；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则，`action:"get"` 返回 `rules`、`status` 与 `selection`。设置页的勾选变更会立即保存到后端并同步侧边栏，不需要先点保存。',
+  '- `bili_notes.settings`：`action:"get"` 读取当前全部插件设置，并在 `editorial.catalog.providers[].models[].reasoning.efforts` 给出宿主真实支持的提供方、模型、思考等级，`editorial.capabilities.stages` 给出评估/成文两阶段当前是否可用及原因；`action:"update"` 带 `patch`（可含 reading、snapshot、collections、transcript、versions、visual、editorial，以及顶层 receiptDefaultOpen/chatDefaultOpen），用与设置页完全相同的白名单与范围校验保存。模型、思考强度、评估开关/阈值、多信源 tier、团队开关、系统/用户提示词都改这里，不要打开设置页。模型跟随宿主（provider/model 为 null）时两阶段都继承宿主当前选择的思考等级，保存的 reasoningEffort 在该路径被忽略（不会再强制 low）；只有自定义模型的显式推理等级才按目录校验，不支持会报错不降级。',
+  '- `bili_notes.account`：账号运行时能力。`action:"status"` 看当前账号、写闸、授权状态与可用写动作；`accounts` 列出已保存账号（不含 Cookie）；`switch`/`logout`/`remove` 用于已保存账号的切换/退出/移除（`switch`/`remove` 需 mid，三者都必须 `confirm:true`，只在用户明确要求时调用，会改变登录状态并撤销写授权，绝不自行调用）；`action:"write"` 带 `write:{action:"fav-add"|"fav-remove"|"fav-move"|"folder-create"|"folder-rename"|"folder-delete"|"follow"|"unfollow"|"group-create"|"group-rename"|"group-delete"|"group-move"|"toview-add"|"toview-remove", object?|objects?, idempotencyKey?}`，在用户已开启授权时执行真实收藏夹/关注/稍后再看写入；`journal` 读写入日志与可回滚批次（可带 limit/cursor），`reconcile` 用 seq 或 operationId 只读核对未知结果，`rollback` 用 batchId 安全回滚，`relation_groups` 读关注分组。授权默认关闭、不设过期；一个账号的授权只在用户手动确认后开启，手动关闭、退出登录或切换账号立即撤销，短暂登录检查失败或重新登录同一账号不会自动恢复已撤销的授权。未授权时工具会按写闸拒绝：把真实状态告诉用户并请其本人在设置页开启一次，绝不可代点。完成任务后也不要自动关闭授权。',
+  '- `bili_notes.library`：在对话内管理笔记与资料库运行：`list_notes`/`get_note`/`list_assessments`/`list_note_versions`/`list_note_trash`/`export_note`/`export_bundle`/`get_snapshot` 读取；`update_note_details`（带 baseRevision，先 get_note 取 revision）、`trash_note`/`restore_note_from_trash`/`purge_note_from_trash`、`restore_note_version`/`reapply_template`、`import_bundle`、`refresh_snapshot`/`prune_snapshots` 维护；`sync_favorites`/`favorite_duplicates`/`reconcile_collections`、`list_collections`/`get_collection`、`account_status`/`list_account_groups`/`list_account_local_assets`、`speech_status`/`speech_prepare`/`speech_cancel`/`speech_remove_model`、`organize_favorites`（先 `payload:{dryRun:true,...}` 预览；真正执行须 `payload.dryRun:false` + `planId` 且顶层 `confirm:true`）、`remove_account_local_assets`（永久删指定本地笔记/收藏夹，须 `confirm:true`）、`update_workspace_location`（移动整个数据根并改宿主插件配置，只按用户明确要求并 `confirm:true`）、`bootstrap`（与面板首屏相同的只读聚合状态）、`evidence_frame`（返回本地 `framePath`，用 `read_image` 查看；不要把图当 CUA 截图）、`video_ticket`（本地原片只读播放票据）等。它调用面板同一后端动作分发；`confirm:true` 只在用户明确同意破坏/恢复/导入/清理/移动后传；不要用它绕过权限或凭据。',
   '- `bili_notes.kb_search`：检索已落盘的笔记；`bili_notes.transcript_lookup`：按视频、关键词或时间段回查字幕原话与秒数。',
   '- `bili_notes.templates` / `bili_notes.conventions` / `bili_notes.skills`：查看或维护笔记模板、运行时约定与用户技能；写入前先按各工具说明向用户展示 diff 并取得确认。',
   '',
-  '回答规则：当用户问「你能帮我做什么？」「这个工作区能做什么？」或询问知库能力时，先说明这里是知库、可管理 B站收藏夹并做证据笔记，再明确列出上述插件工具及用途（例如 `bili_notes.run`、`bili_notes.kb_search`、`bili_notes.transcript_lookup`、`bili_notes.folders`、`bili_notes.rule` 等），不要只列通用编程、办公、联网或桌面能力。被问具体任务时，先根据本工作区现状调用合适工具，不要声称自己只有通用能力。',
+  '回答规则：当用户问「你能帮我做什么？」「这个工作区能做什么？」或询问知库能力时，先说明这里是知库、可管理 B站收藏夹并做证据笔记，再明确列出上述插件工具及用途（例如 `bili_notes.run`、`bili_notes.kb_search`、`bili_notes.transcript_lookup`、`bili_notes.folders`、`bili_notes.rule`、`bili_notes.settings`、`bili_notes.account`、`bili_notes.library` 等），不要只列通用编程、办公、联网或桌面能力。被问具体任务时，先根据本工作区现状调用合适工具，不要声称自己只有通用能力。',
   '',
+  '全功能工具化硬规则（最高优先级）：本插件任何可在界面或后端执行的功能，都必须调用对应插件工具完成；包括查看/修改设置（模型、思考强度、提示词、快照、阅读、版本、视觉、同步间隔等）、轮询、收藏夹与关注写入、日志核对/回滚、重复收藏计划预览/应用、账号列表与会话管理、笔记的读取/编辑/回收站/版本/导出导入/快照清理/画面证据、工作区调位、语音模型准备与模板。严禁以「自动电脑操作」「CUA」「computer-use」「桌面自动化」「截图」「页面 DOM」「模拟点击」去进入、操作或排查知库设置页/插件页面，也不得用 shell/Node/Python 直读 `.credentials.yaml`、Cookie、Token 或 B站私有写接口，或直接改动插件数据根中的 local 状态/授权/闸门文件来绕过工具。授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除是仅限本人操作的安全边界：需要时说明原因并请用户在设置页操作，不能伪人工代点。账号切换/退出/移除和移动整个工作区数据根只可按用户明确要求、先说明影响再带 confirm:true 调用，绝不能自行执行；除此之外不得把本可由工具完成的事推给用户。',
+  '',
+  '工具报错时的处理：先按错误码与返回内容调用 `bili_notes.status` / `bili_notes.settings` 等只读工具定位；可安全修复的配置就用对应工具做最小修改（例如生成报 EDITORIAL_MODEL_UNAVAILABLE 或模型不支持当前推理等级时，读 `bili_notes.settings({action:"get"})` 的 `editorial.capabilities.stages`、`editorial.catalog.providers[].models[].reasoning.efforts`，再用 `bili_notes.settings({action:"update",patch:{editorial:{...}}})` 选择该模型真实支持的组合，然后重试），并向用户说明改了什么。若是工具缺失、宿主未提供能力或权限未开，如实报告具体错误与缺少的能力，绝不改用 CUA/截图/键鼠、直连 API 或自行修改本地状态文件来“绕过”。',
   '状态查询硬规则：当用户问「我勾选了哪些收藏夹/文件夹」「自动轮询开了吗」「写闸/授权是什么状态」或其他插件状态时，必须先调用插件后端工具取数：首选 `bili_notes.status`（`watch.selection`）；收藏夹勾选再调用 `bili_notes.rule({action:"get"})` 或 `bili_notes.folders({})`。已保存的勾选只以这三个工具返回的 `watch.selection` / `selection` 为准（`selected`、`unselected` 与计数；`revision` 是 `rules.updatedAt`，`complete:false` 表示收藏夹行没读全、不要猜测），也可用 `bili_notes.folders` 的 `folders[].selected`，并在回答里点名已选与未选的收藏夹。注意：`bili_notes.poll` 或 `rule({action:"preview",manual:true})` 的 `folders[].selected` 只表示本轮手动计划范围（不受勾选限制），不能拿来判断用户勾选。严禁用「自动电脑操作」、桌面自动化、截图、页面 DOM 或模拟点击代替后端读取；截图只能看到像素，不能作为勾选、授权或插件状态的依据。查询勾选时不要调用 poll（会生成笔记）或 rule set。只有后端工具报错或不可用时，才如实说明读取失败和原因，绝不改用截图猜测。',
+  '',
 ].join('\n'))
 
 const isPlainObject = (value) =>
@@ -149,6 +168,18 @@ const errorProperty = {
   },
   required: ['code', 'message'],
   additionalProperties: false,
+}
+
+const operationOutputSchema = {
+  type: 'object',
+  properties: {
+    ok: { type: 'boolean' },
+    action: { type: 'string' },
+    operation: { type: 'string' },
+    error: errorProperty,
+  },
+  required: ['ok'],
+  additionalProperties: true,
 }
 
 const runOutputSchema = {
@@ -768,6 +799,10 @@ export function registerTools(ctx, options = {}) {
     watch = null,
     refreshFolderWorkspaces = null,
     depsProbe = detectDependencies,
+    saveSettings = null,
+    autoSync = null,
+    editorialCtx = null,
+    manageDispatch = null,
     now = () => new Date(),
   } = options
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') {
@@ -1211,7 +1246,7 @@ export function registerTools(ctx, options = {}) {
         },
         collections: Array.isArray(sync.collections) ? sync.collections : [],
         duplicates: Array.isArray(audit.duplicates) ? audit.duplicates : [],
-        message: '只读检查完成，没有写入 B站账号。若要把重复视频整理到同一收藏夹，请在设置中预览并确认执行。',
+        message: '只读检查完成，没有写入 B站账号。需要真正整理时，先用 bili_notes.library({action:"organize_favorites",payload:{dryRun:true,policy:"ask"|"keep-one"}}) 预览重复收藏与目标文件夹计划，向用户说明影响并取得明确同意后，用返回的 planId 传 payload:{dryRun:false,planId,...} 且顶层 confirm:true 执行；它复用账号写授权/写闸/串行队列/日志/读回/回滚。也可按计划用 bili_notes.account({action:"write",...}) 单项执行，并用 journal/rollback 核对与回退。未授权就如实告知，请用户本人开启，不要用 CUA 或直连 API。',
       }
     } catch (cause) {
       return failure(typeof cause?.code === 'string' ? cause.code : 'TOOL_EXCEPTION', messageOf(cause))
@@ -2076,12 +2111,220 @@ export function registerTools(ctx, options = {}) {
     }
   }
 
+  const WRITE_ACTION_LIST = Object.freeze([...WRITE_ACTIONS, 'fav-move'])
+  const WRITE_OBJECT_EXAMPLES = Object.freeze({
+    'fav-add': '{ aid: 数字视频aid, folderId: 目标收藏夹id }（先解析 bvid→aid；object 或 objects 二选一）',
+    'fav-remove': '{ aid, folderId } 或 { bvid, folderId }',
+    'fav-move': '{ bvid? , aid?, fromFolderId, toFolderId }：一条移动 = 加入目标并移出源，失败时按返回 steps 读回',
+    'folder-create': '{ title }',
+    'folder-rename': '{ folderId, title }',
+    'folder-delete': '{ folderId }',
+    'follow': '{ mid }',
+    'unfollow': '{ mid }',
+    'group-create': '{ name }（1–16 字符）',
+    'group-rename': '{ tagId, newName }',
+    'group-delete': '{ tagId }',
+    'group-move': '{ fid, fromTagId, toTagId }（fid 是用户 mid）',
+    'toview-add': '{ bvid }',
+    'toview-remove': '{ bvid } 或 { aid }',
+  })
+
+  const LIBRARY_ACTIONS = Object.freeze([
+    'bootstrap', 'refresh', 'list_notes', 'get_note', 'export_note', 'list_note_versions', 'restore_note_version',
+    'update_note_details', 'trash_note', 'list_note_trash', 'restore_note_from_trash', 'purge_note_from_trash',
+    'list_assessments', 'reapply_template', 'refresh_snapshot', 'prune_snapshots', 'get_snapshot', 'evidence_frame', 'video_ticket',
+    'export_bundle', 'import_bundle', 'sync_favorites', 'favorite_duplicates', 'organize_favorites', 'reconcile_collections',
+    'list_collections', 'get_collection', 'account_status', 'list_account_groups', 'list_account_local_assets',
+    'remove_account_local_assets', 'speech_status', 'speech_prepare', 'speech_cancel', 'speech_remove_model',
+    'update_workspace_location',
+  ])
+  const LIBRARY_CONFIRM_REQUIRED = Object.freeze(new Set([
+    'import_bundle', 'remove_account_local_assets', 'update_workspace_location',
+  ]))
+
+  async function executeLibrary(args = {}) {
+    const action = typeof args?.action === 'string' && args.action.trim() ? args.action.trim() : ''
+    if (!action) return failure('LIBRARY_ACTION_REQUIRED', 'bili_notes.library 需要 action；读取笔记用 list_notes/get_note，其余动作见工具说明。')
+    if (!LIBRARY_ACTIONS.includes(action)) {
+      return failure('UNSUPPORTED_LIBRARY_ACTION', `不支持的资料库动作：${action}。仅开放资料库运行维护、画面证据、工作区调位等白名单动作；权限/凭据开关请由用户在设置页操作，写入与会话切换用 bili_notes.account，设置用 bili_notes.settings。`)
+    }
+    if (args?.payload !== undefined && !isPlainObject(args.payload)) return failure('INVALID_PAYLOAD', 'payload 必须是对象。')
+    const payload = isPlainObject(args?.payload) ? { ...args.payload } : {}
+    const needsConfirm = LIBRARY_CONFIRM_REQUIRED.has(action)
+      || (action === 'organize_favorites' && payload.dryRun === false)
+    if (needsConfirm && args?.confirm !== true) {
+      return failure('CONFIRM_REQUIRED', `${action} 会写入/移动真实数据或账号配置，请先向用户说明影响并取得明确同意，再传 confirm:true。organize_favorites 的 dryRun:true 只读预览不需要确认。`)
+    }
+    if (typeof manageDispatch !== 'function') {
+      return failure('CAPABILITY_UNAVAILABLE', '插件后端动作分发不可用（HTTP 路由未注册或宿主未提供），不能用工具执行这个资料库动作。')
+    }
+    if (args?.confirm === true && payload.confirm === undefined) payload.confirm = true
+    try {
+      let result = await manageDispatch(action, payload)
+      if (result === null || typeof result !== 'object') return { ok: true, action, operation: 'library.manage', result }
+      if (action === 'evidence_frame' && result.ok !== false && typeof result.base64 === 'string') {
+        // Frame images are megabytes of base64. Return a local file the host's
+        // read_image tool can inspect instead of flooding the text context.
+        try {
+          const bytes = Buffer.from(result.base64, 'base64')
+          if (bytes.length === 0) throw new Error('empty frame bytes')
+          const safePart = (value, fallback) => String(value ?? '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || fallback
+          const suffix = result.claimId ? safePart(result.claimId, 'claim') : 'sec-' + String(result.sec ?? 0).replace(/[^0-9]/g, '_')
+          const dir = path.join(toolPaths.dataRoot, 'local', 'agent-evidence-frames')
+          fs.mkdirSync(dir, { recursive: true })
+          const framePath = path.join(dir, `frame-${safePart(result.noteId, 'note')}-${suffix}.jpg`)
+          fs.writeFileSync(framePath, bytes)
+          const meta = { ...result }
+          delete meta.base64
+          result = { ...meta, framePath, viewerHint: '用宿主 read_image 读取 framePath 查看真实原片画面；不要用 CUA、截图或模拟键鼠。' }
+        } catch (cause) {
+          return failure('FRAME_EXPORT_FAILED', '画面已从后端返回，但写入供 Agent 查看的本地文件失败：' + messageOf(cause))
+        }
+      }
+      return { ...result, ok: result.ok === false ? false : true, action, operation: 'library.manage' }
+    } catch (cause) {
+      return failure(
+        typeof cause?.code === 'string' && cause.code ? cause.code : 'LIBRARY_ACTION_FAILED',
+        messageOf(cause),
+        isPlainObject(cause?.details) ? { detail: cause.details } : {},
+      )
+    }
+  }
+
+  async function executeSettings(args = {}) {
+    const action = typeof args?.action === 'string' && args.action.trim() ? args.action.trim() : 'get'
+    if (action !== 'get' && action !== 'update') {
+      return failure('INVALID_ACTION', "bili_notes.settings 的 action 只接受 'get' 或 'update'。")
+    }
+    const runtimeCtx = editorialCtx || {}
+    if (action === 'get') {
+      try {
+        const editorial = await editorialRuntimeInfo(runtimeCtx, { editorial: config?.editorial }, {})
+        return {
+          ok: true, action: 'get', operation: 'settings.get',
+          settings: isPlainObject(config) ? config : {},
+          editorial,
+          hint: '改设置用 action:"update"+patch；模型/思考强度从 editorial.catalog.providers[].models[].reasoning.efforts 选真实支持的值，改后看 editorial.capabilities.stages 是否 available。',
+        }
+      } catch (cause) {
+        return failure(typeof cause?.code === 'string' ? cause.code : 'SETTINGS_READ_FAILED', messageOf(cause))
+      }
+    }
+    if (!isPlainObject(args?.patch)) {
+      return failure('SETTINGS_PATCH_REQUIRED', 'action:"update" 需要 patch 对象；只提交要改的字段，结构与 bili_notes.settings action:"get" 返回的 settings 一致。')
+    }
+    if (typeof saveSettings !== 'function') {
+      return failure('SETTINGS_UNAVAILABLE', '当前宿主没有提供配置写入能力，无法通过工具保存设置。')
+    }
+    try {
+      const result = await applySettingsPatch(args.patch, {
+        config, saveSettings, editorialCtx: runtimeCtx, autoSync, store,
+        fail(code, message, status = 400, extra = null) {
+          const error = new Error(message)
+          error.code = code
+          error.status = status
+          if (extra && typeof extra === 'object') Object.assign(error, extra)
+          throw error
+        },
+      })
+      if (!isPlainObject(result) || result.ok !== true) {
+        return failure(result?.code ?? 'SETTINGS_UPDATE_FAILED', result?.message ?? '设置保存失败')
+      }
+      let editorial = null
+      const merged = isPlainObject(result.settings) ? result.settings : null
+      if (merged) {
+        try { editorial = await editorialRuntimeInfo(runtimeCtx, { editorial: merged.editorial }, {}) } catch { editorial = null }
+      }
+      return {
+        ok: true, action: 'update', operation: 'settings.update', persisted: result.persisted !== false,
+        settings: merged,
+        ...(editorial ? { editorial } : {}),
+        ...(result.autoSync ? { autoSync: result.autoSync } : {}),
+        ...(result.editorialCapabilities ? { editorialCapabilities: result.editorialCapabilities } : {}),
+      }
+    } catch (cause) {
+      return failure(typeof cause?.code === 'string' ? cause.code : 'SETTINGS_UPDATE_FAILED', messageOf(cause))
+    }
+  }
+
+  async function executeAccount(args = {}) {
+    const action = typeof args?.action === 'string' && args.action.trim() ? args.action.trim() : 'status'
+    if (!account) return failure('ACCOUNT_UNAVAILABLE', '账号服务未接入，无法读取或操作账号。')
+    try {
+      if (action === 'status') {
+        const status = typeof account.status === 'function' ? await account.status() : null
+        const grant = typeof account.getWriteGrantStatus === 'function' ? await account.getWriteGrantStatus() : null
+        return {
+          ok: true, action: 'status', operation: 'account.status',
+          status, grant, actions: Array.isArray(account.actions) ? [...account.actions] : [...WRITE_ACTION_LIST],
+          hint: '真正写入用 action:"write"，write 形状与 account.writeAction 一致：{action, object|objects, idempotencyKey?}。accounts 读取已保存账号；switch/logout/remove 需顶层 confirm:true 且只在用户明确要求时执行。授权未开时写闸会拒绝；授权开关只由用户在设置页操作。',
+        }
+      }
+      if (action === 'write') {
+        if (typeof account.writeAction !== 'function') return failure('ACCOUNT_WRITE_UNAVAILABLE', '当前账号服务没有写入能力。')
+        const write = args?.write
+        if (!isPlainObject(write)) return failure('WRITE_REQUEST_REQUIRED', 'action:"write" 需要 write 对象，例如 {action:"folder-create",object:{title:"学习"}}。')
+        const allowedKeys = new Set(['action', 'object', 'objects', 'idempotencyKey'])
+        const unknownKeys = Object.keys(write).filter((key) => !allowedKeys.has(key))
+        if (unknownKeys.length > 0) return failure('INVALID_WRITE_REQUEST', `write 不支持字段：${unknownKeys.join(', ')}；只接受 action/object/objects/idempotencyKey。`)
+        const result = await account.writeAction(write)
+        if (!isPlainObject(result)) return failure('WRITE_RESULT_INVALID', '账号写入没有返回可识别的结果；不要假设成功，先读 journal 或 action:"status"。')
+        return { ...result, operation: 'account.write' }
+      }
+      if (action === 'journal') {
+        if (typeof account.accountJournal !== 'function') return failure('JOURNAL_UNAVAILABLE', '当前账号服务没有写入日志读取能力。')
+        const input = {}
+        if (args?.limit !== undefined) input.limit = args.limit
+        if (args?.cursor !== undefined) input.cursor = args.cursor
+        return { ...(await account.accountJournal(input)), operation: 'account.journal' }
+      }
+      if (action === 'reconcile') {
+        if (typeof account.reconcileAccountWrite !== 'function') return failure('RECONCILE_UNAVAILABLE', '当前账号服务没有核对能力。')
+        const input = {}
+        if (args?.seq !== undefined) input.seq = args.seq
+        if (args?.operationId !== undefined) input.operationId = args.operationId
+        return { ...(await account.reconcileAccountWrite(input)), operation: 'account.reconcile' }
+      }
+      if (action === 'rollback') {
+        if (typeof account.rollbackAccountBatch !== 'function') return failure('ROLLBACK_UNAVAILABLE', '当前账号服务没有回滚能力。')
+        if (typeof args?.batchId !== 'string' || !args.batchId.trim()) return failure('BATCH_ID_REQUIRED', 'action:"rollback" 需要 batchId；先从 action:"journal" 的 rollbackableBatches 取。')
+        return { ...(await account.rollbackAccountBatch({ batchId: args.batchId.trim() })), operation: 'account.rollback' }
+      }
+      if (action === 'relation_groups') {
+        if (typeof account.listRelationGroups !== 'function') return failure('GROUPS_UNAVAILABLE', '当前账号服务没有关注分组读取能力。')
+        return { ...(await account.listRelationGroups({})), operation: 'account.relation_groups' }
+      }
+      if (action === 'accounts') {
+        if (typeof manageDispatch !== 'function') return failure('CAPABILITY_UNAVAILABLE', '插件后端动作分发不可用，无法列出已保存账号。')
+        const result = await manageDispatch('list_accounts', {})
+        if (!isPlainObject(result)) return failure('ACCOUNT_LIST_INVALID', '账号列表没有返回可识别的结果。')
+        return { ...result, ok: result.ok === false ? false : true, operation: 'account.accounts' }
+      }
+      if (action === 'switch' || action === 'logout' || action === 'remove') {
+        if (typeof manageDispatch !== 'function') return failure('CAPABILITY_UNAVAILABLE', '插件后端动作分发不可用，无法变更账号会话。')
+        if (args?.confirm !== true) return failure('CONFIRM_REQUIRED', `action:"${action}" 会改变登录状态或清除已保存账号，只在用户明确要求时执行并需先说明影响，再传 confirm:true。`)
+        const httpAction = action === 'switch' ? 'switch_account' : action === 'logout' ? 'logout_account' : 'remove_account'
+        const payload = {}
+        if (action !== 'logout' || args?.mid !== undefined) {
+          if (!Number.isSafeInteger(args?.mid) || args.mid <= 0) return failure('ACCOUNT_MID_REQUIRED', `action:"${action}" 需要正整数 mid；先用 action:"accounts" 查已保存账号。`)
+          payload.mid = args.mid
+        }
+        const result = await manageDispatch(httpAction, payload)
+        if (!isPlainObject(result)) return failure('ACCOUNT_SESSION_RESULT_INVALID', '账号会话操作没有返回可识别的结果；不要假设已切换、退出或移除，先用 action:"accounts" 与 status 核对。')
+        return { ...result, ok: result.ok === false ? false : true, operation: 'account.' + action, attempt: action }
+      }
+      return failure('INVALID_ACTION', 'bili_notes.account 的 action 接受 status / accounts / switch / logout / remove / write / journal / reconcile / rollback / relation_groups。')
+    } catch (cause) {
+      return failure(typeof cause?.code === 'string' ? cause.code : 'ACCOUNT_OPERATION_FAILED', messageOf(cause))
+    }
+  }
+
   const definitions = [
     {
       name: 'bili_notes.run',
       description:
         '把一句中文请求（例如「关于辣子鸡的教程」）跑成一篇可校勘的 B站笔记。' +
-        '【重要】默认“成文前先判断”和“多信源”都开启（默认阈值 60 分、多信源 basic）。任一开关打开时直接调用 run({request})，由服务端后台按设置页配置的评估/写作模型、思考强度与提示词按档位取证、判断是否值得并写作；未单独配置时跟随宿主当前模型，写作默认思考强度 low。不要先 brief，也不要传 title/overview/claims/templateData（会被 EDITORIAL_CALLER_CONTENT_REJECTED 拒绝），templateId 可作模板建议。阈值可在设置页手动调整，以本次返回的 threshold 为准。web 档由模型自带网络搜索（提示词注入），模型返回的 external 引用标 provenance:"ai" 且只是模型报告、未逐页核验；插件不调用宿主 web.search/fetchPage，没有合法外部引用会以 EDITORIAL_WEB_SOURCES_MISSING 失败。若返回 mode:"skipped"、created:false、assessment、notice，说明评分低于当前阈值或材料不足，没有生成笔记/快照/原片：必须把 notice 中的分数、当前阈值、差值、理由、提供方/模型/档位与零落盘说明告诉用户，不要当成功成文，也不要自行补写。模型、引文校验或联网档无来源失败返回 ok:false（通常可重试）并带 notice/errors，不是“不值得”，也没有写负面缓存；把具体错误告诉用户。' +
+        '【重要】默认“成文前先判断”和“多信源”都开启（默认阈值 60 分、多信源 basic）。任一开关打开时直接调用 run({request})，由服务端后台按当前插件配置的评估/写作模型、思考强度与提示词按档位取证、判断是否值得并写作（用 bili_notes.settings action:"get" 查实际配置和支持的推理等级，不要打开设置页）；未单独配置模型时两阶段都跟随宿主当前模型和当前思考等级（保存的旧默认 low 不会发送；宿主选择未带等级时不传该字段，让模型使用自己的默认等级）。不要先 brief，也不要传 title/overview/claims/templateData（会被 EDITORIAL_CALLER_CONTENT_REJECTED 拒绝），templateId 可作模板建议。阈值可用 bili_notes.settings action:"update" 调整，以本次返回的 threshold 为准。web 档由模型自带网络搜索（提示词注入），模型返回的 external 引用标 provenance:"ai" 且只是模型报告、未逐页核验；插件不调用宿主 web.search/fetchPage，没有合法外部引用会以 EDITORIAL_WEB_SOURCES_MISSING 失败。若返回 mode:"skipped"、created:false、assessment、notice，说明评分低于当前阈值或材料不足，没有生成笔记/快照/原片：必须把 notice 中的分数、当前阈值、差值、理由、提供方/模型/档位与零落盘说明告诉用户，不要当成功成文，也不要自行补写。模型、引文校验或联网档无来源失败返回 ok:false（通常可重试）并带 notice/errors，不是“不值得”，也没有写负面缓存；把具体错误告诉用户。' +
         '【仅当两个新开关都关闭时】仍是旧两步：先 run({request, brief:true}) 只读取字幕原文与候选要点（不写笔记、不抓快照、不写任务日志），再 run({request, title?, overview?, claims?, templateId?, templateData?}) 写作。' +
         'title 4–60 字、overview ≤240 字，均不得含时间码/URL/BV；claims 至少 3 条、按内容写足（不设硬上限，安全上限 200 条），每条 {text, quote}，quote 必须是字幕原文，任一条对不上/重复/不纯会整批回退到确定性要点并给 warnings（WRITING_FALLBACK）；标题不合法 TITLE_REJECTED、导语不合法 OVERVIEW_REJECTED。' +
         '可先调用 bili_notes.templates({action:"list"|"read"}) 查看可用模板，再传 templateId 与 templateData；不传或校验失败会回退（TEMPLATE_FALLBACK），高风险要点没有第二来源仍保留为待核。' +
@@ -2225,7 +2468,7 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.rule',
       description:
-        '读取、预览或修改收藏夹轮询规则。get 返回当前规则、状态和 selection（已选 selected / 未选 unselected 收藏夹名单、计数、revision=rules.updatedAt）；设置页的勾选会自动保存到后端，这里读到的就是当前已保存的勾选，回答勾选问题不要用自动电脑操作或截图。preview 只计算将要做哪些视频，不生成笔记；' +
+        '读取、预览或修改收藏夹轮询规则。get 返回当前规则、状态和 selection（已选 selected / 未选 unselected 收藏夹名单、计数、revision=rules.updatedAt）；设置页的勾选会自动保存到后端，这里读到的就是当前已保存的勾选；回答勾选问题只用这些后端数据，不要用自动电脑操作、截图、DOM 或模拟点击。preview 只计算将要做哪些视频，不生成笔记；' +
         'set 合并 patch 并保存，周期用 intervalMinutes 表示（0 关闭，1–4320 分钟开启），上限 99。改规则前应先预览；首次自动启用只记基线，不补历史。' +
         '默认所有收藏夹参与，只有显式 autoNote:false 才退出自动选择。preview 支持 mode=auto/backfill、manual:true（预览立即手动运行的计划，绕过勾选且不消费自动基线）与 refresh:true（先只读同步一次）。',
       parameters: {
@@ -2317,6 +2560,28 @@ export function registerTools(ctx, options = {}) {
       execute: executePoll,
     },
     {
+      name: 'bili_notes.library',
+      description:
+        '在对话内管理已生成的知库笔记、快照与资料库维护；它调用面板 HTTP 相同的后端 dispatchAction（同一校验/存储/生命周期），不打开设置页、不用 CUA/截图/键鼠，也不用直连文件或 API。action 与 payload 要点：' +
+        '读取：bootstrap{}（与面板首屏相同的只读聚合状态；refresh 是同一动作的别名）；list_notes{filter?,collectionId?}；get_note{id}（返回 note、revision、editable）；list_assessments{status?,limit?}；list_note_versions{noteId}；list_note_trash{}；export_note{noteId,format?markdown|html,versionId?}；export_bundle{noteId,bundleId?}；get_snapshot{noteId?或bvid?,p?,capturedAt?,section?}；evidence_frame{noteId,claimId?或sec?}（只返回 framePath 等元数据，用宿主 read_image 查看 framePath）；video_ticket{noteId,v?}（本地原片只读临时播放票据）；list_collections{}；get_collection{id}；account_status{}；list_account_groups{}；list_account_local_assets{}。' +
+        '编辑/生命周期：update_note_details{noteId,baseRevision,title?,personalNote?}（先用 get_note 取当前 revision 作 baseRevision）；trash_note{noteId,baseRevision}；restore_note_from_trash{trashId}；purge_note_from_trash{trashId}（永久删除）；restore_note_version{noteId,versionId}；reapply_template{noteId,templateId?}；import_bundle{path}；prune_snapshots{}（默认只预览，confirm:true 才真删）。后端要求确认的动作必须在顶层传 confirm:true（会注入 payload.confirm），并先向用户说明影响取得明确同意。' +
+        '快照/同步/语音：refresh_snapshot{noteId,mode?full|video,includeVideo?}；sync_favorites{folderId?}；favorite_duplicates{}；reconcile_collections{}；speech_status{}；speech_prepare{providerId,downloadSource?}；speech_cancel{providerId}；speech_remove_model{providerId}。' +
+        '整理/清理/调位：organize_favorites 先用 payload:{dryRun:true,policy:"ask"|"keep-one",keep?,targetByBvid?} 只读预览；真正执行须 payload:{dryRun:false,planId,policy,keep?,targetByBvid?} 且顶层 confirm:true，后端重新读账号、校验计划、走写授权/写闸/日志/回滚；remove_account_local_assets{mid,noteIds,collectionIds} 永久删除指定本地笔记与收藏夹，须顶层 confirm:true；update_workspace_location{path,name} 会移动整个数据根并编辑宿主插件配置，只在用户明确要求时传顶层 confirm:true，返回 reloading:true 后由宿主重载。' +
+        '安全白名单只含上述运行维护动作；set_gate、enable_write_grant/revoke_write_grant/begin_write_grant/confirm_write_grant、set_bili_cookie/clear_bili_cookie、login_qr/login_qr_poll、speech_set_api_key/speech_clear_api_key、set_settings、write_action、轮询 set 等不在本工具内：设置用 bili_notes.settings，账号列表/会话/写入/授权状态用 bili_notes.account，轮询用 bili_notes.rule/poll，模板/约定/技能用各自工具。权限开关与凭据录入/清除始终只由用户在设置页操作，工具会拒绝不能绕过。结果按真实 ok/code/冲突与部分成功如实汇报；失败时不要重试无法确定是否已生效的删除/导入/移动。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: [...LIBRARY_ACTIONS], description: '要执行的资料库动作，见工具说明。' },
+          payload: { type: 'object', additionalProperties: true, description: '该动作的输入对象；字段见工具说明或对应后端返回的 id/revision/trashId/versionId。' },
+          confirm: { type: 'boolean', description: '破坏/恢复/导入/永久清理/移动工作区动作必须显式 true；organize_favorites 真正执行（payload.dryRun:false）也需 true，只读预览不用。只应在用户明确同意后使用，会注入 payload.confirm。' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: { schema: operationOutputSchema, render: renderJson },
+      execute: executeLibrary,
+    },
+    {
       name: 'bili_notes.templates',
       description:
         '读取、写入或删除笔记模板（templates/<id>.json 与 <id>.prompt.md），操作会写入数据根的 templates/ 目录，需人类确认。' +
@@ -2395,6 +2660,61 @@ export function registerTools(ctx, options = {}) {
       },
       output: { schema: agentContentOutputSchema, render: renderJson },
       execute: executeSkills,
+    },
+    {
+      name: 'bili_notes.settings',
+      description:
+        '在对话内读取或修改全部插件设置，是设置页的唯一 Agent 入口；不要用 CUA、截图或键鼠操作设置页，也不要直接改配置文件。' +
+        'action:"get"（默认）返回 settings（当前插件配置）与 editorial：editorial.settings 是规范化后的评估/成文配置；editorial.catalog.providers[].models[] 列出宿主模型目录，reasoning.efforts 是该模型真实支持的推理等级、defaultEffort 是默认等级；editorial.capabilities.stages.assessment/synthesis 给出当前是否 available、实际 provider/model/reasoningEffort/effortSource 与失败时的 code/message（例如 EDITORIAL_EFFORT_UNSUPPORTED/EDITORIAL_MODEL_UNAVAILABLE）；跟随宿主时 effortSource:"host" 并继承宿主当前等级（宿主未选等级时 effortSource:"model-default" 且不传 reasoningEffort），自定义模型的显式等级 effortSource:"explicit"；editorial.templates 给出默认与生效提示词。' +
+        'action:"update" 需要 patch，只提交要改的字段，结构同 settings。支持 reading（receiptDefaultOpen/chatDefaultOpen）、reading 顶层收据/对话默认展开、snapshot（enabled/videoBackup/hotCommentsLimit 1–100/videoQuality/retentionDays 1–365）、collections（autoSyncMinutes 0 或 1–4320，或旧字段）、transcript、versions、visual、editorial（assessment/synthesis 的 enabled、threshold、model:{provider,model,reasoningEffort}、tier、teamCollaboration、prompt:{system,user} 等，null 表示恢复默认）。' +
+        '模型解析规则：provider/model 为 null 即“跟随宿主”，评估与成文都直接沿用宿主当前模型与思考等级；此时保存的 reasoningEffort 会被忽略，历史默认 low 不会发送到宿主模型，也不会造成等级不兼容。选择自定义模型后 reasoningEffort 才作为显式等级按宿主目录校验，不支持会返回 INVALID_EDITORIAL_MODEL_PROFILE 及可用等级，不会悄悄降级。保存后返回持久化结果和重新计算的 editorial.capabilities，可据此重试原任务。改设置只在用户要求或修复已出现的兼容错误时做最小修改，并如实告知改了什么；模型服务/目录不可用或宿主不能保存时返回错误，不要假装成功。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['get', 'update'], description: 'get 读取当前设置与模型能力（默认）；update 校验并保存 patch。' },
+          patch: { type: 'object', additionalProperties: true, description: 'update 时要改的设置；只含目标字段，例如 {"editorial":{"synthesis":{"model":{"reasoningEffort":"high"}}}}。' },
+        },
+        additionalProperties: false,
+      },
+      output: { schema: operationOutputSchema, render: renderJson },
+      execute: executeSettings,
+    },
+    {
+      name: 'bili_notes.account',
+      description:
+        '账号运行时工具：状态、已保存账号列表、按用户明确要求并确认的账号切换/退出/移除、真实账号写入、写入日志、只读核对、安全回滚与关注分组读取；这是账号会话与写入的唯一 Agent 入口，不要用 CUA、不要直连 B 站 API、不要读凭证或改 local 授权文件。' +
+        'action:"status" 返回账号 status、写闸/授权 grant 与 actions（可用写动作）。action:"accounts" 列出已保存账号（不含 Cookie，等价于面板的账号列表）；action:"switch"/"logout"/"remove" 用于已保存账号的切换/退出/移除，switch/remove 需正整数 mid（先 accounts 取），三者都必须顶层 confirm:true 且只在用户明确要求时调用；它们是真实会话变更，会撤销当前写授权（logout 不带 mid 即退出当前账号）。action:"write" 需要 write 对象：{action, object 或 objects（最多 100，二选一）, idempotencyKey?}；会经过与设置页相同的写授权、账号写闸、串行队列、2–5 秒抖动、密钥不入日志、写后读回与审计日志。写动作对象：' +
+        'fav-add{aid, folderId}；fav-remove{aid 或 bvid, folderId}；fav-move{bvid 或 aid, fromFolderId, toFolderId}；folder-create{title}；folder-rename{folderId,title}；folder-delete{folderId}；follow/unfollow{mid}；group-create{name}；group-rename{tagId,newName}；group-delete{tagId}；group-move{fid,fromTagId,toTagId}；toview-add{bvid}；toview-remove{bvid或aid}。' +
+        '写授权默认关闭、只能由用户在设置页确认开启；未开启时 write 会返回授权/写闸错误，把 status 的真实结果告诉用户并请其本人开启，绝不代点开关、不改授权文件；完成后也不要自动关闭。账号切换/退出/移除只在用户明确要求时按上述确认规则执行，完成后用 accounts/status 读回并如实告知；若用户要求重新开启授权或录入凭据，请其本人到设置页操作。批量可用 objects 顺序提交或逐条确认；遇到 ok:false、未知结果或部分成功不要盲目重试，先 action:"journal"（可带 limit/cursor；返回 entries/folded/rollbackableBatches）看日志，用 action:"reconcile" 带 seq 或 operationId 只读核对，action:"rollback" 带 batchId 回滚可逆批次，或 action:"relation_groups" 读关注分组。' +
+        '写入完成要报告真实 ok/code/outcome、成功/失败/未定数量与可读回结果；不要在未确认结果时声称任务成功或完整完成。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['status', 'accounts', 'switch', 'logout', 'remove', 'write', 'journal', 'reconcile', 'rollback', 'relation_groups'], description: '默认 status；accounts 读取已保存账号；switch/logout/remove 需 confirm:true 且只在用户明确要求时用；write 执行账号写入；其余为审计/核对/回滚/分组读取。' },
+          write: {
+            type: 'object',
+            additionalProperties: false,
+            description: 'action:write 的写入请求。action 必填；object 与 objects 二选一。fav-add/fav-remove 需要数字 aid（fav-remove 可给 bvid）与 folderId。',
+            properties: {
+              action: { type: 'string', enum: [...WRITE_ACTION_LIST] },
+              object: { type: 'object', additionalProperties: true },
+              objects: { type: 'array', items: { type: 'object', additionalProperties: true }, maxItems: 100 },
+              idempotencyKey: { type: 'string', minLength: 1, maxLength: 256, description: '可选幂等键；同一 key 在未知结果未核清前不能在插件内重用。' },
+            },
+            required: ['action'],
+          },
+          seq: { type: 'integer', minimum: 1, description: 'reconcile 要核对的写入日志 seq。' },
+          operationId: { type: 'string', description: 'reconcile 要核对的 operationId（与 seq 二选一）。' },
+          batchId: { type: 'string', description: 'rollback 要撤销的 batchId，从 journal 的 rollbackableBatches 取。' },
+          limit: { type: 'integer', minimum: 1, maximum: 500, description: 'journal 返回条数，默认 100。' },
+          cursor: { type: 'string', description: 'journal 翻页游标。' },
+          mid: { type: 'integer', minimum: 1, description: '已保存账号的 mid；switch/remove 必填，logout 可选（省略退出当前账号）。' },
+          confirm: { type: 'boolean', description: 'switch/logout/remove 必须显式 true，且只在用户明确要求后传。' },
+        },
+        additionalProperties: false,
+      },
+      output: { schema: operationOutputSchema, render: renderJson },
+      execute: executeAccount,
     },
     {
       name: 'bili_notes.catalog',

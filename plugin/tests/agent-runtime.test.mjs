@@ -432,8 +432,8 @@ test('new model tools are registered and scoped fail-closed like the other heavy
     paths,
     workspaceRoot: paths.dataRoot,
   })
-  assert.equal(registered.length, 12)
-  assert.equal(tools.names.length, 12)
+  assert.equal(registered.length, 15)
+  assert.equal(tools.names.length, 15)
   for (const definition of registered) {
     assert.equal(definition.parameters.type, 'object')
     assert.equal(definition.output.schema.type, 'object')

@@ -1123,6 +1123,9 @@ export async function apply(ctx, config = {}) {
   // unavailable instead of claiming a stale built-in is still effective.
   state.skill = { status: 'retired', mode: 'unavailable', requiresReload: false, refresh: () => 'unsupported' }
 
+  // The library tool reuses the HTTP action dispatcher (same validation and
+  // backend implementation) once the route is registered; it never opens the UI.
+  let apiDispatcher = null
   const tools = registerTools(ctx, {
     orchestrator,
     account,
@@ -1133,6 +1136,19 @@ export async function apply(ctx, config = {}) {
     watch,
     refreshFolderWorkspaces: async () => refreshFolderWorkspaces(accountSessions.activeMid()),
     skillRuntime: state.skill,
+    // Settings and account operations stay in the conversation through plugin
+    // tools; the same validator/persistence as the panel is reused here.
+    saveSettings,
+    autoSync,
+    editorialCtx: serviceCtx,
+    manageDispatch: async (action, payload) => {
+      if (typeof apiDispatcher !== 'function') {
+        const error = new Error('插件后端动作分发尚未就绪，无法执行该资料库操作')
+        error.code = 'CAPABILITY_UNAVAILABLE'
+        throw error
+      }
+      return apiDispatcher(action, payload)
+    },
     // Tools are scoped to the knowledge workspace, never to the code checkout.
     workspaceRoot: paths.dataRoot,
     now,
@@ -1180,6 +1196,9 @@ export async function apply(ctx, config = {}) {
           ref: cookieRef,
           available: credentialAvailable,
           methods: { ...credentialMethods },
+        },
+        onApiHandler: (handler) => {
+          apiDispatcher = typeof handler?.dispatchAction === 'function' ? handler.dispatchAction : null
         },
       })
       state.http = 'registered'

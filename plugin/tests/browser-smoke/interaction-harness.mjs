@@ -79,7 +79,7 @@ export async function fresh(options = {}) {
   state.ai = JSON.parse(JSON.stringify(options.ai || {
     settings: {
       assessment: { model: { provider: null, model: null, reasoningEffort: null }, teamCollaboration: false, prompt: { system: null, user: null } },
-      synthesis: { model: { provider: null, model: null, reasoningEffort: 'low' }, teamCollaboration: false, prompt: { system: null, user: null } }
+      synthesis: { model: { provider: null, model: null, reasoningEffort: null }, teamCollaboration: false, prompt: { system: null, user: null } }
     },
     providers: [
       { id: 'magpie', name: 'Magpie', models: [
