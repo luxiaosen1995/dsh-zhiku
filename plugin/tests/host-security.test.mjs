@@ -937,15 +937,29 @@ test('HOST-04: a failed gates write is GATE_PERSIST_FAILED and memory stays unch
     (error) => error?.code === 'TWO_STEP_REQUIRED',
   )
   assert.equal(account.getGates().accountWrites, false)
-  // A two-step grant whose gates.json cannot be persisted also stays off in
-  // memory and withdraws the partially written grant record.
-  const begun = await account.beginWriteGrant({ mid: 42 })
-  assert.equal(begun.ok, true, JSON.stringify(begun))
-  const failedGrant = await account.confirmWriteGrant({ mid: 42, challengeId: begun.challengeId })
+  // The authoritative grant ledger cannot be written (a directory sits at its
+  // path): the single-confirm enable fails closed, memory stays off and the
+  // status explains the persistence failure instead of claiming it is open.
+  const workspace2 = tempDir(t)
+  const config2 = { workspacePath: workspace2, accountWrites: false }
+  const paths2 = resolvePaths(config2)
+  fs.mkdirSync(paths2.localDir, { recursive: true })
+  fs.mkdirSync(paths2.writeGrantsFile)
+  const account2 = createAccount({
+    paths: paths2,
+    config: config2,
+    bilibiliTransport: { authStatus: async () => authOk() },
+    now: fixedNow,
+  })
+  const failedGrant = await account2.enableWriteGrant({ requestId: 'persist-fail-1' })
   assert.equal(failedGrant.ok, false)
-  assert.equal(failedGrant.code, 'GATE_PERSIST_FAILED')
-  assert.equal(account.getGates().accountWrites, false)
-  assert.equal((await account.getWriteGrantStatus()).active, false)
+  assert.equal(failedGrant.code, 'GRANT_PERSIST_FAILED')
+  assert.equal(account2.getGates().accountWrites, false)
+  const afterFailure = await account2.getWriteGrantStatus()
+  assert.equal(afterFailure.active, false)
+  assert.equal(afterFailure.reason, 'persist_failed')
+  assert.equal(afterFailure.persistence.ok, false)
+  assert.equal(fs.statSync(paths2.writeGrantsFile).isDirectory(), true)
   assert.equal(fs.statSync(paths.gatesFile).isDirectory(), true)
 })
 
@@ -1010,7 +1024,7 @@ test('HOST-04: account_status reports authenticated/expired/unknown honestly', a
 
   mode = 'no-cookie'
   response = await invokeAction(handler, 'account_status')
-  assert.equal(response.body.data.state, 'unavailable')
+  assert.equal(response.body.data.state, 'unauthenticated')
   assert.equal(response.body.data.authenticated, false)
   assertNoSecrets(response.body, 'account_status response')
 })

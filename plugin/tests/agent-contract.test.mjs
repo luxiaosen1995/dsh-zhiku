@@ -29,6 +29,7 @@ test('HTTP actions are a unique allowlist including all public editorial read/wr
     'restore_note_from_trash',
     'purge_note_from_trash',
     'get_write_grant',
+    'enable_write_grant',
     'begin_write_grant',
     'confirm_write_grant',
     'revoke_write_grant',
@@ -38,8 +39,12 @@ test('HTTP actions are a unique allowlist including all public editorial read/wr
     'reconcile_account_write',
     'reconcile_collections',
     'get_ai_settings',
+    'list_accounts',
+    'switch_account',
+    'logout_account',
+    'remove_account',
   ]) assert.ok(HTTP_ACTIONS.includes(name), name)
-  assert.equal(HTTP_ACTIONS.length, 62)
+  assert.equal(HTTP_ACTIONS.length, 67)
 })
 
 test('settings defaults and editorial threshold boundaries are executable', () => {

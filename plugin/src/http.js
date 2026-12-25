@@ -110,6 +110,10 @@ export const HTTP_ACTIONS = Object.freeze([
   'organize_favorites',
   'set_bili_cookie',
   'clear_bili_cookie',
+  'list_accounts',
+  'switch_account',
+  'logout_account',
+  'remove_account',
   'login_qr',
   'login_qr_poll',
   'get_note',
@@ -135,6 +139,7 @@ export const HTTP_ACTIONS = Object.freeze([
   'account_status',
   'set_gate',
   'get_write_grant',
+  'enable_write_grant',
   'begin_write_grant',
   'confirm_write_grant',
   'revoke_write_grant',
@@ -470,9 +475,17 @@ function authProbeOf(auth) {
     return { state: 'authenticated', authenticated: true, error: null }
   }
   if (code === 'AUTH_REQUIRED') {
-    return auth.requestSent === false
-      ? { state: 'unavailable', authenticated: false, error: null }
-      : { state: 'expired', authenticated: false, error: null }
+    // Missing cookie / missing SESSDATA is a definitive "not logged in"; a
+    // request that reached Bilibili and was rejected (-101) is an expired
+    // session; a credential read failure that never sent a request is only
+    // "could not confirm right now" and must not be shown as logged out or
+    // allowed to revoke anything.
+    const missingCredential = /未配置\s*cookie|缺少\s*SESSDATA/i.test(message)
+    if (auth.requestSent === false || missingCredential) {
+      return { state: 'unauthenticated', authenticated: false, error: null }
+    }
+    if (auth.requestSent === true) return { state: 'expired', authenticated: false, error: null }
+    return { state: 'unavailable', authenticated: false, error: { code: code || 'AUTH_PROBE_UNKNOWN', message } }
   }
   if (
     code === 'NOT_CONFIGURED' ||
@@ -648,6 +661,7 @@ export function createApiHandler(options = {}) {
     watch = null,
     depsProbe = detectDependencies,
     autoSync = null,
+    accountSessions = null,
     relocateWorkspace = null,
     saveSettings = null,
     collector: injectedCollector = null,
@@ -705,6 +719,29 @@ export function createApiHandler(options = {}) {
       // A transient probe failure must not turn a completed login into an
       // error; the scheduler keeps its previous state and retries next start.
     }
+  }
+  function collectionVisibleForActiveAccount(row) {
+    if (accountSessions && typeof accountSessions.isCollectionVisible === 'function') {
+      return accountSessions.isCollectionVisible(row)
+    }
+    return true
+  }
+  function requireAccountSessions() {
+    if (!accountSessions) fail('NOT_CONFIGURED', '多账号管理未接入', 400)
+    return accountSessions
+  }
+  async function accountProfilesPayload() {
+    const status = typeof account?.status === 'function' ? account.status() : null
+    const session = isPlainObject(status?.session) ? status.session : null
+    const currentMid = session && session.authenticated === true ? session.mid : null
+    if (!accountSessions || typeof accountSessions.listAccounts !== 'function') {
+      return { ok: true, multiAccountAvailable: false, activeMid: null, currentMid, accounts: [] }
+    }
+    return accountSessions.listAccounts({
+      currentMid,
+      currentAuthenticated: currentMid !== null,
+      currentUname: session?.uname || '',
+    })
   }
   function runLifecycle(method, payload) {
     if (!noteLifecycle || typeof noteLifecycle[method] !== 'function') {
@@ -962,6 +999,9 @@ export function createApiHandler(options = {}) {
         collectionsComplete = false
         collectionWarnings.push('COLLECTIONS_UNAVAILABLE')
       }
+      if (Array.isArray(collections)) {
+        collections = collections.filter(collectionVisibleForActiveAccount)
+      }
     } catch (cause) {
       collections = []
       collectionsComplete = false
@@ -1094,6 +1134,10 @@ export function createApiHandler(options = {}) {
 
     return {
       workspace,
+      activeAccountMid:
+        accountSessions && typeof accountSessions.activeMid === 'function'
+          ? accountSessions.activeMid()
+          : null,
       gates: account.getGates(),
       mode: orchestrator.mode,
       status,
@@ -1340,12 +1384,22 @@ export function createApiHandler(options = {}) {
           fail('NOT_CONFIGURED', '宿主凭据服务不可用', 400)
         }
         const raw = typeof payload.cookie === 'string' ? payload.cookie : ''
+        const prevSessionMid = account?.status?.()?.session?.mid ?? null
         const result = await credentials.setCookie(raw)
         if (!result || result.ok !== true) {
           fail(result?.code ?? 'COOKIE_WRITE_FAILED', result?.message ?? 'Cookie 保存失败')
         }
         await refreshAutoSyncAccountAfterLogin()
-        return { ok: true, stored: true, configured: true }
+        let profileWarning = ''
+        if (accountSessions && typeof accountSessions.afterCookieSaved === 'function') {
+          try {
+            const recorded = await accountSessions.afterCookieSaved(raw, prevSessionMid)
+            if (recorded && recorded.warning) profileWarning = recorded.warning
+          } catch {
+            // Active cookie is already saved; profile mirroring never fails it.
+          }
+        }
+        return { ok: true, stored: true, configured: true, ...(profileWarning ? { warning: profileWarning } : {}) }
       }
 
       case 'clear_bili_cookie': {
@@ -1363,7 +1417,68 @@ export function createApiHandler(options = {}) {
           )
         }
         notifyAutoSyncAccount({ mid: null, authenticated: false })
-        return { ok: true, cleared: true }
+        if (accountSessions && typeof accountSessions.noteActiveCookieCleared === 'function') {
+          try { await accountSessions.noteActiveCookieCleared() } catch { /* active cookie already cleared */ }
+        }
+        // An explicit logout revokes the account-write grant immediately and
+        // persists the revocation; logging in again must never revive it.
+        let revocation = null
+        try {
+          if (typeof account.revokeWriteGrant === 'function') {
+            revocation = await account.revokeWriteGrant({ reason: 'logout' })
+          }
+        } catch {
+          revocation = null
+        }
+        return { ok: true, cleared: true, ...(revocation ? { authorization: revocation.authorization ?? null } : {}) }
+      }
+
+      case 'list_accounts': {
+        if (!accountSessions) {
+          return { ok: true, multiAccountAvailable: false, activeMid: null, accounts: [] }
+        }
+        const status = typeof account.status === 'function' ? account.status() : null
+        const session = isPlainObject(status?.session) ? status.session : null
+        if (session && session.authenticated === true && session.mid) {
+          try {
+            accountSessions.adoptCurrentLogin({ mid: session.mid, uname: session.uname || '' })
+            await accountSessions.ensureProfileCookieStored(session.mid)
+          } catch {
+            // Listing saved accounts must still succeed if mirroring failed.
+          }
+        }
+        return accountProfilesPayload()
+      }
+
+      case 'switch_account': {
+        const manager = requireAccountSessions()
+        const res = await manager.switchAccount({ mid: payload.mid })
+        if (!res || res.ok !== true) {
+          fail(res?.code ?? 'ACCOUNT_SWITCH_FAILED', res?.message ?? '切换账号失败')
+        }
+        const profiles = await accountProfilesPayload()
+        return { ...res, accounts: profiles.accounts }
+      }
+
+      case 'logout_account': {
+        const manager = requireAccountSessions()
+        const res = await manager.logoutAccount({ mid: payload.mid })
+        if (!res || res.ok !== true) {
+          fail(res?.code ?? 'LOGOUT_FAILED', res?.message ?? '退出账号失败')
+        }
+        notifyAutoSyncAccount({ mid: null, authenticated: false })
+        const profiles = await accountProfilesPayload()
+        return { ...res, accounts: profiles.accounts }
+      }
+
+      case 'remove_account': {
+        const manager = requireAccountSessions()
+        const res = await manager.removeAccount({ mid: payload.mid })
+        if (!res || res.ok !== true) {
+          fail(res?.code ?? 'REMOVE_ACCOUNT_FAILED', res?.message ?? '清除账号失败')
+        }
+        const profiles = await accountProfilesPayload()
+        return { ...res, accounts: profiles.accounts }
       }
 
       case 'login_qr': {
@@ -1392,12 +1507,22 @@ export function createApiHandler(options = {}) {
         if (!credentials || typeof credentials.setCookie !== 'function') {
           fail('NOT_CONFIGURED', '宿主凭据服务不可用', 400)
         }
+        const prevSessionMid = account?.status?.()?.session?.mid ?? null
         const saved = await credentials.setCookie(result.cookie)
         if (!saved || saved.ok !== true) {
           fail(saved?.code ?? 'COOKIE_WRITE_FAILED', saved?.message ?? 'Cookie 保存失败')
         }
         await refreshAutoSyncAccountAfterLogin()
-        return { ok: true, state: 'done', stored: true }
+        let profileWarning = ''
+        if (accountSessions && typeof accountSessions.afterCookieSaved === 'function') {
+          try {
+            const recorded = await accountSessions.afterCookieSaved(result.cookie, prevSessionMid)
+            if (recorded && recorded.warning) profileWarning = recorded.warning
+          } catch {
+            // Cookie is already saved in host credentials.
+          }
+        }
+        return { ok: true, state: 'done', stored: true, ...(profileWarning ? { warning: profileWarning } : {}) }
       }
 
       case 'kb_search': {
@@ -1693,6 +1818,19 @@ export function createApiHandler(options = {}) {
           lastKnown && typeof lastKnown.authenticated === 'boolean'
             ? lastKnown.authenticated
             : null
+        let multiAccountSummary = null
+        if (accountSessions) {
+          const liveMid = Number.isSafeInteger(Number(auth?.mid)) && Number(auth.mid) > 0 ? Number(auth.mid) : null
+          // Adopt an existing legacy cookie login into per-mid storage once,
+          // so the dropdown can offer instant switching without re-login.
+          if (probe.authenticated === true && liveMid) {
+            try {
+              accountSessions.adoptCurrentLogin({ mid: liveMid, uname: auth?.uname || '' })
+              await accountSessions.ensureProfileCookieStored(liveMid)
+            } catch { /* profile mirroring is best effort */ }
+          }
+          try { multiAccountSummary = await accountProfilesPayload() } catch { multiAccountSummary = null }
+        }
         return {
           state: probe.state,
           authenticated: probe.authenticated,
@@ -1729,6 +1867,12 @@ export function createApiHandler(options = {}) {
           lastKnown,
           lastAuthenticated,
           lastSignedIn: lastAuthenticated,
+          activeAccountMid:
+            accountSessions && typeof accountSessions.activeMid === 'function'
+              ? accountSessions.activeMid()
+              : null,
+          accounts: multiAccountSummary ? multiAccountSummary.accounts : [],
+          multiAccountAvailable: multiAccountSummary ? multiAccountSummary.multiAccountAvailable === true : false,
           ...(probe.error ? { authError: probe.error, error: probe.error } : {}),
           credentialAvailable: credentialAvailableOf(credentials),
           credentialSource:
@@ -1739,6 +1883,8 @@ export function createApiHandler(options = {}) {
           mode: accountStatus.mode,
           gate: accountStatus.gate,
           gates: accountStatus.gates,
+          ...(accountStatus.authorization ? { authorization: accountStatus.authorization } : {}),
+          ...(autoSync && typeof autoSync.getStatus === 'function' ? { autoSync: autoSync.getStatus() } : {}),
           actions: accountStatus.actions,
           ...(Array.isArray(accountStatus.supportedActions)
             ? { supportedActions: accountStatus.supportedActions }
@@ -1749,7 +1895,7 @@ export function createApiHandler(options = {}) {
           collections: (() => {
             try {
               return typeof store.listCollections === 'function'
-                ? store.listCollections().filter((row) => !(row && row.local && row.local.archivedAt))
+                ? store.listCollections().filter((row) => !(row && row.local && row.local.archivedAt) && collectionVisibleForActiveAccount(row))
                 : []
             } catch {
               return []
@@ -1814,6 +1960,17 @@ export function createApiHandler(options = {}) {
           fail('NOT_CONFIGURED', '账号写入授权能力未接入', 409)
         }
         return await account.getWriteGrantStatus()
+      }
+
+      case 'enable_write_grant': {
+        if (typeof account.enableWriteGrant !== 'function') {
+          fail('NOT_CONFIGURED', '账号写入授权能力未接入', 409)
+        }
+        const result = await account.enableWriteGrant(isPlainObject(payload) ? payload : {})
+        if (!result || result.ok === false) {
+          fail(result?.code ?? 'GRANT_ENABLE_FAILED', result?.message ?? '无法开启账号写入授权')
+        }
+        return result
       }
 
       case 'begin_write_grant': {
@@ -2897,6 +3054,7 @@ export function createApiHandler(options = {}) {
           ok: true,
           persisted: saved?.persisted !== false,
           settings: describeSettings(merged),
+          ...(autoSync && typeof autoSync.getStatus === 'function' ? { autoSync: autoSync.getStatus() } : {}),
           editorialCapabilities: editorialCapabilities(injectedEditorialCtx ?? options.ctx ?? {}, {
             threshold: editorialSettingsOf(merged).assessment.threshold,
           }),

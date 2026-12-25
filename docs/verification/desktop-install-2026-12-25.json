@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "local-desktop-profile-install-after-workspace-fix",
+  "recordedOn": "2026-12-25",
+  "installedAtLocal": "2026-12-25T09:57:23+08:00",
+  "source": "用户明确要求“安装到本机”后，将当前未发布工作区构建的本地安装包装入真实 DSH Desktop 的 desktop profile。此前真实 Edge/隔离 scratch DSH_HOME 的验收证据见 account-write-lifecycle-2026-12-25.json；本文件只记录真实本机安装、核验与保留的边界。",
+  "userRequest": "安装到本机",
+  "installedArchive": {
+    "filename": "dsh-zhiku-0.14.0-account-lifecycle-20261225.tgz",
+    "path": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-lifecycle-20261225.tgz",
+    "bytes": 784463,
+    "sha256": "985a108889e25a6098a843f89eaa1c9db71f576b42bc2c2f0b1791b3de3e95b0",
+    "files": 62,
+    "buildCommand": "cd plugin && npm pack --ignore-scripts --pack-destination ../tmp/install",
+    "sourceTree": "当前未提交工作区（plugin/client.js 1,453,105 B，SHA-256 b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906；packaged README 同为最终验证数字）",
+    "isFormalRelease": false,
+    "note": "本地安装包，不替换 release/dsh-zhiku-0.14.0.tgz，不上传 GitHub/npm。 首次安装后为让安装包内 plugin/README.md 与最终仓库文档一致，重新打包（仅 README 文案变化，client.js 哈希不变）并用官方 CLI remove/add 重装一次；本记录数值均为最终重装后结果。",
+    "packagedReadmeSha256": "0fdea78c181662e00f7a392469dda0f2a9c8015c903f3edf8cc0bce79c167763"
+  },
+  "officialReleaseUnchanged": {
+    "path": "release/dsh-zhiku-0.14.0.tgz",
+    "bytes": 771277,
+    "sha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+    "sidecarCheck": "sha256sum -c dsh-zhiku-0.14.0.tgz.sha256 -> dsh-zhiku-0.14.0.tgz: OK"
+  },
+  "backup": {
+    "directory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-account-lifecycle-20261225",
+    "contents": [
+      "package.json",
+      "pnpm-lock.yaml",
+      "cordis.patch.yml",
+      "cordis.yml",
+      "pnpm-workspace.yaml",
+      "modules.yaml (node_modules/.modules.yaml)",
+      "dsh-zhiku-installed-old/ (62 files)"
+    ],
+    "oldInstalledClient": {
+      "bytes": 1433719,
+      "sha256": "7195e0ec5c804918578b36d2dc046896462a5f76b0a1acb8373cd6a6888df271"
+    },
+    "rollback": "保留的 package.json / pnpm-lock.yaml / old plugin copy 与未改动的 release/dsh-zhiku-0.14.0.tgz 可用于回退；本次未执行回退。"
+  },
+  "officialCliInstall": {
+    "tool": "C:/Users/78221/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+    "dshHome": "C:/Users/78221/.dsh",
+    "profile": "desktop",
+    "commands": [
+      "DSH_HOME=C:/Users/78221/.dsh dsh plugin --profile desktop remove dsh-zhiku",
+      "DSH_HOME=C:/Users/78221/.dsh dsh plugin --profile desktop add file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-lifecycle-20261225.tgz"
+    ],
+    "removeExitCode": 0,
+    "addExitCode": 0,
+    "irrelevantWarning": "CLI 同时提示既有无关插件 @eduwork/dsh-literature@0.1.8 与当前 dsh 0.3.0-rc.5 不兼容；这是安装前已有的提示，本次未改动或豁免该插件。"
+  },
+  "profileVerification": {
+    "packageJsonDependencyBefore": "file:C:/Users/78221/Desktop/workspace/dsh-bili-notes/release/dsh-zhiku-0.14.0.tgz",
+    "packageJsonDependencyAfter": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-lifecycle-20261225.tgz",
+    "lockfileReferencesNewTarball": true,
+    "dshProfileBundlesStillContains": "dsh-zhiku",
+    "installedPath": "C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedPathIsSymlink": false,
+    "installedPathRealpath": "C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedPackageName": "dsh-zhiku",
+    "installedPackageVersion": "0.14.0",
+    "installedClient": {
+      "bytes": 1453105,
+      "sha256": "b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906"
+    },
+    "archiveVsInstalled": {
+      "archiveFiles": 62,
+      "installedFiles": 62,
+      "byteMismatches": 0,
+      "installedExtras": 0,
+      "method": "解压 tgz 后对全部常规文件逐个 SHA-256 比对安装目录"
+    },
+    "desktopProfileHashes": {
+      "before": {
+        "package.json": "ffe97e167b3e93b293745c43ff65b5238b0b6bd6daf8e6b58d32506ac76de6dc",
+        "pnpm-lock.yaml": "da4250fa1fdf967a9f31f8c17a8e0f8350305509b9fa9c18669b9b0eb2462ce3",
+        "cordis.patch.yml": "eb72d681792f399ee88857e32e53a10695d85d6ead04a481da09b209aca7155b",
+        "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+        "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d"
+      },
+      "after": {
+        "package.json": "53cbf7fd5ae137c18362c71b5d099088850e6ec8daac0b802075421b9b2eff41",
+        "pnpm-lock.yaml": "6c4d58e5d0984857615504f87ff2628efe9862cfc8eb74d85aedab72365da0fc",
+        "cordis.patch.yml": "eb72d681792f399ee88857e32e53a10695d85d6ead04a481da09b209aca7155b",
+        "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+        "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d"
+      },
+      "changedOnly": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ]
+    }
+  },
+  "liveDesktopHost": {
+    "observedProcessesBeforeAndAfter": {
+      "desktopApp": 15488,
+      "desktopHost": 25352,
+      "hostPort": 64404,
+      "desktopHostStartedAtLocal": "2026-12-25T09:29:08+08:00"
+    },
+    "sameProcessStillListeningAfterInstall": true,
+    "forceKilledOrRestarted": false,
+    "windowInteraction": "仅以 CUA 读取真实窗口的可访问性树/截图确认窗口仍在运行；没有点击、刷新或重启正在承载本对话的窗口。",
+    "hotReloadNote": "DSH Desktop 由启动器提供 profileContext，base 组合包默认启用 HMR；官方 CLI remove/add 改变了 dsh.profile.bundles 有序列表，按 DSH HMR 机制会重新组合已加载插件。安装文件已核验，未另做运行态 API/界面二次确认；若当前窗口仍显示旧行为，重启 DSH Desktop 一次即可从已安装的新副本加载。",
+    "scratchVerificationHost": "验证用 scratch 宿主 PID 25568（profile zkverify，端口 18472）已停止；未触碰桌面宿主 25352/15488。"
+  },
+  "untouched": {
+    "realCredentials": true,
+    "realPluginBusinessData": true,
+    "realAccountAuthorization": true,
+    "realDesktopSession": true,
+    "formalReleaseArchive": true,
+    "otherProfilePlugins": true,
+    "note": "本次只新增 ~/.dsh/local-plugins 的本地 tgz、~/.dsh/backups 备份和 desktop profile 的 package.json/pnpm-lock/node_modules 变化；未在真实桌面账号执行登录、同步、授权、撤销或任何 B站写入。"
+  },
+  "cleanup": {
+    "scratchHostStopped": true,
+    "scratchPort18472NoLongerListening": true,
+    "removedTemporaryAsarInspectionAndExtract": true,
+    "kept": "tmp/install/dsh-zhiku-0.14.0.tgz (same sha256) 与 tmp/install/npm-pack.log 本机留档；实际安装依赖的本地 tgz 在 ~/.dsh/local-plugins。"
+  }
+}

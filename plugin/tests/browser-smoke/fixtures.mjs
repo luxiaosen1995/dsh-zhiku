@@ -146,6 +146,32 @@ export function createApi(fixtures, scenario) {
     grant = { state: 'inactive', grantId: null, accountMid: 10001, actions: [], firstConfirmedAt: null, secondConfirmedAt: null, pending: null }
   }
   if (grant.state === 'active') gates.accountWrites = true
+  function grantView() {
+    const src = grant || {}
+    const active = src.state === 'active' || src.active === true
+    const signedOut = mode.accountSignedOut === true
+    const login = signedOut
+      ? { state: 'unauthenticated', authenticated: false, mid: null, uname: '' }
+      : { state: 'authenticated', authenticated: true, mid: 10001, uname: '演示用户' }
+    return Object.assign({}, src, {
+      state: active ? 'active' : (src.state === 'revoked' ? 'revoked' : 'inactive'),
+      active,
+      enabled: active,
+      grantId: active ? (src.grantId || 'grant_fixture_0001') : (src.grantId || null),
+      accountMid: src.accountMid === undefined ? 10001 : src.accountMid,
+      actions: Array.isArray(src.actions) ? src.actions.slice() : [],
+      confirmedAt: src.confirmedAt || src.secondConfirmedAt || src.firstConfirmedAt || null,
+      firstConfirmedAt: src.firstConfirmedAt || src.confirmedAt || src.secondConfirmedAt || null,
+      secondConfirmedAt: src.secondConfirmedAt || null,
+      pending: null,
+      legacy: false,
+      legacyNeedsReauthorization: false,
+      reason: active ? 'active' : (src.reason || (src.state === 'revoked' ? 'user_revoked' : 'not_enabled')),
+      writable: active && !signedOut,
+      login,
+      revokedBy: src.revokedBy || null
+    })
+  }
   let autoSync = clone(mode.autoSync || { enabled: false, intervalMinutes: 0, nextDueAt: null, lastAttemptAt: null, lastSuccessAt: null, lastOutcome: null, blockedReason: null, backoffUntil: null })
   let groups = clone(mode.groups || [
     { tagId: '201', name: '常用', memberCount: 12 },
@@ -173,6 +199,42 @@ export function createApi(fixtures, scenario) {
   const editorialCapabilities = { model: { available: true, provider: 'magpie', model: 'model-a' }, web: { available: true, mode: 'model-builtin' }, threshold: 60 }
   let watch = clone(fixtures.watch)
   let writeSeq = 0
+  const multiMode = mode.multiAccount === true
+  let multiAccounts = [
+    { mid: 10001, uname: '演示用户', hasCookie: true },
+    { mid: 20002, uname: '森哥二号', hasCookie: true },
+    { mid: 30003, uname: '旧工作号', hasCookie: false }
+  ]
+  let activeMultiMid = 10001
+  let multiLoggedOut = false
+  function multiAccountRows() {
+    return multiAccounts.map(function (row) {
+      return {
+        mid: row.mid, uname: row.uname,
+        active: !multiLoggedOut && row.mid === activeMultiMid,
+        hasCookie: row.hasCookie,
+        lastActiveAt: '2026-12-25T08:00:00.000Z', addedAt: '2026-12-20T08:00:00.000Z'
+      }
+    })
+  }
+  // In multi-account fixtures, folder 1001 (餐饮) belongs to account 10001 and
+  // folder 1002 (笔记软件) belongs to account 20002.
+  function multiVisibleSourceIds() {
+    if (multiLoggedOut) return ['1001', '1002', '1003']
+    if (activeMultiMid === 20002) return ['1002']
+    if (activeMultiMid === 10001) return ['1001']
+    return []
+  }
+  function multiScopedCollections(list) {
+    const ids = multiVisibleSourceIds()
+    return (Array.isArray(list) ? list : []).filter(function (row) {
+      return row && ids.indexOf(String(row.sourceId)) >= 0
+    })
+  }
+  function revokeMultiGrant(reason) {
+    gates.accountWrites = false
+    grant = Object.assign({}, grant, { state: 'revoked', active: false, grantId: null, reason: reason || 'user_revoked', actions: [], pending: null })
+  }
   function bootView() {
     const base = mode.empty === true
       ? Object.assign({}, fixtures.bootData, { notes: [], collections: [], tasks: [], subscriptions: [] })
@@ -189,15 +251,50 @@ export function createApi(fixtures, scenario) {
     if (mode.sources) data.sources = mode.sources
     if (mode.collections) data.collections = mode.collections
     if (mode.notes) data.notes = mode.notes
+    if (multiMode) {
+      data.collections = multiScopedCollections(data.collections)
+      const visibleIds = data.collections.map(function (c) { return String(c.id) })
+      data.sources = (Array.isArray(data.sources) ? data.sources : []).map(function (src) {
+        return Object.assign({}, src, {
+          collections: (Array.isArray(src && src.collections) ? src.collections : []).filter(function (row) {
+            return row && visibleIds.indexOf(String(row.id)) >= 0
+          })
+        })
+      })
+      data.activeAccountMid = multiLoggedOut ? null : activeMultiMid
+    }
     return data
   }
   function accountView() {
     const data = clone(fixtures.account)
     data.gate = Object.assign({}, fixtures.account.gate, gates)
+    data.gates = clone(gates)
     data.supportedActions = clone(fixtures.account.supportedActions)
-    if (mode.accountSignedOut === true) {
+    data.authorization = grantView()
+    data.autoSync = clone(autoSync)
+    data.collections = multiMode ? multiScopedCollections(clone(fixtures.collections)) : clone(fixtures.collections)
+    if (multiMode) {
+      data.accounts = multiAccountRows()
+      data.multiAccountAvailable = true
+      data.activeAccountMid = multiLoggedOut ? null : activeMultiMid
+      const current = multiAccounts.find(function (row) { return row.mid === activeMultiMid })
+      if (multiLoggedOut || !current) {
+        data.state = 'unauthenticated'
+        data.authenticated = false
+        data.auth = { ok: true, authenticated: false, mid: null, uname: '', requestSent: false }
+      } else {
+        data.state = 'authenticated'
+        data.authenticated = true
+        data.auth = { ok: true, authenticated: true, mid: current.mid, uname: current.uname, requestSent: true }
+      }
+    } else if (mode.accountSignedOut === true) {
+      data.state = 'unauthenticated'
       data.authenticated = false
-      data.auth = { authenticated: false }
+      data.auth = { ok: true, authenticated: false, mid: null, uname: '', requestSent: false }
+    } else {
+      data.state = 'authenticated'
+      data.authenticated = true
+      data.auth = { ok: true, authenticated: true, mid: 10001, uname: '演示用户', requestSent: true }
     }
     return data
   }
@@ -278,7 +375,56 @@ export function createApi(fixtures, scenario) {
     }
     if (action === 'kb_search') return { hits: [] }
     if (action === 'account_status') return accountView()
-    if (action === 'get_write_grant') return { ok: true, authorization: clone(grant), gates: clone(gates) }
+    if (action === 'switch_account') {
+      const targetMid = Number(payload && payload.mid)
+      const target = multiAccounts.find(function (row) { return row.mid === targetMid })
+      if (!target || !target.hasCookie) {
+        const err = new Error('该账号没有已保存的登录凭据，请重新扫码或导入 Cookie')
+        err.code = 'ACCOUNT_COOKIE_MISSING'
+        throw err
+      }
+      activeMultiMid = targetMid
+      multiLoggedOut = false
+      revokeMultiGrant('account_switch')
+      return { ok: true, mid: targetMid, uname: target.uname, switched: true, accounts: multiAccountRows(), gates: clone(gates) }
+    }
+    if (action === 'logout_account') {
+      const prevMid = multiLoggedOut ? null : activeMultiMid
+      multiLoggedOut = true
+      const row = multiAccounts.find(function (r) { return r.mid === prevMid })
+      if (row) row.hasCookie = false
+      revokeMultiGrant('logout_revoked')
+      return { ok: true, cleared: true, loggedOut: true, mid: prevMid, accounts: multiAccountRows(), gates: clone(gates) }
+    }
+    if (action === 'remove_account') {
+      const targetMid = Number(payload && payload.mid)
+      const idx = multiAccounts.findIndex(function (r) { return r.mid === targetMid })
+      if (idx >= 0) multiAccounts.splice(idx, 1)
+      const wasActive = !multiLoggedOut && activeMultiMid === targetMid
+      if (wasActive) {
+        multiLoggedOut = true
+        revokeMultiGrant('logout_revoked')
+      }
+      return { ok: true, removed: true, mid: targetMid, activeMid: multiLoggedOut ? null : activeMultiMid, activeCookieCleared: true, accounts: multiAccountRows(), gates: clone(gates) }
+    }
+    if (action === 'get_write_grant') return { ok: true, authorization: grantView(), gates: clone(gates) }
+    if (action === 'enable_write_grant') {
+      if (mode.accountSignedOut === true) {
+        const error = new Error('请先登录 B 站账号，再确认开启账号写入授权')
+        error.code = 'AUTH_REQUIRED'
+        throw error
+      }
+      const already = grant.state === 'active' || grant.active === true
+      const at = '2026-12-18T02:10:05.000Z'
+      grant = {
+        state: 'active', grantId: 'grant_fixture_0001', accountMid: 10001, actions: grantActions.slice(),
+        confirmedAt: at, firstConfirmedAt: at, secondConfirmedAt: null, confirmationMode: 'single',
+        confirmations: [{ stage: 'confirm', at: at, requestId: (payload && payload.requestId) || 'req_fixture' }], pending: null
+      }
+      gates.accountWrites = true
+      const view = grantView()
+      return Object.assign({ ok: true, status: 'active', gate: 'accountWrites', created: !already, alreadyActive: already, authorization: view, gates: clone(gates) }, view)
+    }
     if (action === 'begin_write_grant') {
       if (grant.state === 'active') return { ok: true, authorization: clone(grant), gates: clone(gates) }
       grant = {
@@ -302,9 +448,9 @@ export function createApi(fixtures, scenario) {
       return { ok: true, authorization: clone(grant), gates: clone(gates) }
     }
     if (action === 'revoke_write_grant') {
-      grant = { state: 'revoked', grantId: grant.grantId, accountMid: 10001, actions: [], firstConfirmedAt: grant.firstConfirmedAt, secondConfirmedAt: grant.secondConfirmedAt, pending: null }
+      grant = { state: 'revoked', grantId: grant.grantId, accountMid: 10001, actions: [], confirmedAt: grant.confirmedAt || grant.secondConfirmedAt || grant.firstConfirmedAt || null, firstConfirmedAt: grant.firstConfirmedAt || null, secondConfirmedAt: grant.secondConfirmedAt || null, pending: null, reason: 'user_revoked', revokedBy: 'user' }
       gates.accountWrites = false
-      return { ok: true, authorization: clone(grant), gates: clone(gates) }
+      return { ok: true, revoked: true, authorization: grantView(), gates: clone(gates) }
     }
     if (action === 'list_account_groups') return { ok: true, groups: clone(groups) }
     if (action === 'write_action') {

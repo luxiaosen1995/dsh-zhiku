@@ -1112,6 +1112,7 @@ export function planWatchCycle(input = {}) {
  */
 export function createWatch(options = {}) {
   const { store, account, orchestrator, paths } = options
+  const collectionFilter = typeof options.collectionFilter === 'function' ? options.collectionFilter : null
   const noteLifecycle = options.noteLifecycle && typeof options.noteLifecycle.suppressedBvids === 'function' ? options.noteLifecycle : null
   if (!store || typeof store.getCollection !== 'function') {
     throw new TypeError('createWatch needs a store')
@@ -1583,6 +1584,9 @@ export function createWatch(options = {}) {
     let collections = []
     try {
       collections = typeof store.listCollections === 'function' ? store.listCollections() : []
+      if (collectionFilter && Array.isArray(collections)) {
+        collections = collections.filter((row) => collectionFilter(row))
+      }
     } catch (cause) {
       warn(`watch: collections unreadable (${messageOf(cause)})`)
       return { ok: false, code: 'COLLECTIONS_READ_FAILED', message: messageOf(cause) }
@@ -1807,6 +1811,7 @@ export function createWatch(options = {}) {
       }
       const allKeys = []
       for (const collection of Array.isArray(collections) ? collections : []) {
+        if (collectionFilter && !collectionFilter(collection)) continue
         const key = typeof collection?.id === 'string' ? normalizeFolderId(collection.id) : null
         if (key && !allKeys.includes(key)) allKeys.push(key)
       }

@@ -15,6 +15,7 @@ import path from 'node:path'
 
 import {
   DEFAULT_DATA_PARENT,
+  collectionDirFor,
   detectDataLayout,
   legacyRootHasContent,
   resolvePaths,
@@ -25,6 +26,7 @@ import { createStore } from './src/store.js'
 import { createNoteLifecycle } from './src/note-lifecycle.js'
 import { createOrchestrator } from './src/orchestrator.js'
 import { createAccount } from './src/account.js'
+import { createAccountSessions, positiveMid } from './src/account-sessions.js'
 import { createWatch } from './src/watch.js'
 import { createCollectionAutoSync } from './src/collection-autosync.js'
 import { createSnapshotCollector } from './src/snapshot-collect.js'
@@ -149,8 +151,10 @@ async function retireLegacyWorkspaces(
  * path). New records are prepended by the registry, so the display order is
  * achieved by creating them back to front and creating the data root last.
  */
-async function ensureFolderWorkspaces(registry, paths, logger = null) {
+async function ensureFolderWorkspaces(registry, paths, logger = null, options = {}) {
   if (!registry || typeof registry.create !== 'function' || !paths) return []
+  const allowedPaths = options && options.allowedPaths instanceof Set ? options.allowedPaths : null
+  const sessionCache = options && options.sessionCache instanceof Map ? options.sessionCache : null
   const dataRoot = typeof paths.dataRoot === 'string' && paths.dataRoot ? path.resolve(paths.dataRoot) : ''
   const sourceRoot = typeof paths.sourceRoot === 'string' && paths.sourceRoot ? path.resolve(paths.sourceRoot) : ''
   const targets = []
@@ -170,13 +174,29 @@ async function ensureFolderWorkspaces(registry, paths, logger = null) {
       .map((entry) => entry.name)
       .sort((left, right) => left.localeCompare(right, 'zh-Hans-CN'))
     for (const name of names) {
-      targets.push({ path: path.join(favoritesDir, name), title: name, kind: 'collection' })
+      const targetPath = path.join(favoritesDir, name)
+      if (allowedPaths && !allowedPaths.has(path.resolve(targetPath))) continue
+      targets.push({ path: targetPath, title: name, kind: 'collection' })
     }
   }
   const rows = []
   for (const target of targets.slice().reverse()) {
     try {
       const workspace = await registry.create(target.path, target.title)
+      if (sessionCache) {
+        const key = path.resolve(target.path)
+        const ids = sessionCache.get(key)
+        if (Array.isArray(ids) && ids.length && typeof workspace?.attachSession === 'function') {
+          for (const sid of ids) {
+            try {
+              await workspace.attachSession(sid)
+            } catch {
+              // A stale session id must not block re-registering the folder.
+            }
+          }
+        }
+        sessionCache.delete(key)
+      }
       rows.unshift({
         id: typeof workspace?.id === 'string' ? workspace.id : null,
         path: target.path,
@@ -191,6 +211,37 @@ async function ensureFolderWorkspaces(registry, paths, logger = null) {
     }
   }
   return rows
+}
+
+/**
+ * Bring host workspaces under 收藏夹/ in line with the active account. Rows for
+ * other accounts' folders are only unregistered (registry.delete keeps the
+ * directory and every session log); their sessionIds are remembered so that
+ * switching back re-attaches them on the recreated workspace.
+ */
+export async function reconcileFolderWorkspaces(registry, paths, allowedPaths = null, logger = null, sessionCache = new Map()) {
+  if (!registry || typeof registry.create !== 'function' || !paths) return []
+  const favoritesDir = typeof paths.favoritesDir === 'string' && paths.favoritesDir ? path.resolve(paths.favoritesDir) : ''
+  if (allowedPaths instanceof Set && favoritesDir && typeof registry.list === 'function' && typeof registry.delete === 'function') {
+    let rows = []
+    try { rows = registry.list() } catch { rows = [] }
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (!row || typeof row.id !== 'string' || typeof row.path !== 'string' || !row.path) continue
+      const rowPath = path.resolve(row.path)
+      if (path.dirname(rowPath) !== favoritesDir || allowedPaths.has(rowPath)) continue
+      try {
+        if (Array.isArray(row.sessionIds) && row.sessionIds.length) {
+          sessionCache.set(rowPath, row.sessionIds.slice())
+        }
+        await registry.delete(row.id)
+      } catch (cause) {
+        if (logger && typeof logger.warn === 'function') {
+          logger.warn('dsh-zhiku: folder workspace switch failed (' + errorCode(cause) + ')')
+        }
+      }
+    }
+  }
+  return ensureFolderWorkspaces(registry, paths, logger, { allowedPaths, sessionCache })
 }
 
 /** Retire host workspace rows whose folder under 收藏夹/ no longer exists (for
@@ -777,6 +828,79 @@ export async function apply(ctx, config = {}) {
     ctx.logger?.warn?.(`dsh-zhiku: auto sync start failed (${errorCode(cause)})`)
   }
 
+  // Multi-account profile index + per-mid cookies in host credentials. The
+  // active cookie ref stays unchanged so transport/grants/snapshot keep their
+  // single resolution point; activeMid scopes which folders are surfaced.
+  const workspaceSessionCache = new Map()
+  const accountSessions = createAccountSessions({
+    paths,
+    account,
+    store,
+    activeRef: cookieRef,
+    setActiveCookie: setCookie,
+    clearActiveCookie: clearCookie,
+    resolveActiveCookie: describeCookie,
+    getSecret: credentials && credentialMethods.resolve
+      ? async (ref) => {
+          const resolved = await credentials.resolve(ref)
+          return typeof resolved === 'string'
+            ? resolved.trim()
+            : resolved && typeof resolved.value === 'string'
+              ? resolved.value.trim()
+              : ''
+        }
+      : null,
+    setSecret: credentials && credentialMethods.set
+      ? (ref, value) => credentials.set(ref, value)
+      : null,
+    deleteSecret: credentials && credentialMethods.unset
+      ? (ref) => credentials.unset(ref)
+      : null,
+    describeSecret: credentials && typeof credentials.describe === 'function'
+      ? (ref) => credentials.describe(ref)
+      : null,
+    notifyAccount: (info) => {
+      try {
+        autoSync?.reconfigure?.({
+          account: { mid: positiveMid(info?.mid), authenticated: info?.authenticated === true },
+        })
+      } catch {
+        // Scheduler reconfiguration failure never rolls back a login switch.
+      }
+    },
+    refreshWorkspaces: async (targetMid) => refreshFolderWorkspaces(targetMid),
+    now,
+    warn: (line) => ctx.logger?.warn?.(line),
+  })
+
+  async function refreshFolderWorkspaces(targetMid) {
+    const reg = getService(ctx, 'workspaceRegistry')
+    if (!reg || typeof reg.create !== 'function') return { ok: true, skipped: true }
+    const mid = positiveMid(targetMid ?? accountSessions.activeMid())
+    let allowedPaths = null
+    if (mid) {
+      let visible = []
+      try {
+        visible = accountSessions.visibleCollections(
+          typeof store.listCollections === 'function' ? store.listCollections() : [],
+        )
+      } catch {
+        visible = []
+      }
+      allowedPaths = new Set(
+        visible
+          .filter((row) => !(row?.local && row.local.archivedAt))
+          .map((row) => {
+            try { return path.resolve(collectionDirFor(paths, row)) } catch { return '' }
+          })
+          .filter(Boolean),
+      )
+    }
+    const folders = await reconcileFolderWorkspaces(reg, paths, allowedPaths, ctx.logger ?? null, workspaceSessionCache)
+    state.workspace.folders = folders
+    return { ok: true, activeMid: accountSessions.activeMid(), folders }
+  }
+
   // Favourite-folder polling. It owns `local/watch-*.json` and one unref'd
   // timer; a malformed file only warns and falls back to defaults.
   const watch = createWatch({
@@ -787,6 +911,7 @@ export async function apply(ctx, config = {}) {
     config: settings,
     now,
     noteLifecycle,
+    collectionFilter: (row) => accountSessions.isCollectionVisible(row),
     logger: ctx.logger ?? null,
   })
   try {
@@ -817,7 +942,7 @@ export async function apply(ctx, config = {}) {
       state.workspace.retiredAll = retired
       state.workspace.retired = retired[0] ?? null
       state.workspace.staleFoldersRetired = await retireMissingFolderWorkspaces(registry, paths)
-      state.workspace.folders = await ensureFolderWorkspaces(registry, paths, ctx.logger ?? null)
+      await refreshFolderWorkspaces(accountSessions.activeMid())
       const workspace = await registry.create(paths.dataRoot, workspaceTitle)
       state.workspace.registered = true
       state.workspace.id = typeof workspace?.id === 'string' ? workspace.id : null
@@ -990,6 +1115,7 @@ export async function apply(ctx, config = {}) {
         state,
         watch,
         autoSync,
+        accountSessions,
         ctx: targetCtx,
         // Capability checks read plain service properties (`ctx.llm`,
         // `ctx.agentDefaultModel`, `ctx.web`). A raw Cordis context only has

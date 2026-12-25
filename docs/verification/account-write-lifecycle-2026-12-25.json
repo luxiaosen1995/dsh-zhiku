@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "local-unpublished-workspace-account-write-lifecycle-acceptance",
+  "recordedOn": "2026-12-25",
+  "timezoneNote": "以下 ISO 时间为 UTC；本地日期为 2026-12-25（UTC+8）。",
+  "source": "本地未提交、未发布工作区的账号写入授权生命周期与刷新闭环修复验收。最终代码先通过完整 npm run verify；再以 npm pack 得到仅用于验证的 tgz，安装到 .gitignore 内的隔离 DSH_HOME/profile zkverify，经真实 DeepSeek Harness 宿主与真实 Microsoft Edge（CDP）对真实 B站账号做只读/账号设置端到端验证。随后用户明确要求“安装到本机”，改为用当前工作区构建的本地安装包装入真实 desktop profile（见 desktop-install-2026-12-25.json）；正式发布归档与真实账号业务数据、凭据未改动。",
+  "privacy": {
+    "accountIdentity": "所有交付字段已脱敏为 我*** / mid 294***75；授权编号只保留前 8 位。",
+    "credentials": "本文件不含 Cookie、token 或宿主 API URL 中的会话 token。",
+    "rawLocalArtifacts": "真实账号 Cookie、原始网络记录与含完整账号信息/宿主侧栏的截图只留在本机 gitignore 的 tmp/verify（原始记录需视为敏感，不交付、不入库）。"
+  },
+  "workingTree": {
+    "committed": false,
+    "published": false,
+    "packageTarballInRepository": false,
+    "clientJs": {
+      "bytes": 1453105,
+      "sha256": "b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906",
+      "miB": 1.386
+    },
+    "sizeBudget": {
+      "limitBytes": 1572864,
+      "limitMiB": 1.5,
+      "marginBytes": 119759,
+      "usedPercent": 92.4
+    },
+    "validationInstallOnly": {
+      "method": "cd plugin && npm pack --ignore-scripts --pack-destination ../tmp/verify; dsh plugin --profile zkverify remove dsh-zhiku; dsh plugin --profile zkverify add file:.../tmp/verify/dsh-zhiku-0.14.0.tgz",
+      "installedTo": "gitignore 内的 tmp/verify/dsh-home (profile zkverify)，验证阶段未装真实桌面 profile",
+      "installedClientSha256Matches": true,
+      "note": "验证用 tgz 是在最后几次纯文档编辑之前打包的；运行时代码与最终 plugin/client.js 一致。它不是交付归档，未替换正式 Release 资产。 之后另按用户要求完成真实 desktop profile 本机安装，见 workingTree.desktopInstall 与本目录 desktop-install-2026-12-25.json。"
+    },
+    "desktopInstall": {
+      "installedAtLocal": "2026-12-25T09:57:23+08:00",
+      "archive": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-lifecycle-20261225.tgz",
+      "archiveBytes": 784463,
+      "archiveSha256": "985a108889e25a6098a843f89eaa1c9db71f576b42bc2c2f0b1791b3de3e95b0",
+      "profile": "desktop",
+      "installedFilesMatchArchive": 62,
+      "installedClientSha256MatchesFinal": true,
+      "backupDirectory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-account-lifecycle-20261225",
+      "formalReleaseArchiveUnchanged": true,
+      "details": "docs/verification/desktop-install-2026-12-25.json"
+    }
+  },
+  "changes": {
+    "schema": "account-write-grants.json schemaVersion 2 为唯一授权权威，gates.json 仅镜像。",
+    "singleConfirmation": "开关只弹一次确认；点“确认并开启”只调用一次 enable_write_grant，立即 active，无需第二步。确认包含绑定账号（脱敏）、13 个动作、批量非事务/不可逆/结果未知风险、不设过期与撤销条件；取消不发请求。",
+    "lifecycle": "无有效期字段；仅手动关闭 user_revoked、退出登录 logout_revoked（含 clear_bili_cookie 成功）、真实换号 account_switch 立即撤销并持久化。同号重新登录不恢复已撤销授权；显式重新开启需再次确认并生成新授权。短暂无法确认登录（网络/412/429/过期）只 writable=false，不撤销；恢复同号登录后恢复可写。",
+    "migrationAndDurability": "旧 v1 仅 pending 的待确认记录作废并提示 legacy_pending_discarded；损坏/不一致保守关闭并备份；开启写盘失败回滚内存并报 persist_failed；撤销写盘失败内存立即生效，后续读取重试持久化。",
+    "refreshLoop": "Cookie 登录/退出后面板关闭并刷新账号区/授权/自动同步；保存自动同步以真实响应刷新状态；轮询设置支持显式刷新、加载/空/失败态并在数据变更事件后软刷新保留勾选。",
+    "layoutAndA11y": "设置页顺序 account → account.write → 账号工具(同步/自动同步) → account.watch；13 张写入卡默认折叠，标题按钮 aria-expanded/aria-controls/hidden 同步；AI/账号区摘要保留可读对比度。",
+    "copy": "“画面与版本”摘要改为“证据帧显示 开 · 640 px · 旧稿保留 10 份”；未登录账号区保留“检查登录状态”按钮。",
+    "bugFoundAndFixedDuringAcceptance": "真实 account_status 同时返回彼此独立的 gate 与 gates 两份总闸快照；bili-notes:gates-changed 事件原先只更新 gate，导致手动撤销后同页写入按钮仍启用且“账号写入授权尚未开启”提示不出现（后端已拒绝，但前端状态不一致），需整页重载才恢复。最终修复同时更新 gate 与 gates；interaction-smoke 的假宿主改为返回两份独立副本，防止共享引用掩盖回归。真实最终构建上撤销后 14/14 按钮禁用且提示立即恢复，重新开启后提示消失。"
+  },
+  "automatedVerification": {
+    "command": "npm run verify",
+    "workingDirectory": "仓库根目录",
+    "exitCode": 0,
+    "verifySteps": "6/6 全绿",
+    "typecheck": {
+      "command": "tsc -p tsconfig.json",
+      "exitCode": 0
+    },
+    "stages": [
+      {
+        "id": 1,
+        "name": "node --check plugin/client.js",
+        "result": "PASS"
+      },
+      {
+        "id": 2,
+        "name": "node --test \"tests/*.test.mjs\" (cwd=plugin)",
+        "result": "PASS"
+      },
+      {
+        "id": 3,
+        "name": "node plugin/tests/client-smoke.mjs",
+        "result": "PASS"
+      },
+      {
+        "id": 4,
+        "name": "node plugin/tests/interaction-smoke.mjs",
+        "result": "PASS"
+      },
+      {
+        "id": 5,
+        "name": "node plugin/tests/browser-smoke.mjs",
+        "result": "PASS"
+      },
+      {
+        "id": 6,
+        "name": "node plugin/scripts/check-size.mjs",
+        "result": "PASS"
+      }
+    ],
+    "unitAndContractTests": {
+      "pass": 720,
+      "fail": 0,
+      "skipped": 0,
+      "todo": 0,
+      "cancelled": 0,
+      "newLifecycleFile": "plugin/tests/account-write-lifecycle.test.mjs",
+      "newTests": 8
+    },
+    "clientSmoke": {
+      "result": "PASS",
+      "i18nKeys": 1527
+    },
+    "interactionSmoke": {
+      "pass": 128,
+      "fail": 0
+    },
+    "chromeBrowserSmoke": {
+      "browser": "Google Chrome",
+      "version": "157.0.8103.38",
+      "pass": 111,
+      "fail": 0,
+      "pageSkip": 0,
+      "pages": 76,
+      "cases": 111,
+      "keyboardOnlyStaticSkip": 9,
+      "keyboardSkipCountedAsPass": false,
+      "note": "离线夹具真实 Chrome 的布局/对比度/交互探针；9 个仅键盘项因静态渲染无副作用而 SKIP，未计为通过。"
+    },
+    "checkSize": {
+      "result": "PASS",
+      "clientBytes": 1453105,
+      "clientMiB": 1.386,
+      "budgetBytes": 1572864,
+      "budgetMiB": 1.5,
+      "marginBytes": 119759,
+      "usedPercent": 92.4
+    },
+    "rawLogLocalOnly": "tmp/verify/final-verify.log（gitignored，本机留档）",
+    "printedSummary": [
+      "verify: 6/6 全绿。",
+      "ℹ tests 720",
+      "ℹ pass 720",
+      "ℹ fail 0",
+      "client-smoke: PASS",
+      "i18n keys: 1527",
+      "interaction-smoke: 128 pass / 0 fail",
+      "browser-smoke: PASS",
+      "summary: 111 pass, 0 fail, 0 page skip; keyboard-only SKIP: 9",
+      "PASS check-size: plugin/client.js 1453105 B (1.386 MiB) / 预算 1572864 B (1.5 MiB) · 余量 119759 B · 已用 92.4%"
+    ]
+  },
+  "realBrowserE2E": {
+    "browser": {
+      "name": "Microsoft Edge",
+      "version": "159.0.4402.78",
+      "mode": "headless=new，真实浏览器通过 CDP 鼠标/键盘操作页面",
+      "note": "版本取自本机 msedge.exe VersionInfo.ProductVersion 159.0.4402.78"
+    },
+    "host": {
+      "kind": "真实 DeepSeek Harness 宿主（scratch DSH_HOME 中的隔离 profile zkverify）",
+      "listen": "127.0.0.1:18472",
+      "urlToken": "redacted",
+      "installedClientShaMatchesFinal": true
+    },
+    "buildNote": "Phase A 在较早的 a7111be937a9d43fd246597b6a831fdcf167fa7ddfff9d615d5e53bd0412eed4 构建上运行；随后验收发现并修复 gate/gates 双快照问题，最终 b70476be… 构建重新打包安装、重启宿主并运行 Phase B（7 步）、phaseC 的最终杀进程重启复核与 phaseD 的真实同步成功留档。",
+    "phaseA": {
+      "name": "登录状态、Cookie 导入/退出、自动同步保存、布局折叠、单次确认授权",
+      "capturedAt": "2026-12-24T21:02:57Z",
+      "result": "13/13 步通过，EXIT 0",
+      "localEvidence": "tmp/verify/e2e-10-auth-flow.json（原始）；tmp/verify/e2e-10.log；tmp/verify/shots/e2e-01…e2e-08（截图仅本机）",
+      "steps": [
+        {
+          "step": "initial",
+          "observed": "scratch 从旧版 v1 待确认状态启动：界面已连接但授权 legacy / legacy_pending_discarded；自动同步显示已开启每 23 分钟。此前 cwd 启动迁移证据：e2e-00-initial.json（UTC 2026-12-24T20:53:52Z）：account-write-grants.json schemaVersion 2、grants []、pending null、migration LEGACY_PENDING_DISCARDED、gates.json 不存在；UI 显示待确认记录已作废原因。"
+        },
+        {
+          "step": "logout-ui",
+          "observed": "真实点击切换账号 → Cookie 导入 → 清除 Cookie → 确认：clear_bili_cookie 恰好 1 次；登录面板关闭；账号区“· 未连接”；notice ok “Cookie 已清除。”；授权仍为 legacy_pending_discarded（未自动开启）。"
+        },
+        {
+          "step": "check-status-logged-out",
+          "observed": "真实点击“检查登录状态”（登出后仍保留的按钮）：warn notice “登录状态已确认：未登录 B 站账号。”；account_status 返回 unauthenticated，不冒充已登录。"
+        },
+        {
+          "step": "cookie-login",
+          "observed": "在 Cookie 导入表单输入真实凭据并点保存：set_bili_cookie 恰好 1 次；面板关闭；账号区“✓ 已连接”；notice ok “Cookie 已保存到宿主凭据服务，不写入工作区文件。”；身份脱敏显示 我***（mid 294***75）；API state authenticated；授权仍 inactive/legacy（登录不等于开启）；autoSync 23。"
+        },
+        {
+          "step": "autosync-first-save",
+          "observed": "界面把自动同步间隔设为 23 并保存：首次保存成功，恰好一次 set_settings；响应 autoSync {enabled:true,intervalMinutes:23} 且 settings.collections.autoSyncMinutes=23；UI “自动同步收藏夹：已开启，每 23 分钟”、输入 23、notice “自动同步设置已保存。”；随后 account_status 同时返回 autoSync(23) 与 authorization，不再出现“首次保存报错”。"
+        },
+        {
+          "step": "layout-closed",
+          "observed": "真实 DOM 顺序 write before tools before watch；视觉 top 246 < 1095 < 1604。13 张写入卡（12 动作卡 + 1 关系分组卡）open=false、aria-expanded=false、body hidden=true，openCardCount=0。AI 区域摘要高 48px、字号 14px、字重 650、深色字、无异常红底/边框。证据摘要标题“画面与版本”，副行“证据帧显示 开 · 640 px · 旧稿保留 10 份”。"
+        },
+        {
+          "step": "card-expanded-folder-create",
+          "observed": "真实点击“新建收藏夹”标题：open=true、aria-expanded=true、hidden=false、bodyHeight 82、toggleHeight 48、字号 14px/字重 650/深色；其他卡 open=0。"
+        },
+        {
+          "step": "cards-expanded",
+          "observed": "真实点击关系分组卡内的 batch 等标题：relations body 高度 988、batch 492；其余 10 张仍折叠；未发出 write_action。"
+        },
+        {
+          "step": "evidence-section",
+          "observed": "展开“画面与版本”后只读检查：摘要仍为“证据帧显示 开 · 640 px · 旧稿保留 10 份”；含证据帧开关（switch aria-checked=true）、画面宽度选项 480/640/960/1280（当前 640）、历史版本保留份数 0–50（当前 10）与保存按钮；未发送写请求。该区功能说明见 evidenceSectionAssessment。"
+        },
+        {
+          "step": "confirm-open",
+          "observed": "真实点击账号写入开关：只出现 1 个确认面板；按钮只有“取消”“确认并开启”，旧 begin/confirm 按钮 0 个；开关仍 aria-checked=false；确认文本含绑定账号 我***（mid 294***75）、范围 13 个动作、批量不是事务/部分成功风险、删除不可逆、稍后再看移出有损、授权不会过期、重新登录不会自动恢复；网络 enable/begin/confirm/write 均 0。"
+        },
+        {
+          "step": "confirm-cancel",
+          "observed": "真实点击取消：确认面板消失，仍为 legacy/legacy_pending_discarded、开关 false，enable_write_grant 仍 0。"
+        },
+        {
+          "step": "grant-active-once",
+          "observed": "再次点开关 → 单次确认 → 真实点击“确认并开启”：立即 active，data-grant-writable=true，开关 aria-checked=true，显示“已开启 · 账号写入授权”、13 个动作、绑定 mid 脱敏、确认时间等。enable_write_grant 恰好 1 次；begin=0、confirm=0、write_action=0、revoke=0。get_write_grant 与 account_status 同授权、active/writable/reason active。账本 schemaVersion 2、1 条 active、confirmationMode single、confirmations [confirm]、secondConfirmedAt null、13 actions、无 expire 字段；gates.json accountWrites true。",
+          "grantIdPrefix": "f5cefa2c"
+        },
+        {
+          "step": "repeat-enable-idempotent",
+          "observed": "随后直接调用 API 再 enable_write_grant 作幂等验证：ok=true、alreadyActive=true、sameGrant=true、activeCount=1。因此该轮网络记录中 enable_write_grant 共 2 次（1 次 UI 确认 + 1 次显式幂等探测），账本仍 1 条 active。"
+        }
+      ]
+    },
+    "phaseB": {
+      "name": "同步/数据变更软刷新、短暂检查失败不撤销、手动撤销、同号重登不恢复、显式重新开启",
+      "capturedAt": "2026-12-24T21:24:02Z",
+      "result": "7/7 步通过，EXIT 0",
+      "build": "最终修复构建 b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906",
+      "localEvidence": "tmp/verify/e2e-20-restart-revoke.json；tmp/verify/e2e-20.log；截图 e2e-09…e2e-15（仅本机）",
+      "scratchStateNote": "最终重跑前，scratch 账本已含之前复现/调试轮次留下的 3 条 revoked 历史。为验证重启持久化，通过真实宿主 API enable_write_grant 先建立一个 active 授权（8b45e450…，此时账本 4 条 = 3 revoked + 1 active），随后由脚本重启宿主再开始计时。断言按相对初始数量和授权 id 比较，不把 5 条历史误报为单条账本；UI 单次确认开启由 Phase A 真实点击证明。",
+      "steps": [
+        {
+          "step": "after-restart-persisted（脚本内步骤名）",
+          "observed": "最终 Phase B 脚本开头不点按钮即读到已开启状态：UI active/writable=true、开关 aria-checked=true、确认面板 0；无瞬时 .bn-settings-status，active 面板自身写明“已开启 · 账号写入授权”和 13 个动作。get_write_grant/account_status 均 active/writable/reason active；账本保持同一 active 授权（single、confirmations [confirm]、无 expire 字段）、gates true；autoSync 间隔 23 也已恢复。注意：这一轮脚本本身不杀进程；该 active 授权（8b45e450…）是脚本开始前在同宿主进程内用真实 API 建立并已被界面/接口读到，因此这一步证明状态一致与可读，不单独冒充杀进程重启证据。真正的终止进程并重启验证见 phaseC；更早轮次 Phase A 的授权 f5cefa2c…（创建于 21:02:54Z）也在宿主重启后仍为 active/writable 的观察一致。"
+        },
+        {
+          "step": "after-sync-active-watch-refresh",
+          "observed": "真实点击“立即同步收藏夹”一次。最终留档这一轮，B站真实返回限流：界面如实显示 error notice “B站限流，已进入冷却；请稍后再试”，不假装成功；之后未再重试真实同步。改以页面内真实 CustomEvent(\"bili-notes:data-changed\") 触发软刷新：get_watch_rules 读取次数 1→2，4 个收藏夹勾选保持且标签不变，状态 ready，仍在设置页；授权仍为同一 active/writable 8b45e450…，账本及总闸不变，无额外 enable/revoke/write_action。更早一轮真实同步成功曾观察到同样结果（原始 records 后被复跑覆盖）；冷却恢复后另有独立一轮真实手动同步成功并完整留档，见 phaseD（e2e-25）。",
+          "syncOutcome": "rate-limited",
+          "syncSucceeded": false,
+          "watchReadsBefore": 1,
+          "watchReadsAfter": 2,
+          "watchChecks": {
+            "total": 4,
+            "checked": 4
+          }
+        },
+        {
+          "step": "transient-check-failure",
+          "observed": "通过 CDP Network.setBlockedURLs 仅阻断浏览器到 *zhiku/api* 的请求，真实点击“检查登录状态”：出现 error notice “无法确认登录状态：无法连接宿主 API。”；同时授权仍 active & writable、开关仍 true、面板仍已开启；没有发出 revoke/enable。"
+        },
+        {
+          "step": "check-recovered",
+          "observed": "解除阻断后真实点击“检查登录状态”：ok notice “登录状态已确认：已登录 我***（mid 294***75）。”；get_write_grant 仍 active/writable、同一授权；未发 revoke/enable。"
+        },
+        {
+          "step": "revoked",
+          "observed": "展开 account.write（重启后该组默认折叠，脚本先用真实点击展开）后，真实点击“关闭账号写入授权”：revoke_write_grant 恰好 1 次。UI 立即变为未开启：因 scratch 从旧数据迁移，data-write-grant=legacy、reason=user_revoked（界面显示“账号写入授权未开启”+“已撤销：你手动关闭了账号写入授权。需要重新开启并确认一次。”）；开关 false、确认面板 0；状态条 ok “账号写入授权已关闭并立即撤销；尚未发送的队列项已取消。”；“去开启”提示立即重新出现（内容“账号写入授权尚未开启；在上方点「开启」并确认一次后即可写入。 去开启”）；14 个写入提交按钮全部 disabled（14/14）——验证双快照修复。API get/account_status active=false、writable=false、reason=user_revoked、revokedBy=user；账本仍 4 条（3 旧 revoked + 刚撤销的 active→revoked），该授权 revokedBy=user、confirmedAt 不变、active 数 0，gates.accountWrites=false。",
+          "grantIdPrefix": "8b45e450",
+          "revokeCalls": 1,
+          "writeSubmitButtons": {
+            "total": 14,
+            "disabled": 14
+          }
+        },
+        {
+          "step": "relogin-same-account-still-off",
+          "observed": "真实点击切换账号 → Cookie 导入 → 输入真实 Cookie → 保存：登录面板关闭，账号区“✓ 已连接”；account_status state=authenticated 同一脱敏 mid。授权仍不自动恢复：UI 开关 false、面板 legacy/user_revoked、确认面板 0；get_write_grant active=false/writable=false/reason user_revoked/revokedBy user；账本仍 4 条、active 0、gates false；期间没有 enable_write_grant。自动化断言还确认真实 Cookie 未出现在该轮网络记录序列化中（原始记录仍按敏感数据仅本机存放）。"
+        },
+        {
+          "step": "re-enabled-explicitly",
+          "observed": "真实点击开关：再次只弹 1 个确认面板，确认前 enable 不发；点击“确认并开启”后 enable_write_grant 恰好 1 次（本轮 UI 主动开启只有 1 次）。UI 立即 active/writable、开关 true；新授权 03427f58… 与旧 8b45e450… 不同；账本 5 条 = 4 revoked 历史 + 1 active 新授权；gates.accountWrites=true。截图中授权已开启面板正常，原“授权尚未开启”提示已消失（双快照更新后的同页效果）。",
+          "newGrantIdPrefix": "03427f58",
+          "previousGrantIdPrefix": "8b45e450",
+          "enableCallsThisSession": 1,
+          "ledgerAfter": {
+            "total": 5,
+            "active": 1,
+            "revoked": 4
+          }
+        }
+      ]
+    },
+    "phaseC": {
+      "name": "最终构建上真正终止宿主进程并重启后的只读持久化复核",
+      "capturedAt": "2026-12-24T21:30:41Z",
+      "result": "POST_RESTART_FINAL_OK，EXIT 0；9/9 个检查项通过",
+      "build": "最终修复构建 b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906",
+      "localEvidence": "tmp/verify/e2e-24-post-restart-final.json；tmp/verify/e2e-24.log；截图 e2e-17-post-restart-final.png（仅本机）",
+      "restart": "taskkill /PID 25868 /T /F 终止运行该构建的 scratch 宿主进程并等待端口释放；重新以同一隔离 DSH_HOME/profile/端口启动，新进程 PID 25568。随后新建真实 Edge CDP 会话，经登录门进入知库设置页。",
+      "observed": "设置页 account.write 分组目录为已展开（data-open=true）。页面已认证“✓ 已连接”；授权面板 data-write-grant=active、data-grant-writable=true、开关 aria-checked=true、确认面板 0、无瞬时状态条、无 .bn-account-gate 提示；自动同步“已开启，每 23 分钟”、输入 23。get_write_grant active/writable/reason active、授权编号前缀 03427f58；账本 schemaVersion 2、共 5 条（4 revoked 历史 + 1 active）、active=1、single、confirmations [confirm]、secondConfirmedAt null、actions 13、无 expire 字段、pending null、gates.accountWrites=true。",
+      "checks": {
+        "uiActive": true,
+        "switchOn": true,
+        "noConfirm": true,
+        "noTransientStatus": true,
+        "noGateNotice": true,
+        "auto23": true,
+        "apiActive": true,
+        "accountAuthenticated": true,
+        "ledger": true
+      },
+      "note": "此项是最终构建上杀进程重启持久化的直接证据。重启不会触发确认，也不丢已开启授权。"
+    },
+    "phaseD": {
+      "name": "最终构建上的真实手动同步成功与轮询列表自动软刷新（冷却恢复后留存证据）",
+      "capturedAt": "2026-12-24T21:36:53Z",
+      "result": "SYNC_FINAL_CHECK_DONE，EXIT 0；allPass=true（watch4Same/reread/grantStillActive/ledgerUnchanged 全 true）",
+      "build": "最终修复构建 b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906",
+      "localEvidence": "tmp/verify/e2e-25-sync-final.json；tmp/verify/e2e-25-sync-final.records.json；tmp/verify/e2e-25.log；截图 e2e-18-sync-final.png（仅本机）",
+      "observed": "在最终构建/重启后的同一隔离宿主（PID 25568）上，B站限流冷却后真实点击一次“立即同步收藏夹”：sync_favorites 恰好 1 次，HTTP 200、ok=true、data.ok=true、code=null、truncated=false，返回 collections=4；界面出现 ok notice “收藏夹已同步到本地索引。”。随后无需切页，get_watch_rules 读取次数 1→2；轮询设置保持 ready、4 个收藏夹仍全部勾选且标签与同步前一致（餐饮/笔记软件/NAS相关/默认收藏夹）。get_write_grant 仍 active/writable/reason active、授权编号前缀 03427f58、开关 true；account_status state=authenticated、autoSync {enabled:true,intervalMinutes:23}；账本仍 5 条 = 4 revoked + 1 active、single/[confirm]、13 actions、无 expire 字段、gates.accountWrites=true；无 write_action。该轮 records 不含 Cookie/token 关键字（此前敏感原始记录已本机脱敏）。",
+      "notes": "这是修复后最终构建上保留有原始 records + 截图 + JSON 的真实同步成功证据。Phase B 最终脚本轮曾先遇到 B站真实限流并如实提示（没有伪造成功），本次是在等待约 12 分钟冷却后的一次重试；说明产品的限流提示不是永久失败，恢复后可正常同步且不影响授权。",
+      "checks": {
+        "watch4Same": true,
+        "reread": true,
+        "grantStillActive": true,
+        "ledgerUnchanged": true
+      }
+    }
+  },
+  "scenarioCoverage": [
+    {
+      "scenario": "确认前不写、取消零请求、只弹一次确认",
+      "status": "真实浏览器 + 自动化通过",
+      "evidence": "Phase A confirm-open / confirm-cancel / grant-active-once；interaction-smoke 单次确认专项；自动关闭默认与 direct setGate 保持关闭的单元测试。"
+    },
+    {
+      "scenario": "一次确认立即生效、13 个动作、不设过期、重复确认幂等",
+      "status": "真实浏览器 + 自动化通过",
+      "evidence": "Phase A grant-active-once（enable 1 次、begin/confirm 0、账本 single/[confirm]/无 expire 字段、get 与 account_status 同源）；Phase A repeat-enable-idempotent；account-write-lifecycle 专项测试。"
+    },
+    {
+      "scenario": "重启保持授权；同步后轮询列表软刷新且不丢勾选；授权不因同步/刷新失效",
+      "status": "真实通过（重启持久化、真实同步成功后的软刷新与最终恢复均有真机证据）",
+      "evidence": "重启：phaseC（最终构建，真实终止 PID 25868→新 PID 25568 后新 Edge 会话，active 03427f58… 保持、无确认、autoSync 23）；phaseB after-restart-persisted 仅作同进程状态一致检查。同步/软刷新：phaseD（最终构建真实点击同步一次成功：sync_favorites HTTP 200/ok=true/collections=4；get_watch_rules 1→2、4/4 勾选与标签保持、授权仍 active/writable、账本不变）；phaseB after-sync-active-watch-refresh 还记录了真实限流如实提示与 data-changed 事件软刷新 1→2。5xx/失败保留草稿在 interaction/browser smoke 与单元测试。"
+    },
+    {
+      "scenario": "手动撤销立即生效并持久化；同号重登不自动恢复；显式重新开启需再确认且生成新授权",
+      "status": "真实浏览器 + 自动化通过",
+      "evidence": "Phase B revoked / relogin-same-account-still-off / re-enabled-explicitly；unit tests account lifecycle；interaction-smoke 实时双快照回归。"
+    },
+    {
+      "scenario": "退出登录/清除 Cookie 撤销 logout_revoked；真实换号撤销 account_switch",
+      "status": "自动化 fake 后端通过；真实浏览器仅验证清除 Cookie/重新登录与 legacy 不自动开启；未用第二个真实账号验证换号",
+      "evidence": "account-write-lifecycle.test.mjs / host-security / gates 等 fake 测试覆盖 logout_revoked、clear_bili_cookie 成功后撤销、换号 account_switch 与新 mid 认证；Phase A logout-ui/cookie-login 真实清 Cookie 与重导 Cookie（当时无 active 授权，不能当作 active 登出撤销证据）。"
+    },
+    {
+      "scenario": "短暂无法确认登录/网络失败/412/429/过期不撤销；恢复同号后可写",
+      "status": "浏览器网络阻断真实验证不撤销；412/429/过期与重新登录恢复可写由 fake 测试覆盖",
+      "evidence": "Phase B transient-check-failure / check-recovered（浏览器 API 阻断，授权仍 active/writable、无 revoke；恢复后仍 active）；account-write-lifecycle 中 fake 探针分类、暂时失败保留授权、同号恢复 writable、过期只不可写。真实 B站 412/429 下额外同步尝试也显示 active 授权保持（同步报限流，授权未撤销）。"
+    },
+    {
+      "scenario": "旧 v1 待确认记录迁移作废并解释；损坏文件/写盘失败/总闸不一致保守处理",
+      "status": "真实 scratch 迁移通过；损坏、写盘失败、门镜像不一致由自动化 fake/文件测试通过",
+      "evidence": "Phase A initial 与 e2e-00-initial.json：schemaVersion 2、grants []、pending null、migration LEGACY_PENDING_DISCARDED、gates.json 不存在、UI legacy 原因；account-write-lifecycle 中迁移矩阵、损坏备份、enable 写盘失败回滚 persist_failed、revoke 写盘失败立即生效后续重试。"
+    },
+    {
+      "scenario": "登录/登出检查闭环、自动同步首次保存、布局折叠与可访问性、画面与版本说明",
+      "status": "真实浏览器 + 自动化通过（证据帧为真实只读 UI 检查；0 笔记无快照/帧产物）",
+      "evidence": "Phase A logout-ui/check-status-logged-out/cookie-login/autosync-first-save/layout-closed/card-expanded-folder-create/cards-expanded/evidence-section；browser-smoke 111 项布局/对比度/交互探针；interaction-smoke 128 项。"
+    }
+  ],
+  "evidenceSectionAssessment": {
+    "observed": "真实设置页展开“画面与版本”：摘要“证据帧显示 开 · 640 px · 旧稿保留 10 份”，开关、宽度 480/640/960/1280（当前 640）、旧稿保留 0–50（当前 10）、保存按钮可见；未发写请求。",
+    "conclusion": "不是死按钮：后端已有证据帧（visualEnabled/visualMaxWidth → evidence_frame 等画面理解链路）与历史版本保留（versions.keep → 旧稿快照/恢复）实现。当前 scratch 库无笔记/无旧稿快照，所以点击保存或生成帧没有可见产物；本轮只做低风险摘要文案修正，未删除或隐藏该区。",
+    "options": [
+      {
+        "id": "A",
+        "label": "保留并准确说明（本轮已按此修正文案）",
+        "cost": "低：已改中英文摘要，不影响数据/接口。",
+        "recommendation": "推荐；保留可发现性，避免在无真实帧产物验证时删功能。"
+      },
+      {
+        "id": "B",
+        "label": "隐藏或移除该设置组",
+        "cost": "中高：需改设置 UI、客户端渲染、browser/interaction 探针与文档，可能丢失后续可发现性。",
+        "recommendation": "不建议在未与用户确认前擅自执行。"
+      }
+    ],
+    "pendingUserDecision": "是否保留/隐藏或继续补齐证据帧与历史版本体验；当前已保留功能，仅把误导的“画面理解”改为“证据帧显示”。"
+  },
+  "boundariesNotVerifiedInRealEnvironment": [
+    "未向真实 B站账号发出任何 write_action / 关注 / 建夹 / 删除 / 收藏移动等线上写入；真实账号只做了登录检查、Cookie 导入/清除、只读收藏夹同步尝试与账号本地授权设置。写入、批量、只读核对、回滚全靠离线 fake transport/unit/interaction 测试。",
+    "真实换号（account_switch，新 mid）未用第二个真实账号验证；真实 active 授权下退出登录触发 logout_revoked 也未在真机执行（Phase A 清 Cookie 时授权是 legacy 非 active）；两者由自动化 fake 后端测试覆盖。",
+    "B站 412/429/登录过期的服务端原始响应未在真机逐一注入；浏览器层网络阻断真实证明“无法确认不撤销”，其余用 fake 测试。",
+    "损坏账本/写盘失败/磁盘只读/损坏 gates.json 只在测试临时目录/注入文件系统中验证，未破坏真实宿主数据去试。",
+    "自动同步/自动轮询的下一次定时触发未等待真实时钟到点；已验证已保存的间隔、状态恢复与 data-changed 软刷新路径，定时器逻辑靠 fake/unit 测试。",
+    "真实手动同步在最终构建上先遇到 B站限流：界面如实提示冷却、不伪造成功；等待约 12 分钟后一次重试真实成功并保留 evidence（phaseD：HTTP 200/ok=true/collections=4、get_watch_rules 1→2、4 勾选保持、授权保持）。没有高频重复重试，也没有等待自动同步的下一次定时器到点。",
+    "真实“画面与版本”只有只读 UI/文案验证；无笔记/快照，未真实生成证据帧图片或恢复旧版本。",
+    "在真实 desktop profile 的安装已完成（按用户随后明确指令；见 docs/verification/desktop-install-2026-12-25.json）：新本地包已装入 ~/.dsh/profiles/desktop，62/62 文件逐字节一致，备份保留；未强制结束承载本会话的宿主，也未做原生界面点击/重启后的运行态复核（HMR 默认启用且 remove/add 改变 bundles 列表，预期热重载；如当前窗口仍为旧行为，重启 DSH 即可）。真实账号业务数据、凭据与正式归档未改。",
+    "本轮未提交 git、未发布 GitHub Release 或 npm、未替换正式 tgz/sha；工作区保留未提交修改与新增测试。"
+  ]
+}

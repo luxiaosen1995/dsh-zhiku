@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "local-desktop-profile-install-after-account-switch-and-settings-ux",
+  "recordedOn": "2026-12-25",
+  "recordedAt": "2026-12-25T09:50:23.137Z",
+  "source": "用户明确要求“完成后提交并重新安装到本机”。本文件记录多账号切换/退出/清除、轮询全选与设置页评审优化合并工作区构建的本地安装包通过官方 CLI 装入真实 DSH Desktop desktop profile 的核验与边界。上一轮单次确认授权与全量门禁证据见 account-write-lifecycle-2026-12-25.json 与 desktop-install-2026-12-25.json。",
+  "verificationBeforeInstall": {
+    "command": "npm run verify（根目录，含 plugin/scripts/verify.mjs 六步 + tsc -p tsconfig.json）",
+    "exitCode": 0,
+    "steps": {
+      "nodeCheckClient": "PASS",
+      "unitTests": "728 pass / 0 fail / 0 skipped",
+      "clientSmoke": "PASS, i18n 1562 keys（含新增账号确认/下拉常驻/轮询切号/跳转留白单测断言）",
+      "interactionSmoke": "128 pass / 0 fail",
+      "browserSmoke": "126 pass / 0 fail / 0 page skip（84 页 / 126 例；另有 9 个 keyboard-only 静态项 SKIP，不计通过）",
+      "checkSize": "PASS: client.js 1486886 B / 1572864 B，余量 85978 B",
+      "typecheck": "tsc -p tsconfig.json exit 0"
+    },
+    "repoClientJs": {
+      "bytes": 1486886,
+      "sha256": "f578f8c9faf90e4dd4721621409fd014e7ce8d174d9e102d36ce297d0006059d"
+    }
+  },
+  "independentReview": {
+    "protocol": "oil-ui 存量已有界面润色评审（一轮，不打分）+ 独立设置页交互 UX 审查；两位评审均为无制作历史的只读子 Agent，未修改仓库文件。",
+    "summary": "已按评审闭环修复账号按钮与下拉职责交叉、登录时藏下拉、确认框目标不清/取消登录后复活/缺 Esc、切号子组件草稿与运行回执残留、轮询全不选与手动预览标签冲突、同名模型折叠条、英文授权码外露、family 内层套盒、吸顶条 margin 漏底与窄屏遮挡（-14px 修复为正留白）、toast 遮挡表单等。测试锁定契约（canRun、逐字 clamp、12+1 写卡默认折叠、锁定文案）未推翻。",
+    "postFixVerification": "修复后重新截取 14 组深浅色/宽窄代表画面，pageAudit（溢出/裁切/小字对比度/命中区/名称）全部 0 失败；吸顶跳转后标题留白桌面 +12px、390px 窄屏 +10px。"
+  },
+  "installedArchive": {
+    "filename": "dsh-zhiku-0.14.0-account-switch-20261225.tgz",
+    "path": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-switch-20261225.tgz",
+    "bytes": 801280,
+    "sha256": "d07d45f5a5b0c7ac70be08151237a2c688bc8c8a29d66959fff260c0628f6d22",
+    "files": 63,
+    "buildCommand": "cd plugin && npm pack --ignore-scripts --pack-destination ../tmp/install",
+    "packagedReadmeSha256": "72b76faf924a5f5b014dd778659360b281b6b8c732773eea764b8dd202c0bffd",
+    "packagedReadmeMatchesRepoPluginReadme": true,
+    "isFormalRelease": false,
+    "note": "本地安装包，未替换 release/dsh-zhiku-0.14.0.tgz，未上传 GitHub/npm。"
+  },
+  "officialReleaseUnchanged": {
+    "path": "release/dsh-zhiku-0.14.0.tgz",
+    "sha256": "697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7",
+    "unchangedFromPreviousRecord": true
+  },
+  "backup": {
+    "directory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-account-switch-20261225",
+    "contents": [
+      "package.json",
+      "pnpm-lock.yaml",
+      "cordis.patch.yml",
+      "cordis.yml",
+      "pnpm-workspace.yaml",
+      "modules.yaml (node_modules/.modules.yaml)",
+      "dsh-zhiku-installed-old/"
+    ],
+    "oldInstalledClient": {
+      "bytes": 1453105,
+      "sha256": "b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906"
+    }
+  },
+  "officialCliInstall": {
+    "tool": "C:/Users/78221/AppData/Local/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+    "dshHome": "C:/Users/78221/.dsh",
+    "profile": "desktop",
+    "commands": [
+      "dsh plugin --profile desktop remove dsh-zhiku",
+      "dsh plugin --profile desktop add file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-switch-20261225.tgz"
+    ],
+    "removeExitCode": 0,
+    "addExitCode": 0,
+    "irrelevantWarning": "CLI 同时提示既有无关插件 @eduwork/dsh-literature@0.1.8 与当前 dsh 0.3.0-rc.5 不兼容；与安装前相同，本次未改动或豁免该插件。"
+  },
+  "profileVerification": {
+    "packageJsonDependencyBefore": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-lifecycle-20261225.tgz",
+    "packageJsonDependencyAfter": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-account-switch-20261225.tgz",
+    "lockfileReferencesNewTarball": true,
+    "dshProfileBundlesStillContains": "dsh-zhiku",
+    "installedPath": "C:\\Users\\78221\\.dsh\\profiles\\desktop\\node_modules\\dsh-zhiku",
+    "installedPathIsSymlink": false,
+    "installedPackageVersion": "0.14.0",
+    "installedClient": {
+      "bytes": 1486886,
+      "sha256": "f578f8c9faf90e4dd4721621409fd014e7ce8d174d9e102d36ce297d0006059d"
+    },
+    "archiveVsInstalled": {
+      "archiveFiles": 63,
+      "installedFiles": 63,
+      "byteMismatches": 0,
+      "installedExtras": 0
+    },
+    "changedProfileFiles": [
+      "package.json",
+      "pnpm-lock.yaml",
+      "node_modules/.modules.yaml"
+    ],
+    "unchangedConfigFiles": [
+      "cordis.patch.yml",
+      "cordis.yml",
+      "pnpm-workspace.yaml"
+    ],
+    "modulesNote": "node_modules/.modules.yaml 由 pnpm 安装时同步更新（记录当前包解析位置），已备份安装前副本；cordis.patch.yml / cordis.yml / pnpm-workspace.yaml 哈希不变。",
+    "desktopProfileHashes": {
+      "before": {
+        "package.json": "53cbf7fd5ae137c18362c71b5d099088850e6ec8daac0b802075421b9b2eff41",
+        "pnpm-lock.yaml": "6c4d58e5d0984857615504f87ff2628efe9862cfc8eb74d85aedab72365da0fc",
+        "cordis.patch.yml": "3258c3142531b4acae9ecbe1c80e2ebd0452d156d3fc5b2e043358f00a9e12aa",
+        "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+        "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d",
+        "node_modules/.modules.yaml": "2453058c20b8e50bc4d09955f0b81b5fcb3f7b47d5abd12cc89d719c72231eb1"
+      },
+      "after": {
+        "package.json": "b0efb9c0bf03ea188a74619aac1652508263d2fb2d89f4a1eb239799f2e57f47",
+        "pnpm-lock.yaml": "bbc9001ebbfd0b9e0015bf4ed91c5f2437ebbd2bf93409f04aa7bc594ca07f94",
+        "cordis.patch.yml": "3258c3142531b4acae9ecbe1c80e2ebd0452d156d3fc5b2e043358f00a9e12aa",
+        "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+        "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d",
+        "node_modules/.modules.yaml": "fdd8155fffd968bf1c6571c298bf20ef4a9a41018e41012338b13d74af49136d"
+      }
+    }
+  },
+  "installedCopySmoke": {
+    "method": "BN_SMOKE_CLIENT 指向已安装解包目录 node_modules/dsh-zhiku/client.js 运行真实 Chrome browser-smoke",
+    "result": "7 页 14 例：14 pass / 0 fail / 0 page skip（sha256 前缀 f578f8c9faf9，字节 1486886）"
+  },
+  "liveDesktopHost": {
+    "processIdsBefore": [
+      23660,
+      13224,
+      11248,
+      4280,
+      7340,
+      17772,
+      1664,
+      22880,
+      19056,
+      23804
+    ],
+    "processIdsAfter": [
+      23660,
+      13224,
+      11248,
+      4280,
+      7340,
+      17772,
+      1664,
+      22880,
+      19056,
+      23804
+    ],
+    "allDesktopProcessesStillSamePids": true,
+    "forceKilledOrRestarted": false,
+    "windowInteraction": "未对桌面窗口使用鼠标键盘输入，未点击登录、同步、轮询、授权或任何 B 站写入按钮。",
+    "hotReloadAndReloadNote": "官方 CLI remove/add 会短暂改写 profile package.json 与 bundles 顺序；安装文件已核验且安装副本通过 browser-smoke。若当前已打开的知库窗口仍显示内存中的旧界面，重开知库面板或重启 DSH Desktop 一次即可确保加载新副本（本记录不声称已在运行中的窗口内逐项点验新按钮）。"
+  },
+  "untouched": {
+    "realCredentials": true,
+    "realPluginBusinessData": true,
+    "realAccountAuthorization": true,
+    "realDesktopSession": true,
+    "formalReleaseArchive": true,
+    "note": "真实桌面账号的 Cookie/凭据未被读取或写入测试；未向真实 B 站账号发任何登录或线上写入请求。所有多账号测试均用临时目录/假凭据服务/合成夹具完成。"
+  }
+}

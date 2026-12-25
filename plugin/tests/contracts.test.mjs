@@ -1383,7 +1383,7 @@ test('412/429 opens the breaker and is never retried', async (t) => {
       calls412 += 1
       return { status: 412 }
     },
-    { journalPath: path.join(directory, 'local', 'account-412.json') },
+    { journalPath: path.join(directory, 'local', 'account-412.json'), grantsPath: path.join(directory, 'local', 'grants-412.json') },
   )
   const refused = await breaker412.authorizeWrite({
     action: 'follow',

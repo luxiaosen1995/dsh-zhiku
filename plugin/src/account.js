@@ -361,6 +361,68 @@ export function favoriteOrganizePlanId(plan, mid = null) {
  *   journalPath?: string,
  * }} options
  */
+/**
+ * Classify one Bilibili auth probe into an explicit login state.
+ *  - authenticated: the probe proved a logged-in mid;
+ *  - unauthenticated: no cookie / no SESSDATA was configured (definitely logged out);
+ *  - expired: a request was sent and Bilibili rejected the session (-101);
+ *  - unavailable: cookie read failure, rate limit, timeout, network error... (unknown).
+ * Only definitive results may revoke a grant or clear the session.
+ */
+export function classifyAuthProbe(result) {
+  if (result && result.authenticated === true && result.ok !== false) {
+    return {
+      state: 'authenticated',
+      authenticated: true,
+      mid: Number.isSafeInteger(Number(result.mid)) ? Number(result.mid) : null,
+      uname: typeof result.uname === 'string' ? result.uname : '',
+      code: null,
+      message: '',
+    }
+  }
+  const code = result && typeof result.code === 'string' ? result.code : null
+  const message = result && typeof result.message === 'string' ? result.message : ''
+  if (code === 'AUTH_REQUIRED') {
+    const missing = /未配置\s*cookie|缺少\s*SESSDATA/i.test(message)
+    if (missing) {
+      return { state: 'unauthenticated', authenticated: false, mid: null, uname: '', code, message }
+    }
+    if (result.requestSent === true) {
+      return { state: 'expired', authenticated: false, mid: null, uname: '', code, message }
+    }
+    // Cookie provider failure with no request sent: temporary, not a logout.
+    return {
+      state: 'unavailable',
+      authenticated: null,
+      mid: null,
+      uname: '',
+      code,
+      message: message || '读取登录凭据暂时失败，未发起请求',
+    }
+  }
+  if (result && result.authenticated === false && !code) {
+    // An injected auth provider answered plainly "not signed in".
+    return { state: 'unauthenticated', authenticated: false, mid: null, uname: '', code: null, message }
+  }
+  return {
+    state: 'unavailable',
+    authenticated: null,
+    mid: null,
+    uname: '',
+    code: code || 'PROBE_UNAVAILABLE',
+    message: message || '暂时无法确认登录状态',
+  }
+}
+
+const AUTHZ_REASON_TEXT = {
+  active: '账号写入授权已开启',
+  login_required: '授权仍然保留，但当前未登录 B 站账号；登录原账号后可继续使用',
+  login_expired: '授权仍然保留，但 B 站登录已过期；请重新登录原账号',
+  login_unknown: '授权仍然保留，但暂时无法确认 B 站登录状态；稍后重试，授权不会被撤销',
+  not_logged_in: '尚未开启账号写入授权；需要先登录 B 站账号',
+  account_switch: '已撤销：当前登录的 B 站账号与授权绑定的账号不同',
+}
+
 export function createAccount(options = {}) {
   const { paths, config = {}, transport, now, random, sleep } = options
   const store = options.store ?? null
@@ -581,25 +643,108 @@ export function createAccount(options = {}) {
     return new Date(nowMillis(value)).toISOString()
   }
 
+  // Latest probe classification (including transient failures). A transient
+  // failure never clears session/lastKnown and never revokes a grant.
+  let lastProbe = null
+
   function rememberSession(result) {
     if (!isPlainObject(result)) return
-    if (result.ok === true && result.authenticated === true) {
+    const probe = classifyAuthProbe(result)
+    lastProbe = { ...probe, at: isoNow() }
+    if (probe.state === 'authenticated') {
       const next = {
         authenticated: true,
-        mid: Number.isSafeInteger(result.mid) ? result.mid : null,
-        uname: typeof result.uname === 'string' ? result.uname : '',
+        mid: Number.isSafeInteger(probe.mid) ? probe.mid : null,
+        uname: probe.uname,
       }
       session = next
       lastKnown = { ...next, checkedAt: isoNow() }
+      // Switching to a different Bilibili account revokes a grant bound to the
+      // previous account immediately (and persists the revocation).
+      try {
+        const grant = typeof gatekeeper.getGrantStatus === 'function' ? gatekeeper.getGrantStatus() : null
+        if (grant && grant.active === true && validMid(grant.accountMid) && validMid(grant.accountMid) !== validMid(next.mid)) {
+          gatekeeper.revokeGrant('account_switch')
+        }
+      } catch {
+        /* revocation persistence failures are reported by the grant status */
+      }
       return
     }
-    if (result.code === 'AUTH_REQUIRED') {
+    if (probe.state === 'unauthenticated' || probe.state === 'expired') {
       session = { authenticated: false, mid: null, uname: '' }
       lastKnown = {
         ...session,
         checkedAt: isoNow(),
-        reason: result.requestSent === false ? 'credential_missing' : 'expired',
+        reason: probe.state === 'unauthenticated' ? 'credential_missing' : 'expired',
       }
+    }
+    // probe.state === 'unavailable': keep the previous definitive session and
+    // lastKnown untouched; lastProbe carries the temporary failure.
+  }
+
+  /** Live login view for authorization: never claims authenticated on a transient failure. */
+  function liveLoginView() {
+    if (lastProbe) {
+      return {
+        state: lastProbe.state,
+        authenticated: lastProbe.state === 'authenticated' ? true : lastProbe.state === 'unavailable' ? null : false,
+        mid: lastProbe.mid ?? null,
+        uname: lastProbe.uname ?? '',
+        code: lastProbe.code ?? null,
+        message: lastProbe.message ?? '',
+        checkedAt: lastProbe.at ?? null,
+      }
+    }
+    if (session.authenticated === true && validMid(session.mid)) {
+      return { state: 'authenticated', authenticated: true, mid: session.mid, uname: session.uname || '', code: null, message: '', checkedAt: lastKnown?.checkedAt ?? null }
+    }
+    if (lastKnown && lastKnown.reason === 'credential_missing') {
+      return { state: 'unauthenticated', authenticated: false, mid: null, uname: '', code: 'AUTH_REQUIRED', message: '', checkedAt: lastKnown.checkedAt ?? null }
+    }
+    if (lastKnown && lastKnown.reason === 'expired') {
+      return { state: 'expired', authenticated: false, mid: null, uname: '', code: 'AUTH_REQUIRED', message: '', checkedAt: lastKnown.checkedAt ?? null }
+    }
+    return { state: 'unknown', authenticated: null, mid: null, uname: '', code: null, message: '', checkedAt: null }
+  }
+
+  /**
+   * The one authorization view shared by account_status, get_write_grant,
+   * enable/revoke responses and the UI. It enriches the stored ledger state
+   * with the live login state: an active grant whose login is temporarily
+   * unverifiable stays active and is NOT revoked; it is merely not writable
+   * until the login can be confirmed again.
+   */
+  function authorizationView() {
+    const base = gatekeeper.getGrantStatus()
+    const live = liveLoginView()
+    let reason = base.reason
+    let writable = false
+    if (base.active) {
+      if (live.authenticated === true && validMid(live.mid) === validMid(base.accountMid)) {
+        reason = 'active'
+        writable = true
+      } else if (live.authenticated === true) {
+        reason = 'account_switch'
+      } else if (live.state === 'expired') {
+        reason = 'login_expired'
+      } else if (live.state === 'unauthenticated') {
+        reason = 'login_required'
+      } else {
+        reason = 'login_unknown'
+      }
+    } else if (base.reason === 'not_enabled') {
+      if (live.state === 'unauthenticated') reason = 'not_logged_in'
+      else if (live.state === 'expired') reason = 'login_expired'
+      else if (live.state !== 'authenticated') reason = 'login_unknown'
+    }
+    return {
+      ...base,
+      reason,
+      reasonText: AUTHZ_REASON_TEXT[reason] || base.reasonText,
+      writable,
+      login: live,
+      gates: { ...base.gates, accountWrites: base.active === true },
     }
   }
 
@@ -609,7 +754,8 @@ export function createAccount(options = {}) {
 
   function status() {
     const snapshot = gatekeeper.status()
-    const grant = typeof gatekeeper.getGrantStatus === 'function' ? gatekeeper.getGrantStatus() : null
+    const grant = typeof gatekeeper.getGrantStatus === 'function' ? authorizationView() : null
+    const gates = { ...snapshot.gates, ...(grant ? { accountWrites: grant.active === true } : {}) }
     const reportedSupported = [
       ...supportedActions,
       ...(supportedActions.includes('fav-add') && supportedActions.includes('fav-remove')
@@ -623,8 +769,8 @@ export function createAccount(options = {}) {
       lastKnown: lastKnown ? { ...lastKnown } : null,
       credential: { ...cookieState },
       mode,
-      gate: { ...snapshot.gates },
-      gates: { ...snapshot.gates },
+      gate: { ...gates },
+      gates: { ...gates },
       actions: [...ACCOUNT_ACTIONS],
       supportedActions: reportedSupported,
       transportConfigured: Boolean(snapshot.transportConfigured || biliTransport),
@@ -664,13 +810,69 @@ export function createAccount(options = {}) {
     return validMid(session.mid) ?? validMid(lastKnown?.mid)
   }
 
-  /** Read-only view of the durable account-write authorisation. */
+  /** Refresh the login state through the real transport (or the injected auth provider). */
+  async function freshLoginProbe() {
+    if (biliTransport) {
+      try {
+        await authStatus()
+      } catch {
+        /* lastProbe keeps the previous classification; status stays honest */
+      }
+      return
+    }
+    if (typeof options.auth === 'function') {
+      try {
+        const value = await options.auth()
+        // Route injected providers through the same session memory so an
+        // account switch revokes exactly like it does for the real transport.
+        rememberSession(value)
+      } catch {
+        lastProbe = { state: 'unavailable', authenticated: null, mid: null, uname: '', code: 'PROBE_UNAVAILABLE', message: '暂时无法确认登录状态', at: isoNow() }
+      }
+    }
+  }
+
+  /** Read-only view of the durable account-write authorisation plus the live login state. */
   async function getWriteGrantStatus() {
-    const authorization = gatekeeper.getGrantStatus()
+    await freshLoginProbe()
+    const authorization = authorizationView()
     return { ok: true, ...authorization, authorization, gates: getGates() }
   }
 
-  /** First explicit backend confirmation. Returns a one-time challenge. */
+  /**
+   * Single confirmation enable: one explicit user action from the settings UI.
+   * Requires a fresh authenticated login probe; binds the grant to that mid.
+   * Repeated calls while active are idempotent and never ask again.
+   */
+  async function enableWriteGrant(input = {}) {
+    const request = isPlainObject(input) ? input : {}
+    if (typeof gatekeeper.enableGrant !== 'function') {
+      return { ok: false, code: 'NOT_CONFIGURED', message: '账号写入授权能力未接入', requestSent: false }
+    }
+    await freshLoginProbe()
+    const live = liveLoginView()
+    if (live.state !== 'authenticated' || !validMid(live.mid)) {
+      const code = live.state === 'unauthenticated' || live.state === 'expired' ? 'AUTH_REQUIRED' : 'AUTH_UNAVAILABLE'
+      return {
+        ok: false,
+        code,
+        message:
+          code === 'AUTH_REQUIRED'
+            ? '请先登录 B 站账号，再确认开启账号写入授权'
+            : '暂时无法确认 B 站登录状态，授权未开启；请稍后重试',
+        requestSent: false,
+        authorization: authorizationView(),
+        gates: getGates(),
+      }
+    }
+    const result = await gatekeeper.enableGrant({
+      mid: live.mid,
+      ...(typeof request.requestId === 'string' && request.requestId.trim() ? { requestId: request.requestId.trim().slice(0, 128) } : {}),
+    })
+    return { ...result, gates: getGates(), authorization: authorizationView() }
+  }
+
+  /** Legacy internal first call kept for compatibility; the UI never uses it. */
   async function beginWriteGrant(input = {}) {
     const request = isPlainObject(input) ? input : {}
     if (typeof gatekeeper.beginGrant !== 'function') {
@@ -1957,6 +2159,8 @@ export function createAccount(options = {}) {
     }
 
     const stamp = isoNow()
+    const snapshotOwnerMid =
+      Number.isSafeInteger(Number(snapshot.mid)) && Number(snapshot.mid) > 0 ? Number(snapshot.mid) : null
     const synced = []
     const errors = []
     const incomingForReconcile = []
@@ -2005,6 +2209,9 @@ export function createAccount(options = {}) {
         entries: Array.isArray(incomingRaw.entries) ? incomingRaw.entries : [],
         fetchedAt: stamp,
         updatedAt: stamp,
+        ...(snapshotOwnerMid
+          ? { local: { ...(isPlainObject(existing?.local) ? existing.local : {}), ownerMid: snapshotOwnerMid } }
+          : {}),
       }
 
       let merged
@@ -2102,7 +2309,7 @@ export function createAccount(options = {}) {
     // note memberships and mirror indexes. Never deletes notes or media.
     let reconcile = null
     try {
-      const localFull = store
+      const localAll = store
         .listCollections()
         .map((summary) => {
           try {
@@ -2112,7 +2319,15 @@ export function createAccount(options = {}) {
           }
         })
         .filter(Boolean)
-      const notes = store
+      // Cross-account isolation: a complete snapshot for account B must never
+      // archive folders that belong to another local account A.
+      const localFull = snapshotOwnerMid
+        ? localAll.filter((row) => {
+            const owner = Number(row?.local?.ownerMid)
+            return !Number.isSafeInteger(owner) || owner <= 0 || owner === snapshotOwnerMid
+          })
+        : localAll
+      const allNotes = store
         .listNotes()
         .map((summary) => {
           try {
@@ -2122,6 +2337,19 @@ export function createAccount(options = {}) {
           }
         })
         .filter(Boolean)
+      const scopeIds = new Set(localFull.map((row) => row.id))
+      const scopeBvids = new Set(
+        incomingForReconcile.flatMap((row) =>
+          (Array.isArray(row.entries) ? row.entries : []).map((entry) => entry?.bvid).filter(Boolean),
+        ),
+      )
+      const notes = snapshotOwnerMid
+        ? allNotes.filter((note) => {
+            const ids = Array.isArray(note?.collectionIds) ? note.collectionIds : []
+            const bvid = note?.source?.bvid || note?.bvid || ''
+            return ids.some((id) => scopeIds.has(id)) || Boolean(bvid && scopeBvids.has(bvid))
+          })
+        : allNotes
       // A scoped read (single folder or a supplied mid) is never a complete
       // account snapshot: reconciling it as one would archive every other
       // local folder. Only a full, untruncated, error-free snapshot may archive.
@@ -3115,6 +3343,7 @@ export function createAccount(options = {}) {
     accountStatus: status,
     setGate,
     getWriteGrantStatus,
+    enableWriteGrant,
     beginWriteGrant,
     confirmWriteGrant,
     revokeWriteGrant,
@@ -3130,7 +3359,11 @@ export function createAccount(options = {}) {
     resolveVideo,
     loginQr: (input) => readViaTransport('login_qr', isPlainObject(input) ? input : undefined),
     loginQrPoll: (input) => readViaTransport('login_qr_poll', isPlainObject(input) ? input : undefined),
-    logout: (input) => readViaTransport('logout', isPlainObject(input) ? input : undefined),
+    logout: async (input) => {
+      const result = await readViaTransport('logout', isPlainObject(input) ? input : undefined)
+      if (isPlainObject(result) && result.ok === true) gatekeeper.revokeGrant('logout')
+      return result
+    },
     favRead: (input) => readViaTransport('fav_read', isPlainObject(input) ? input : undefined),
     favoriteDuplicates,
     followRead: (input) => readViaTransport('follow_read', isPlainObject(input) ? input : undefined),

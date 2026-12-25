@@ -2,7 +2,43 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [未发布] — 2026-12-25（本地工作区）
+
+> 本段只记录未发布、未推送 GitHub/npm 的本地工作区修复（未推送 GitHub/npm；已按用户要求在本机构建本地安装包并安装到 desktop profile，正式归档未替换，见[本机安装证据](./docs/verification/desktop-install-2026-12-25.json)）。已发布 0.14.0 的归档、校验和、标签与 CI 记录保持原文；其中“两步确认、授权有有效期”的描述已被本段取代。
+
+### 修复
+
+- **账号写入授权改为单次确认、立即生效、不设过期。** 默认仍关闭；点开关只弹出一次确认面板，写明绑定当前登录账号（脱敏）、13 个动作的完整范围、部分成功/不可逆/结果未知风险及生命周期；确认前不调用任何开启接口、不写入。点「确认并开启」只调用一次 `enable_write_grant`，成功后立即 `active` 并 `writable`（登录匹配时），不再有 `begin_write_grant` / `confirm_write_grant` 两步与 5 分钟挑战过期。重复确认幂等返回既有授权。
+- **授权生命周期与唯一权威。** `account-write-grants.json` schema v2 是唯一授权权威（`gates.json` 仅镜像）。授权在重启、自动同步和轮询后保持有效；仅在手动关闭（`user_revoked`）、退出登录（`logout_revoked`，包括 `clear_bili_cookie` 成功）或真实换号（`account_switch`，新 mid 认证成功）时立即撤销并持久化。已撤销授权不会因重新登录同一账号而自动恢复，需要重新开启并确认一次。短暂无法确认登录（网络超时、412/429、探针不可用）不撤销，只让 `writable=false` 并给出原因。
+- **v1 迁移与损坏恢复保守处理。** 旧版只完成第一步的 `pending` 一律作废并记录原因；只有 `gates.json: accountWrites=true` 而没有完整授权记录时关闭并说明授权不完整；旧授权与总闸不一致时按撤销处理；完整的旧授权且总闸为开则保留并迁移为 v2。损坏的授权或总闸文件按未开启处理，原文件先备份为 `.corrupt-*.bak` 后再写新状态。开启时写盘失败回滚内存并报 `persist_failed`；撤销时写盘失败仍立即在内存生效、不宣称已持久化，后续状态读取会重试写盘并可恢复。
+- **登录状态检查与刷新闭环。** 检查登录状态按认证探针结果区分 `authenticated` / `unauthenticated` / `expired` / 暂时未知，未知时保留上一次已证实的登录态和授权，不再把网络失败误报成退出登录。Cookie 导入成功后关闭登录面板、刷新账号区与侧栏身份；退出登录清除后同样关闭登录面板并立即撤销授权。保存自动同步后使用真实响应刷新自动状态，刷新失败不再把“已保存”误报成保存失败。
+- **设置页布局与轮询刷新。** 账号写入区提升到账号工具区（同步/自动同步）与自动轮询之前；12 张动作卡与关系分组卡默认折叠、点标题展开，展开状态 `aria-expanded` / `aria-controls` / `hidden` 同步。轮询设置新增显式刷新入口与加载/刷新/空/失败状态，失败保留旧列表；监听账号数据变更事件进行软刷新，保留未保存的轮询草稿。
+- **授权事件同页刷新补全（真实验收发现）。** 真实 `account_status` 同时带 `gate` 与 `gates` 两份彼此独立的总闸快照；此前 `bili-notes:gates-changed` 只更新 `gate`，导致手动撤销后同页的写入按钮和「账号写入授权尚未开启」提示要整页重载才恢复（后端当时已拒绝写入）。现在同时更新两份快照：撤销后 14 个写入提交按钮立即禁用并恢复「去开启」提示，显式重新开启后提示立即消失。interaction-smoke 的假宿主改为返回两份独立副本，已能覆盖此回归。
+- **补充文案与入口。** 未登录账号区保留「检查登录状态」，登出后仍可主动确认未登录；「画面与版本」摘要改为「证据帧显示 开 · 640 px · 旧稿保留 10 份」，只修正对既有证据帧/旧稿功能的描述，未删除或隐藏该区。
+- **文案与工具说明。** 同步更新中英文 i18n、设置页文案、`bili_notes.run` 帮助说明与双 README、本 CHANGELOG；移除“两次独立确认/授权会过期”的现行描述。历史 0.14.0 Release 说明保留原貌并注明已被本段取代。
+
+### 验证（Windows 本机，当前工作区）
+
+- `npm run verify` 退出码 0，`verify: 6/6 全绿`，随后 `tsc -p tsconfig.json` 通过：单元/契约 **720 pass / 0 fail / 0 skipped**（含新增 `plugin/tests/account-write-lifecycle.test.mjs` 8 项）；client-smoke PASS，i18n **1,527** 项；interaction-smoke **128 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **111 pass / 0 fail / 0 page skip**（76 页 / 111 例，另有 9 个 keyboard-only 静态项 SKIP，不计通过）。
+- `plugin/client.js` **1,453,105 B**（1.386 MiB）/ 预算 **1,572,864 B**（1.5 MiB），余量 **119,759 B**（已用 92.4%），SHA-256 `b70476bea4d54fc359a362ae76939dfbb7fd0653ab16be1e00a0e8338e760906`。未提交、未发布；验证阶段在 `.gitignore` 的 `tmp` 内打过验证用 tgz 并安装到隔离 `DSH_HOME`。随后按用户要求，用当前工作区构建的本地安装包（`~/.dsh/local-plugins/dsh-zhiku-0.14.0-account-lifecycle-20261225.tgz`，784,463 B，SHA-256 `985a108889e25a6098a843f89eaa1c9db71f576b42bc2c2f0b1791b3de3e95b0`）安装到本机 desktop profile，备份在 `~/.dsh/backups/zhiku-desktop-before-account-lifecycle-20261225`；正式归档与校验和未变。详见[本机安装证据](./docs/verification/desktop-install-2026-12-25.json)。
+- 真实宿主/浏览器端到端验收与证据见 [docs/verification/account-write-lifecycle-2026-12-25.json](./docs/verification/account-write-lifecycle-2026-12-25.json)。未向真实 B站账号发送写请求。
+
+### 追加：多账号切换 / 退出 / 清除、轮询全选与设置页易用性（2026-12-25 同批本地提交）
+
+- **多账号下拉切换与凭据隔离。** 新增 `plugin/src/account-sessions.js`：已保存账号的脱敏元数据存于插件状态目录 `account-profiles.json`（schema v1，原子写，损坏时备份 `.corrupt-*.bak`，绝不存 Cookie）；Cookie 仍只存宿主凭据服务，当前生效沿用 `BILI_NOTES_BILI_COOKIE`，各账号另有分键 `BILI_NOTES_BILI_COOKIE_<mid>`。设置页「账号登录与操作」新增「当前 B 站账号」下拉直接切换已登录账号（选项带昵称、脱敏 mid 与「当前使用 / 已退出」后缀），扫码/导入 Cookie 登录按钮改名「登录新账号」并与下拉职责分开；即使登录面板展开下拉也常驻上方可改选。选中已退出账号在登录面板顶部显示重登目标横幅，不假切换。新增 `list_accounts`、`switch_account`、`logout_account`、`remove_account` 四个 HTTP action（`HTTP_ACTIONS` 63→67），`bootstrap` 与 `account_status` 内嵌脱敏 `accounts`、`activeAccountMid`、`multiAccountAvailable`。
+- **退出与清除边界清晰且不删本地数据。** 「退出账号」二次确认具名当前账号，清除当前 Cookie、以 `logout` 立即撤销写授权，保留脱敏记录供重登；「清除账号」确认面板带目标下拉（默认预选非当前账号、标注「当前使用/已退出」，手动选回当前账号时显示额外红色警示，聚焦取消按钮、支持 Esc 并归还焦点给触发按钮），移除所选账号凭据和列表项，清除当前账号时同时退出并撤授权；两者都不删除本地笔记、收藏夹索引或磁盘文件夹。切换/退出/清除互斥清理确认状态，打开或取消登录不再复活旧确认框。
+- **切换后左侧文件夹与宿主工作区跟随。** `bootstrap` 顶层 `collections` 与 `sources[].collections` 均按当前账号过滤；切号前将无主遗留收藏夹认领给原账号，切换时同步宿主 `收藏夹/` 直属工作区（注销旧账号目录的工作区行但保留磁盘目录，注册新账号目录并把原会话通过 `attachSession` 挂回）。根组件在真实账号 mid 变化时才重置不属于新账号的 `libraryCollectionId` 筛选（普通刷新即使集合短暂为空也保留用户选中项），并通过 `ACCOUNT_EVENT` 重拉 `bootstrap`；`AccountWriteSettings` 按账号 key 重挂载清写表单草稿，`WatchSettings` 在账号变更时清未保存草稿/预览/运行回执，普通 `data-changed` 软刷新仍保留勾选草稿。
+- **全量同步与轮询不误伤其他账号。** `syncFavoritesLocked` 给本地收藏夹写 `local.ownerMid`，`reconcile` 的归档与索引过滤按同步快照账号过滤（B 账号同步不会把 A 账号收藏夹误标 `archived`）；`watch` 增加 `collectionFilter`（只作用于自动轮询与非显式选夹），`set_bili_cookie` / `login_qr_poll` 成功后保存分键 Cookie 并维护活跃账号。
+- **轮询全选/全不选与吸顶跳转。** 轮询表上方新增原生半选主复选框（`data-watch-select-all`、真 DOM `indeterminate`）、「全选/全不选」「已选 N / M」计数、「定时范围」标签和琥珀色脏标记，右侧内聚「刷新列表」；只改勾选草稿，沿用「保存规则」落盘与刷新手动预览契约。「立即运行」预览区明确标注「手动立即运行预览 · 不受上方勾选限制」，`watchManualBypass` 与页首导语改为与 `canRun` 契约一致的说明（不再宣称 dirty 时可随时运行）。顶部吸顶条提供 8 个分组 chip（首 chip 文案与目标标题统一为「账号登录与操作」）与当前项 `data-active`/`aria-current` 高亮、滚动侦测高亮、点击自动展开父/子组、焦点移交与按实测吸顶条高度动态设置 `scrollMarginTop` 的平滑跳转；吸顶条下沿加实色遮片避免滚动内容从 margin 缝隙漏出。
+- **oil-ui 独立评审与 UX 独立评审闭环（一轮存量润色评审，不打分）。** 两位无制作历史评审者分别按 oil-ui【存量已有界面润色评审】标准与交互易用性审查报告修复：切换器去内层套盒、圆角收敛 8/12px、390px chip 横滑右渐隐、切号成功提示 5 秒自动消退（错误常驻）；AI 模型配置折叠条加「判断 · 」「成文 · 」前缀并在展开顶部显示「当前配置对象」上下文行、徽标左移紧邻标题、拉开保存行下间距；授权卡英文动作码与授权编号收进默认闭合的「技术明细」（完整编号可选中复制），family 分组卡内层去嵌套盒子并在折叠态显示含「取消关注 / 移出稍后再看 / 批量写入」的副标题；移除轮询与知库文件夹内层重复标题（外层 section 已有标题/导语）；全局 toast 移至右下避免居中压住「团队协作」等表单行。所有改动均经测试锁定契约核对（保留 `canRun`、逐字上限 clamp、12+1 写卡默认折叠、`data-*` 契约属性与锁定文案子串）。
+
+#### 本轮合并工作区最终验证与安装（Windows 本机，2026-12-25）
+
+- `npm run verify` 退出码 **0**（`verify: 6/6 全绿` 后自动执行 `tsc -p tsconfig.json`，退出码 **0**）：`node --check plugin/client.js` PASS；`node --test` **728 pass / 0 fail / 0 skipped**；client-smoke PASS（i18n **1,562** 项）；interaction-smoke **128 pass / 0 fail**；真实 Chrome `157.0.8103.38` browser-smoke **126 pass / 0 fail / 0 page skip**（84 页 / 126 例，另有 9 个 keyboard-only 静态项 SKIP 不计通过）；`check-size` PASS，`plugin/client.js` **1,486,886 B**（1.418 MiB）/ 预算 **1,572,864 B**，余量 **85,978 B**，SHA-256 `f578f8c9faf90e4dd4721621409fd014e7ce8d174d9e102d36ce297d0006059d`。全程未向真实 B 站账号发送登录或写入测试请求。本机已用官方 CLI（remove/add 均退出码 0）重新安装本地包 `dsh-zhiku-0.14.0-account-switch-20261225.tgz`（801,280 B，SHA-256 `d07d45f5a5b0c7ac70be08151237a2c688bc8c8a29d66959fff260c0628f6d22`，63 个文件），备份在 `~/.dsh/backups/zhiku-desktop-before-account-switch-20261225`，安装目录 63 文件与解包包 0 差异且 `client.js` 哈希一致，并在安装副本上跑真实 Chrome 多账号/轮询用例 **14 pass / 0 fail**；正式归档未动、桌面宿主未强杀重启。核验细节见[多账号安装证据](./docs/verification/desktop-install-account-switch-2026-12-25.json)。
+
 ## [0.14.0] — 2026-12-25
+
+> 注：本条记录已发布的 0.14.0。其中“两步确认、授权有效期”已在文首 [未发布] 中改为单次确认、不设过期。
 
 ### 新增
 

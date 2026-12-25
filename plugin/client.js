@@ -1130,8 +1130,34 @@ window.__ModuleLoader__.load({
       accountSignedInUnknown: 'B站账号',
       accountCheckStatus: '检查登录状态',
       accountChecking: '检查中…',
-      accountStatusChecked: '登录状态已检查。',
-      accountSwitch: '切换账号',
+      accountSwitch: '登录新账号',
+      accountSwitcherLabel: '当前 B 站账号',
+      accountSwitcherPlaceholder: '选择账号进行切换',
+      accountCurrentBadge: '当前使用',
+      accountSignedOutBadge: '已退出',
+      accountSwitching: '正在切换账号…',
+      accountSwitchDone: '已切换到 {account}，工作区收藏夹目录已同步。',
+      accountSwitchFailed: '切换账号失败',
+      accountReLoginHint: '该账号已退出登录，扫码或导入 Cookie 即可重新登录。',
+      accountLogoutBtn: '退出账号',
+      accountRemoveBtn: '清除账号',
+      accountLogoutConfirmTitle: '确认退出当前 B 站账号？',
+      accountLogoutConfirmBody: '将清除当前登录 Cookie，并立即撤销账号写入授权。该账号保留在已保存列表中（标记为已退出），方便以后重登；本地笔记、收藏夹索引和文件夹不会删除。',
+      accountLogoutConfirmAction: '确认退出',
+      accountRemoveConfirmTitle: '确认清除已保存账号？',
+      accountRemoveTargetLabel: '要清除的账号',
+      accountRemoveConfirmBody: '将从列表移除所选账号并删除其已保存 Cookie；若正在使用该账号，会一并退出登录并撤销写授权。本地已生成的笔记、收藏夹索引与文件夹永远不会被删除。',
+      accountRemoveConfirmAction: '确认清除',
+      accountLogoutDone: '已退出 B 站账号，账号写入授权已立即撤销。',
+      accountRemoveDone: '已清除账号 {account}。',
+      accountSavedCountLabel: '已保存 {n} 个账号',
+      accountWorkspaceScopeHint: '切换账号后，左侧收藏夹与宿主工作区目录会切到当前账号名下；其他账号的本地数据保留不删除。',
+      accountReloginBanner: '「{account}」已退出登录，请在下方扫码或导入 Cookie 重新登录；上方下拉仍可随时切回其他已登录账号。',
+      accountLogoutTarget: '当前账号：{account}',
+      accountRemoveCurrentWarn: '当前选中的是正在使用的账号：确认后将同时退出登录并撤销写授权。',
+      watchSelectAllLabel: '全选/全不选',
+      watchSelectedCount: '已选 {selected} / {total}',
+      settingsQuickNavLabel: '快速跳转设置分组',
       accountLoginQr: '扫码登录',
       accountLoginCookie: 'Cookie 导入',
       accountLoginPassword: '账号密码',
@@ -1160,7 +1186,7 @@ window.__ModuleLoader__.load({
       accountApply: '确认执行整理',
       accountApplying: '执行中…',
       accountApplyHint: '先加入目标收藏夹，成功后再移除其他收藏夹。',
-      accountGateOff: '账号写入授权尚未开启；在上方完成两次独立确认后即可写入。',
+      accountGateOff: '账号写入授权尚未开启；在上方点「开启」并确认一次后即可写入。',
       accountGateGo: '去开启',
       accountOrganizeDone: '整理完成。',
       accountOrganizeFailed: '整理未完成；已保留失败前的状态。',
@@ -1255,7 +1281,7 @@ window.__ModuleLoader__.load({
       accountWriteWriteFailed: '写入未完成；请查看下方原因。',
       accountWriteErrQueued: '排队期间账号写入开关被关闭，未发送请求。',
       accountWriteErrBreaker: '账号写入正处于限流冷却期，未发送请求。',
-      accountWriteErrConfirm: '当前账号写入授权不足，未发送请求。请重新完成两步授权。',
+      accountWriteErrConfirm: '当前账号写入授权不足，未发送请求。请在账号写入授权处开启并确认一次。',
       accountWriteErrAuth: '登录已失效或未登录，写入未完成。请重新登录后再试。',
       accountWriteErrCsrf: '登录凭据缺少或包含失效的写入校验，写入未完成。请重新登录。',
       accountWriteErrFolderId: '收藏夹编号无效，未发送请求。',
@@ -1271,11 +1297,12 @@ window.__ModuleLoader__.load({
       accountWriteRejected: '写入被拒绝（明确未生效）',
       accountWriteUnconfirmed: '待确认：请求已返回，但读回尚未确认。请只读核对最新状态，不要立即重试。',
       accountWriteCancelled: '已取消 · 未发送请求',
-      accountWriteErrGrant: '当前没有有效的账号写入授权，或授权已撤销；未发送请求。请到上方完成两步授权后再试。',
+      accountWriteErrGrant: '当前没有有效的账号写入授权，或授权已撤销；未发送请求。请到上方开启账号写入授权并确认一次后再试。',
       accountWriteErrGrantAccount: '登录账号与授权记录不一致，未发送请求。请重新登录并重新授权。',
       accountWriteMoveRisk: '移动会先加入目标夹再从源夹移除；两步不是事务，若后一步失败或未知，视频可能暂时仍在两个夹中，请核对后再处理。',
       accountRelationsTitle: '关注、分组与稍后再看',
       accountRelationsDesc: '直接修改已登录账号的关注、关注分组和稍后再看。授权有效时点按钮即可执行，不再逐笔确认；不可逆或有损的操作会明确提示。',
+      accountRelationsScopeSub: '含关注与取消关注 UP 主、关注分组管理、加入/移出稍后再看、批量写入',
       accountGroupsLoadFailed: '读取关注分组失败',
       accountGroupsRetry: '重新读取分组',
       accountFollowTitle: '关注 UP 主',
@@ -1636,26 +1663,52 @@ window.__ModuleLoader__.load({
       settingsTitle: '知库设置',
       settingsDescription: '管理知库文件夹、写入权限与账号收藏夹。',
       settingsAccountWrites: '账号写操作',
-      settingsAccountWritesDesc: '默认关闭。开启需完成两次独立确认并留下可撤销授权；有效期内覆盖的写入不再逐笔确认。',
+      settingsAccountWritesDesc: '默认关闭。点「开启」后只需确认一次，确认后立即生效并绑定当前登录的 B 站账号；授权不会过期，仅在手动关闭、退出登录或切换账号时立即撤销。',
       settingsDownloads: '允许下载',
       settingsDownloadsDesc: '控制原片与快照下载；关闭后不会发起下载。',
       settingsMaking: '笔记生成',
       settingsMakingDesc: '控制 Agent 工具是否可以生成新笔记。',
       grantLoading: '正在读取授权记录…',
       grantLoadFailed: '无法读取授权记录',
-      grantActiveTitle: '账号写入授权有效',
-      grantScopeSummary: '范围：收藏/取消收藏视频，新建、重命名、删除收藏夹，关注/取关，新建、重命名、删除、移动关注分组，加入/移出稍后再看。',
-      grantIdLabel: '授权编号', grantAccountLabel: '账号 mid', grantFirstAt: '第一次确认', grantSecondAt: '第二次确认', grantActionsLabel: '覆盖动作',
-      grantNoPerWriteNote: '授权有效期间，被覆盖的写入不再逐笔确认；仍按串行队列、2–5 秒随机间隔发送，遇到 412/429 熔断十分钟。关闭授权立即撤销，尚未发送的队列项会被取消；已发出的单个网络请求无法撤回。',
-      grantRevoke: '撤销授权并关闭', grantRevoking: '正在撤销…', grantRevokedMessage: '授权已撤销，账号写入已关闭；尚未发送的队列项已取消。', grantRevokeFailed: '撤销授权失败', grantActiveMessage: '两步授权完成，账号写入已开启。',
-      grantPendingTitle: '等待第二次确认', grantPendingBody: '第一次确认已记录。请在 {time} 前完成第二次确认，否则需要重新开始。', grantContinue: '继续第二次确认', grantDiscard: '撤销本次待确认授权',
-      grantInactiveTitle: '账号写入授权未开启', grantInactiveBody: '默认关闭。开启需要两次独立确认，并由后端留下可验证、可撤销的授权；不会对每笔写入逐次询问。',
-      grantLegacy: '旧版写入总闸没有可验证的授权记录，已按未授权处理；请重新完成两步确认。',
-      grantFirstTitle: '第一次确认：开始账号写入授权', grantFirstBody: '点下面的按钮只会向后端登记第一次确认并生成一次性确认凭证，此时还没有开启写入授权，也不会发出任何账号写入。', grantFirstAction: '我已了解，记录第一次确认', grantStarting: '正在记录第一次确认…',
-      grantSecondTitle: '第二次确认：让授权正式生效', grantSecondBody: '再次点确认后授权才正式生效。有效期间插件可在此范围内直接写入账号而不再逐笔询问：收藏夹、关注、分组、稍后再看；多对象按顺序执行，可能部分成功。',
-      grantSecondWarning: '重要边界：批量不是事务；分组删除不可逆；从稍后再看移除后重新加入不能保证恢复原进度或排序；未知结果先只读核对。授权可随时撤销，但已发出的单个请求无法收回。',
-      grantExpiresAt: '本次确认有效期至', grantLater: '稍后再确认', grantSecondAction: '再次确认并开启账号写入', grantConfirming: '正在确认授权…',
-      grantBeginFailed: '无法开始两步授权', grantConfirmFailed: '第二次确认未完成', grantBadResponse: '后端没有返回有效的授权状态', grantExpired: '本次确认凭证已过期或失效，请重新开始。',
+      grantActiveTitle: '已开启 · 账号写入授权',
+      grantScopeSummary: '范围（13 个动作）：收藏视频、取消收藏视频（含移动视频到收藏夹）、新建收藏夹、重命名收藏夹、删除收藏夹、关注 UP 主、取消关注 UP 主、新建关注分组、重命名关注分组、删除关注分组、移动 UP 主到另一个关注分组、加入稍后再看、移出稍后再看。',
+      grantIdLabel: '授权编号', grantAccountLabel: '绑定账号 mid', grantFirstAt: '确认时间', grantActionsLabel: '覆盖动作', grantTechDetails: '技术明细（授权编号与动作代码）',
+      grantNoPerWriteNote: '授权已生效：覆盖范围内的写入不再逐笔确认；仍按串行队列、2–5 秒随机间隔发送，遇到 412/429 熔断十分钟。授权不会过期；手动关闭、退出登录或切换账号会立即撤销并取消尚未发送的队列项；已发出的单个网络请求无法撤回。',
+      grantRevoke: '关闭账号写入授权', grantRevoking: '正在关闭…', grantRevokedMessage: '账号写入授权已关闭并立即撤销；尚未发送的队列项已取消。', grantRevokeFailed: '关闭账号写入授权失败', grantActiveMessage: '已开启账号写入授权。', grantEnableFailed: '开启账号写入授权失败', grantEnabling: '正在确认并开启…',
+      grantInactiveTitle: '账号写入授权未开启', grantInactiveBody: '默认关闭。点击「开启」后只需确认一次，确认后立即生效并绑定当前登录账号；不会逐笔询问。',
+      grantLegacy: '旧版授权记录不完整或未生效；不会自动放宽权限，请重新确认一次以开启。',
+      grantBadResponse: '后端没有返回有效的授权状态',
+      grantConfirmTitle: '确认开启账号写入授权',
+      grantConfirmAccount: '本次授权绑定当前登录账号：{account}',
+      grantConfirmAccountUnknown: '当前登录账号（确认时以后端登录态为准）',
+      grantConfirmScopeIntro: '确认后立即生效并显示「已开启」，覆盖以下全部账号写操作：',
+      grantConfirmRisk: '风险提示：批量不是事务，可能部分成功；删除收藏夹或关注分组不可逆；从稍后再看移出后重新加入不能恢复原观看进度、加入时间或排序；结果未知时先只读核对，不要连续重试。',
+      grantConfirmLifecycle: '授权不会过期，只在手动关闭、退出登录或切换账号时立即撤销；撤销前已发出的单个请求无法收回，尚未发送的队列项会被取消。授权绑定确认时的登录账号，重新登录不会自动恢复已撤销的授权。',
+      grantConfirmAction: '确认并开启',
+      grantCannotEnableNow: '现在无法开启账号写入授权',
+      grantNotWritableNow: '授权仍保留，但当前不可写入',
+      grantBackupKept: '损坏的原授权文件已备份保留在本机，没有丢失。',
+      grantReasonNotEnabled: '尚未开启。点击开关后确认一次即可生效。',
+      grantReasonNotLoggedIn: '未登录 B 站账号：请先登录，再开启授权。',
+      grantReasonLoginExpired: 'B 站登录已过期：请重新登录原账号后再试（已开启的授权不会被撤销，无需重新确认）。',
+      grantReasonLoginRequired: '当前未登录 B 站账号：请登录原账号后再试（已开启的授权不会被撤销）。',
+      grantReasonLoginUnknown: '暂时无法确认 B 站登录状态（网络或 Cookie 暂不可用）：稍后重试即可，已开启的授权不会被撤销。',
+      grantReasonUserRevoked: '已撤销：你手动关闭了账号写入授权。需要重新开启并确认一次。',
+      grantReasonLogoutRevoked: '已撤销：你已退出 B 站账号登录。重新登录不会自动恢复，需要重新开启并确认一次。',
+      grantReasonAccountSwitch: '已撤销：当前登录的 B 站账号与授权绑定的账号不同（授权属于另一账号）。需要为当前账号重新开启并确认一次。',
+      grantReasonLegacyIncomplete: '旧版总闸记录缺少完整授权，未生效。请重新开启并确认一次。',
+      grantReasonLegacyInconsistent: '旧版授权记录与总闸不一致，已按撤销处理。请重新开启并确认一次。',
+      grantReasonLegacyPending: '旧版只完成第一步确认的待确认记录已作废，不构成授权。请重新开启并确认一次。',
+      grantReasonStateCorrupted: '授权状态文件损坏，已按未开启处理并保留备份。请重新开启并确认一次。',
+      grantReasonPersistFailed: '授权保存失败，当前仍未开启。请检查磁盘后重试。',
+      grantReasonSuperseded: '原授权已被新授权取代。请重新开启并确认一次。',
+      grantReasonRevoked: '授权已撤销。请重新开启并确认一次。',
+      accountStatusAuthenticated: '登录状态已确认：已登录 {account}。',
+      accountStatusUnauthenticated: '登录状态已确认：未登录 B 站账号。',
+      accountStatusExpired: '登录状态已确认：B 站登录已过期，请重新登录。',
+      accountStatusUnknown: '无法确认登录状态：{reason}。',
+      accountStatusUnknownNoDetail: '网络或 Cookie 暂时不可用，本次未能确认',
+      accountAutoSyncRefreshFailed: '自动同步设置已保存，但刷新界面状态失败：{reason}',
       accountWriteReconcile: '只读核对结果', accountWriteReconciling: '正在只读核对…',
       accountWriteReconcileConfirmed: '只读核对确认：这次写入已在账号生效。', accountWriteReconcileAlready: '只读核对确认：账号里已达到目标状态，无需重复写入。',
       accountWriteReconcileNotApplied: '只读核对确认：这次写入没有生效。需要的话可修正后重新提交；不要把“未生效”当作已收藏、已关注或已加入。',
@@ -1685,7 +1738,7 @@ window.__ModuleLoader__.load({
       accountAutoSyncHint: '自动同步由后台独立循环执行，到点只同步收藏夹列表；与上面的“立即同步收藏夹”互不替代。手动同步不会开启自动同步，也不会重置或推迟已排定的下一次自动同步；关闭自动同步不影响手动同步。',
       accountAutoSyncNext: '下次自动同步：', accountAutoSyncLastSuccess: '上次成功：', accountAutoSyncLastAttempt: '上次尝试：', accountAutoSyncLastResult: '最近结果：', accountAutoSyncBlocked: '当前受阻原因：', accountAutoSyncBackoff: '退避至：',
       accountAutoSyncOutcomeOk: '成功', accountAutoSyncOutcomeFailed: '未成功',
-      aiProfileSummary: '模型、协作与提示词', aiSummaryCollapsed: '展开配置', aiSummaryCustom: '自定义 · {model}', aiSummaryHost: '跟随宿主',
+      aiProfileSummary: '模型、协作与提示词', aiFeatureShortAssessment: '判断', aiFeatureShortSynthesis: '成文', aiContextAssessment: '当前配置对象：成笔记前先判断是否值得（阈值判断）', aiContextSynthesis: '当前配置对象：多信源整合成文', aiSummaryCollapsed: '展开配置', aiSummaryCustom: '自定义 · {model}', aiSummaryHost: '跟随宿主',
       aiLoading: '正在读取模型目录与提示词…', aiLoadFailed: '无法读取模型与提示词设置：', aiRetry: '重试',
       aiModelHeading: '模型与思考强度', aiFollowHostBadge: '跟随宿主', aiCustomBadge: '自定义模型', aiProviderLabel: '模型提供方', aiModelLabel: '模型', aiReasoningLabel: '思考强度',
       aiFollowHostOption: '跟随宿主默认', aiHostUnreported: '宿主未报告默认模型', aiNoModels: '该提供方没有可选模型', aiEffortDefault: '使用模型默认（不指定等级）',
@@ -1737,6 +1790,10 @@ window.__ModuleLoader__.load({
       watchUnavailableHint: '升级插件或宿主后，重新打开设置页再试。',
       watchLoadFailed: '无法读取轮询规则',
       watchReload: '重新读取',
+      watchRefresh: '刷新列表',
+      watchRefreshing: '正在刷新…',
+      watchRefreshHint: '重新读取收藏夹列表与勾选状态；同步完成后会自动刷新，也可以手动刷新。',
+      watchLoading: '正在加载收藏夹…',
       watchFoldersEmpty: '还没有可用的收藏夹；先在账号区同步一次。',
       watchColFolder: '收藏夹',
       watchColEntries: '条数',
@@ -1797,7 +1854,9 @@ window.__ModuleLoader__.load({
       watchIntervalLabel: '自动运行间隔（分钟）',
       watchIntervalHint: '0 为关（不自动运行）；开启时填 1–4320 的整数分钟（最长 72 小时）。改动后从保存时刻起排下一次自动运行。',
       watchFolderScopeHint: '每夹勾选只限制定时自动轮询；点「立即运行」和对话里的手动请求不受勾选限制。默认全部勾选，取消会保存为持续退出。',
-      watchManualBypass: '自动间隔只决定后台何时自己跑，不限制、不排队也不延迟你在对话里让它做笔记；「立即运行」同样随时手动触发。',
+      watchManualBypass: '自动间隔只决定后台何时自己跑，不限制、不排队也不延迟你在对话里让它做笔记。手动请求不受勾选限制；若刚改过勾选或数值，「立即运行」需先保存规则并完成预览后解锁。',
+      watchPreviewManualScope: '手动立即运行预览 · 不受上方勾选限制',
+      watchBulkScopeTag: '定时范围',
       watchMigrationNotice: '旧版运行节奏已暂停，请在这里重新填写自动运行间隔（分钟）；原有勾选会保留。',
       pluginSettingsOpen: '设置',
       pluginSettingsSummary: '收藏夹轮询、写入许可与账号都在这里配置。',
@@ -2083,7 +2142,7 @@ window.__ModuleLoader__.load({
       pbiTplEditorPrompt: '填写提示（prompt）',
       pbiTplEditorPath: '文件位置：templates/{id}.json',
       pbiTplEditorClose: '关闭',
-      pbiSetLead: '开关即时生效，数值项点「保存」后生效，折起分组保留未保存的输入。',
+      pbiSetLead: '多数开关即时生效；轮询规则与数值项点「保存」后生效，折起分组保留未保存的输入。',
       pbiSetReading: '阅读',
       pbiSetReceiptName: '打开笔记时默认展开证据卡',
       pbiSetReceiptDesc: '默认选中第一条待核结论（没有待核时选首条结论）并展开本句证据卡；关闭后打开笔记只看到正文，点句末时间码或证据栏标记才展开。',
@@ -2131,7 +2190,7 @@ window.__ModuleLoader__.load({
       pbiSetSummarySnapshot: 'HTML {html} · 原片 {video} · 热评 {hot} 条',
       pbiSetSummaryEditorial: '判断 {assess} · 成文 {synth} · 阈值 {threshold} · {tier}',
       pbiSetSummaryTranscript: '取材顺序：{order}',
-      pbiSetSummaryEvidence: '画面理解 {visual} · {width} px · 旧稿保留 {keep} 份',
+      pbiSetSummaryEvidence: '证据帧显示 {visual} · {width} px · 旧稿保留 {keep} 份',
       pbiTplEditorEditable: '编辑后保存会写入 templates/<id>.json 与 <id>.prompt.md，旧版本自动存入 .history；DeepSeek 也能读写这份文件。',
       pbiTplEditorPromptLabel: '填写提示（prompt.md，给 DeepSeek 看）',
       pbiTplEditorSave: '保存模板',
@@ -2520,8 +2579,34 @@ window.__ModuleLoader__.load({
       accountSignedInUnknown: 'Bilibili account',
       accountCheckStatus: 'Check status',
       accountChecking: 'Checking…',
-      accountStatusChecked: 'Sign-in status checked.',
-      accountSwitch: 'Switch account',
+      accountSwitch: 'Add account',
+      accountSwitcherLabel: 'Current Bilibili account',
+      accountSwitcherPlaceholder: 'Choose an account to switch',
+      accountCurrentBadge: 'Active',
+      accountSignedOutBadge: 'Signed out',
+      accountSwitching: 'Switching account…',
+      accountSwitchDone: 'Switched to {account}; workspace folders updated.',
+      accountSwitchFailed: 'Failed to switch account',
+      accountReLoginHint: 'This account is signed out. Scan QR or import a cookie to sign back in.',
+      accountLogoutBtn: 'Sign out',
+      accountRemoveBtn: 'Remove account',
+      accountLogoutConfirmTitle: 'Sign out of the current Bilibili account?',
+      accountLogoutConfirmBody: 'Clears the current login cookie and revokes write authorization immediately. The account stays in the saved list marked signed out for later re-login. Local notes, indexes and folders are not deleted.',
+      accountLogoutConfirmAction: 'Sign out',
+      accountRemoveConfirmTitle: 'Remove a saved account?',
+      accountRemoveTargetLabel: 'Account to remove',
+      accountRemoveConfirmBody: 'Removes the chosen account and its stored cookie from the saved list. If it is currently active, also signs out and revokes write authorization. Local notes, collection indexes and folders are never deleted.',
+      accountRemoveConfirmAction: 'Confirm remove',
+      accountLogoutDone: 'Signed out of Bilibili; write authorization revoked immediately.',
+      accountRemoveDone: 'Removed account {account}.',
+      accountSavedCountLabel: '{n} saved accounts',
+      accountWorkspaceScopeHint: "Switching accounts updates sidebar favourites and host workspace folders to that account. Other accounts' local data stays on disk.",
+      accountReloginBanner: '"{account}" is signed out. Scan QR or import a cookie below to sign back in; the switcher above can still switch to another saved account anytime.',
+      accountLogoutTarget: 'Account to log out: {account}',
+      accountRemoveCurrentWarn: 'This is the account currently in use: confirming will also sign it out and revoke write authorization.',
+      watchSelectAllLabel: 'Select all / none',
+      watchSelectedCount: 'Selected {selected} / {total}',
+      settingsQuickNavLabel: 'Jump to a settings group',
       accountLoginQr: 'Scan QR',
       accountLoginCookie: 'Import cookie',
       accountLoginPassword: 'Password',
@@ -2550,7 +2635,7 @@ window.__ModuleLoader__.load({
       accountApply: 'Apply organize',
       accountApplying: 'Applying…',
       accountApplyHint: 'Add to the target first; remove from other folders only after the add succeeds.',
-      accountGateOff: 'Account-write authorization is off. Complete the two-step confirmation above to write.',
+      accountGateOff: 'Account-write authorization is off. Press On above and confirm once to write.',
       accountGateGo: 'Turn on',
       accountOrganizeDone: 'Organize completed.',
       accountOrganizeFailed: 'Organize did not complete; the pre-failure state was kept.',
@@ -2645,7 +2730,7 @@ window.__ModuleLoader__.load({
       accountWriteWriteFailed: 'The write did not complete; see the reason below.',
       accountWriteErrQueued: 'Account writes were switched off while queued; nothing was sent.',
       accountWriteErrBreaker: 'Account writes are cooling down after a rate limit; nothing was sent.',
-      accountWriteErrConfirm: 'The current account-write authorization is insufficient; nothing was sent. Complete the two-step authorization again.',
+      accountWriteErrConfirm: 'The current account-write authorization is insufficient; nothing was sent. Turn on the account-write grant above and confirm once.',
       accountWriteErrAuth: 'You are not signed in or the session expired; the write did not complete. Sign in again and retry.',
       accountWriteErrCsrf: 'The sign-in credential is missing or has an invalid write check; the write did not complete. Sign in again.',
       accountWriteErrFolderId: 'The folder id is invalid; nothing was sent.',
@@ -2661,11 +2746,12 @@ window.__ModuleLoader__.load({
       accountWriteRejected: 'Rejected (definitely not applied)',
       accountWriteUnconfirmed: 'Pending verification: the request returned but read-back has not confirmed it. Check read-only status before retrying.',
       accountWriteCancelled: 'Cancelled · request not sent',
-      accountWriteErrGrant: 'There is no active account-write grant, or it was revoked; nothing was sent. Complete the two-step authorization above first.',
+      accountWriteErrGrant: 'There is no active account-write grant, or it was revoked; nothing was sent. Turn on the account-write grant above and confirm once first.',
       accountWriteErrGrantAccount: 'The signed-in account does not match the grant; nothing was sent. Sign in and authorize again.',
       accountWriteMoveRisk: 'A move adds to the target before removing from the source. These are separate writes, so a failed or unknown second step may leave the video in both folders; check before acting again.',
       accountRelationsTitle: 'Following, groups and Watch later',
       accountRelationsDesc: 'Change following, follow groups and Watch later on the signed-in account. An active grant covers these writes without a prompt per object; irreversible or lossy operations are labelled.',
+      accountRelationsScopeSub: 'Follow/unfollow, groups, add/remove Watch later, and batch writes',
       accountGroupsLoadFailed: 'Could not load follow groups',
       accountGroupsRetry: 'Reload groups',
       accountFollowTitle: 'Follow a creator',
@@ -3026,26 +3112,52 @@ window.__ModuleLoader__.load({
       settingsTitle: 'Zhiku settings',
       settingsDescription: 'Manage the Zhiku folder, write permissions, and account collections.',
       settingsAccountWrites: 'Account writes',
-      settingsAccountWritesDesc: 'Off by default. Enabling needs two separate confirmations and leaves a revocable grant; covered writes then need no prompt per object.',
+      settingsAccountWritesDesc: 'Off by default. Press On and confirm once: it activates immediately and binds to the signed-in Bilibili account. The grant never expires and is revoked only when you turn it off, log out or switch accounts.',
       settingsDownloads: 'Allow downloads',
       settingsDownloadsDesc: 'Controls source and snapshot downloads; off sends no download requests.',
       settingsMaking: 'Note making',
       settingsMakingDesc: 'Controls whether Agent tools may create new notes.',
       grantLoading: 'Loading the authorization record…',
       grantLoadFailed: 'Could not load the authorization record',
-      grantActiveTitle: 'Account-write grant active',
-      grantScopeSummary: 'Scope: add/remove favourites, create/rename/delete favourite folders, follow/unfollow, create/rename/delete/move follow groups, add/remove Watch later.',
-      grantIdLabel: 'Grant id', grantAccountLabel: 'Account mid', grantFirstAt: 'First confirmation', grantSecondAt: 'Second confirmation', grantActionsLabel: 'Covered actions',
-      grantNoPerWriteNote: 'While active, covered writes need no confirmation per object. They still use one serial queue, 2–5 seconds of jitter and a ten-minute breaker on 412/429. Disabling revokes immediately and cancels unsent queued items; a request already sent cannot be recalled.',
-      grantRevoke: 'Revoke grant and turn off', grantRevoking: 'Revoking…', grantRevokedMessage: 'Grant revoked; account writes are off and unsent queued items were cancelled.', grantRevokeFailed: 'Could not revoke the grant', grantActiveMessage: 'Both confirmations recorded. Account writes are on.',
-      grantPendingTitle: 'Waiting for the second confirmation', grantPendingBody: 'The first confirmation is recorded. Complete the second before {time}, or start again.', grantContinue: 'Continue to second confirmation', grantDiscard: 'Revoke this pending authorization',
-      grantInactiveTitle: 'Account-write grant is off', grantInactiveBody: 'Off by default. Turning it on takes two separate confirmations and leaves a verifiable, revocable backend grant; covered writes are not prompted one by one.',
-      grantLegacy: 'The legacy write switch has no verifiable grant record and is treated as off. Complete the two-step confirmation again.',
-      grantFirstTitle: 'First confirmation: start the account-write grant', grantFirstBody: 'This button only asks the backend to record the first confirmation and issue a one-time challenge. No write grant is active yet and no account write is sent.', grantFirstAction: 'I understand — record first confirmation', grantStarting: 'Recording the first confirmation…',
-      grantSecondTitle: 'Second confirmation: activate the grant', grantSecondBody: 'The grant becomes active only after this second click. While valid, the plugin may write directly within the covered scope without asking per object: favourites, following, groups and Watch later. Multiple objects run in order and may partially succeed.',
-      grantSecondWarning: 'Important limits: a batch is not a transaction; deleting a group is irreversible; re-adding an item removed from Watch later may not restore progress or order; verify unknown outcomes read-only first. A grant can be revoked at any time, but a request already sent cannot be recalled.',
-      grantExpiresAt: 'Challenge expires at', grantLater: 'Confirm later', grantSecondAction: 'Confirm again and enable account writes', grantConfirming: 'Confirming the grant…',
-      grantBeginFailed: 'Could not start two-step authorization', grantConfirmFailed: 'The second confirmation did not complete', grantBadResponse: 'The backend did not return a valid authorization state', grantExpired: 'This confirmation challenge expired or is no longer valid. Start again.',
+      grantActiveTitle: 'On · account-write grant',
+      grantScopeSummary: 'Scope (13 actions): favourite a video, unfavourite a video (including moving it to a favourite folder), create, rename and delete favourite folders, follow and unfollow a creator, create, rename and delete follow groups, move a creator to another follow group, add to Watch later and remove from Watch later.',
+      grantIdLabel: 'Grant id', grantAccountLabel: 'Bound account mid', grantFirstAt: 'Confirmed at', grantActionsLabel: 'Covered actions', grantTechDetails: 'Technical details (grant id and action codes)',
+      grantNoPerWriteNote: 'The grant is active: covered writes need no confirmation per object. They still use one serial queue, 2–5 seconds of jitter and a ten-minute breaker on 412/429. The grant never expires; only manually turning it off, logging out or switching accounts revokes it immediately and cancels unsent queued items. A request already sent cannot be recalled.',
+      grantRevoke: 'Turn off account-write grant', grantRevoking: 'Turning off…', grantRevokedMessage: 'The account-write grant was turned off and revoked immediately; unsent queued items were cancelled.', grantRevokeFailed: 'Could not turn off the account-write grant', grantActiveMessage: 'Account-write grant is on.', grantEnableFailed: 'Could not turn on the account-write grant', grantEnabling: 'Confirming and enabling…',
+      grantInactiveTitle: 'Account-write grant is off', grantInactiveBody: 'Off by default. One confirmation after pressing the switch activates it immediately and binds it to the signed-in account; writes are not prompted one by one.',
+      grantLegacy: 'The legacy grant record is incomplete or was not effective. Permissions are not widened automatically; confirm once to turn it on.',
+      grantBadResponse: 'The backend did not return a valid authorization state',
+      grantConfirmTitle: 'Confirm turning on the account-write grant',
+      grantConfirmAccount: 'This grant will be bound to the signed-in account: {account}',
+      grantConfirmAccountUnknown: 'the signed-in account (verified by the backend when confirming)',
+      grantConfirmScopeIntro: 'Confirming activates it immediately and shows “On”. It covers all of these account writes:',
+      grantConfirmRisk: 'Risks: a batch is not a transaction and may partially succeed; deleting a favourite folder or a follow group is irreversible; re-adding a video removed from Watch later may not restore its progress, added time or order. When the outcome is unknown, check read-only first and do not retry repeatedly.',
+      grantConfirmLifecycle: 'The grant never expires; it is revoked immediately only when you turn it off, log out or switch accounts. A request already sent before revocation cannot be recalled; unsent queued items are cancelled. The grant is bound to the account signed in at confirmation; revoked grants never come back on re-login.',
+      grantConfirmAction: 'Confirm and turn on',
+      grantCannotEnableNow: 'Cannot turn on the account-write grant now',
+      grantNotWritableNow: 'The grant is still kept but writes are not available now',
+      grantBackupKept: 'A backup of the damaged authorization file was kept on this device; it was not lost.',
+      grantReasonNotEnabled: 'Not on yet. Press the switch and confirm once to activate it.',
+      grantReasonNotLoggedIn: 'Not signed in to Bilibili: sign in first, then turn on the grant.',
+      grantReasonLoginExpired: 'Your Bilibili login expired: sign in to the original account again (an active grant is not revoked and needs no new confirmation).',
+      grantReasonLoginRequired: 'Not signed in to Bilibili now: sign in to the original account again (an active grant is not revoked).',
+      grantReasonLoginUnknown: 'Cannot confirm the Bilibili login right now (network or cookie temporarily unavailable): retry later; an active grant is not revoked.',
+      grantReasonUserRevoked: 'Revoked: you manually turned off the account-write grant. Turn it on and confirm once again.',
+      grantReasonLogoutRevoked: 'Revoked: you logged out of Bilibili. Logging in again does not restore it; turn it on and confirm once again.',
+      grantReasonAccountSwitch: 'Revoked: the signed-in Bilibili account differs from the bound account (the grant belongs to another account). Turn it on and confirm once for the current account.',
+      grantReasonLegacyIncomplete: 'The legacy gate record has no complete grant, so it is not effective. Turn it on and confirm once.',
+      grantReasonLegacyInconsistent: 'The legacy grant record disagreed with the gate and was revoked. Turn it on and confirm once.',
+      grantReasonLegacyPending: 'A legacy first-step-only pending record was discarded and is not a grant. Turn it on and confirm once.',
+      grantReasonStateCorrupted: 'The authorization state file was damaged; it was treated as off and a backup kept. Turn it on and confirm once.',
+      grantReasonPersistFailed: 'Saving the grant failed, so it is still off. Check the disk and retry.',
+      grantReasonSuperseded: 'The previous grant was superseded by a new one. Turn it on and confirm once.',
+      grantReasonRevoked: 'The grant was revoked. Turn it on and confirm once.',
+      accountStatusAuthenticated: 'Sign-in confirmed: signed in as {account}.',
+      accountStatusUnauthenticated: 'Sign-in confirmed: not signed in to Bilibili.',
+      accountStatusExpired: 'Sign-in confirmed: your Bilibili login expired; sign in again.',
+      accountStatusUnknown: 'Could not confirm the sign-in state: {reason}.',
+      accountStatusUnknownNoDetail: 'network or cookie temporarily unavailable; this check could not confirm',
+      accountAutoSyncRefreshFailed: 'Auto-sync setting saved, but refreshing the view failed: {reason}',
       accountWriteReconcile: 'Check result read-only', accountWriteReconciling: 'Checking read-only…',
       accountWriteReconcileConfirmed: 'Read-only check confirmed: this write took effect on the account.', accountWriteReconcileAlready: 'Read-only check confirmed: the account already has the target state; no repeat write is needed.',
       accountWriteReconcileNotApplied: 'Read-only check confirmed: this write did not take effect. You may correct and resubmit it if still wanted; do not treat it as favourited, followed or added.',
@@ -3075,7 +3187,7 @@ window.__ModuleLoader__.load({
       accountAutoSyncHint: 'Automatic sync runs on its own background loop and refreshes only the favourite-folder list when due. It is independent of “Sync favourites now” above. A manual sync does not turn automatic sync on and does not reset or postpone the next scheduled run; turning automatic sync off does not disable manual sync.',
       accountAutoSyncNext: 'Next automatic sync:', accountAutoSyncLastSuccess: 'Last success:', accountAutoSyncLastAttempt: 'Last attempt:', accountAutoSyncLastResult: 'Last result:', accountAutoSyncBlocked: 'Currently blocked by:', accountAutoSyncBackoff: 'Backing off until:',
       accountAutoSyncOutcomeOk: 'Succeeded', accountAutoSyncOutcomeFailed: 'Did not succeed',
-      aiProfileSummary: 'Model, collaboration & prompts', aiSummaryCollapsed: 'Expand settings', aiSummaryCustom: 'Custom · {model}', aiSummaryHost: 'Host default',
+      aiProfileSummary: 'Model, collaboration & prompts', aiFeatureShortAssessment: 'Assessment', aiFeatureShortSynthesis: 'Synthesis', aiContextAssessment: 'Configuring for: worth-it assessment before making a note', aiContextSynthesis: 'Configuring for: multi-source synthesis', aiSummaryCollapsed: 'Expand settings', aiSummaryCustom: 'Custom · {model}', aiSummaryHost: 'Host default',
       aiLoading: 'Loading model catalog and prompts…', aiLoadFailed: 'Could not load model and prompt settings: ', aiRetry: 'Retry',
       aiModelHeading: 'Model and reasoning effort', aiFollowHostBadge: 'Host default', aiCustomBadge: 'Custom model', aiProviderLabel: 'Provider', aiModelLabel: 'Model', aiReasoningLabel: 'Reasoning effort',
       aiFollowHostOption: 'Use host default', aiHostUnreported: 'Host did not report a default model', aiNoModels: 'This provider has no selectable models', aiEffortDefault: 'Use the model default (no explicit effort)',
@@ -3127,6 +3239,10 @@ window.__ModuleLoader__.load({
       watchUnavailableHint: 'Update the plugin or host, then reopen this settings page.',
       watchLoadFailed: 'Could not read polling rules',
       watchReload: 'Reload',
+      watchRefresh: 'Refresh list',
+      watchRefreshing: 'Refreshing…',
+      watchRefreshHint: 'Re-read the favourite folders and their ticks. It refreshes automatically after a sync, and you can also refresh manually.',
+      watchLoading: 'Loading favourite folders…',
       watchFoldersEmpty: 'No favourites yet; sync once in the account section.',
       watchColFolder: 'Favourite',
       watchColEntries: 'Items',
@@ -3187,7 +3303,9 @@ window.__ModuleLoader__.load({
       watchIntervalLabel: 'Automatic interval (minutes)',
       watchIntervalHint: '0 is off (no automatic runs). When on, enter an integer from 1 to 4320 minutes (up to 72 hours). Changing it schedules the next run from the save time.',
       watchFolderScopeHint: 'Folder ticks limit scheduled automatic polling only. Run now and manual requests in chat are never restricted by ticks. Everything starts ticked; unticking is saved as a persistent opt-out.',
-      watchManualBypass: 'The interval only decides when the background loop runs by itself. It does not limit, queue or delay requests in chat, and Run now is always available on demand.',
+      watchManualBypass: 'The interval only decides when the background loop runs by itself and never limits or delays chat requests. Manual requests ignore folder ticks; if folder ticks or numeric fields have unsaved edits, Run now unlocks after saving the rules and refreshing the preview.',
+      watchPreviewManualScope: 'Preview for Run now · ignores folder ticks above',
+      watchBulkScopeTag: 'Scheduled',
       watchMigrationNotice: 'The old cadence was paused. Enter a new automatic interval in minutes here; your folder ticks are kept.',
       pluginSettingsOpen: 'Settings',
       pluginSettingsSummary: 'Favourite polling, write permissions and the account are configured here.',
@@ -3473,7 +3591,7 @@ window.__ModuleLoader__.load({
       pbiTplEditorPrompt: 'Prompt',
       pbiTplEditorPath: 'File: templates/{id}.json',
       pbiTplEditorClose: 'Close',
-      pbiSetLead: 'Switches apply immediately; numeric fields apply on Save. Folding keeps unsaved input.',
+      pbiSetLead: 'Most switches apply immediately; watch rules and numeric fields apply on Save. Folding keeps unsaved input.',
       pbiSetReading: 'Reading',
       pbiSetReceiptName: 'Open evidence card by default when opening a note',
       pbiSetReceiptDesc: 'Selects the first pending claim (or the first claim when none is pending) and opens its evidence card; when off, a note opens without a selection until a timecode or an evidence-sidebar mark is clicked.',
@@ -3521,7 +3639,7 @@ window.__ModuleLoader__.load({
       pbiSetSummarySnapshot: 'HTML {html} · video {video} · {hot} hot comments',
       pbiSetSummaryEditorial: 'Assessment {assess} · writing {synth} · threshold {threshold} · {tier}',
       pbiSetSummaryTranscript: 'Source order: {order}',
-      pbiSetSummaryEvidence: 'Visual reading {visual} · {width} px · {keep} drafts kept',
+      pbiSetSummaryEvidence: 'Evidence frames {visual} · {width} px · {keep} drafts kept',
       pbiTplEditorEditable: 'Saving writes templates/<id>.json and templates/<id>.prompt.md; previous versions are kept in .history. DeepSeek can read and write these files too.',
       pbiTplEditorPromptLabel: 'Prompt for DeepSeek (prompt.md)',
       pbiTplEditorSave: 'Save template',
@@ -8029,11 +8147,11 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-pg-head h1{font-size:28px;line-height:1.25;letter-spacing:.005em}
 .bn-root.bn-root--paper .bn-pg-settings .bn-pg-head p{margin-top:6px;font-size:13.5px;line-height:1.65;max-width:74ch}
 .bn-set-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin:0 0 10px}
-.bn-set-toolbar .bn-set-tool{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 11px;border:1px solid var(--bn-line);border-radius:7px;background:var(--bn-sheet);font-size:12.5px;font-weight:500;color:var(--bn-muted);white-space:nowrap}
+.bn-set-toolbar .bn-set-tool{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 11px;border:1px solid var(--bn-line);border-radius:8px;background:var(--bn-sheet);font-size:12.5px;font-weight:500;color:var(--bn-muted);white-space:nowrap}
 .bn-set-toolbar .bn-set-tool:hover{color:var(--bn-ink);border-color:var(--bn-line-strong);background:var(--bn-sheet-soft)}
 /* Quiet paper ledger: each top-level group is a sheet card and each nested
    group an inset card with its own border, tint and open header separator. */
-.bn-root.bn-root--paper .bn-set-sec{position:relative;container-type:inline-size;container-name:bn-settings;margin:0 0 12px;padding:0;background:color-mix(in srgb,var(--bn-sheet) 82%,var(--bn-paper));border:1px solid color-mix(in srgb,var(--bn-line) 86%,var(--bn-ink) 14%);border-radius:14px;overflow:visible;box-shadow:0 1px 2px rgba(35,25,15,.05);transition:background-color .14s ease,border-color .14s ease}
+.bn-root.bn-root--paper .bn-set-sec{position:relative;container-type:inline-size;container-name:bn-settings;margin:0 0 12px;padding:0;background:color-mix(in srgb,var(--bn-sheet) 82%,var(--bn-paper));border:1px solid color-mix(in srgb,var(--bn-line) 86%,var(--bn-ink) 14%);border-radius:12px;overflow:visible;box-shadow:0 1px 2px rgba(35,25,15,.05);transition:background-color .14s ease,border-color .14s ease}
 .bn-root.bn-root--paper .bn-set-sec.is-open{background:var(--bn-sheet);border-color:color-mix(in srgb,var(--bn-line) 68%,var(--bn-line-strong))}
 .bn-root.bn-root--paper .bn-set-sec.is-nested{margin:12px 0 0;background:var(--bn-sheet-soft);border:1px solid var(--bn-line);border-radius:12px;box-shadow:none}
 .bn-root.bn-root--paper .bn-set-sec.is-nested.is-open{background:var(--bn-sheet-soft);border-color:color-mix(in srgb,var(--bn-line) 74%,var(--bn-line-strong))}
@@ -8270,6 +8388,64 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"] .bn-setting-row{padding:0;border-bottom:0;gap:12px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"] .bn-setting-name{font-size:13.5px}
 .bn-root.bn-root--paper .bn-pg-settings .bn-settings-embedded[data-part="accountWrites"] .bn-setting-desc{font-size:13px;line-height:1.6}
+.bn-set-bar{position:sticky;top:0;z-index:8;display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:8px 10px;margin:0 0 12px;border:1.5px solid color-mix(in srgb,var(--bn-line) 55%,var(--bn-line-strong));border-radius:10px;background:var(--bn-paper);box-shadow:0 2px 6px rgba(35,25,15,.05)}
+.bn-set-bar::after{content:"";position:absolute;left:0;right:0;top:100%;height:12px;background:var(--bn-paper);pointer-events:none}
+.bn-set-jump{display:flex;align-items:center;flex:1 1 360px;min-width:0;gap:6px;overflow-x:auto;padding:2px 1px;scrollbar-width:thin}
+.bn-root.bn-root--paper .bn-pg-settings .bn-set-jump-btn{flex:0 0 auto;display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border:1px solid var(--bn-line-strong);border-radius:8px;background:var(--bn-sheet);color:var(--bn-ink);font-size:12.5px;font-weight:600;line-height:1.3;white-space:nowrap;cursor:pointer}
+.bn-root.bn-root--paper .bn-pg-settings .bn-set-jump-btn:hover{background:color-mix(in srgb,var(--bn-red) 7%,var(--bn-sheet));border-color:var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-set-jump-btn[data-active="true"]{background:color-mix(in srgb,var(--bn-red) 9%,var(--bn-sheet));border-color:var(--bn-red);color:var(--bn-red)}
+.bn-set-bar .bn-set-toolbar{margin:0;flex:0 0 auto}
+.bn-root.bn-root--paper .bn-pg-settings .bn-set-sec{scroll-margin-top:96px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident{border:1.5px solid color-mix(in srgb,var(--bn-line) 48%,var(--bn-line-strong));box-shadow:none}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-switcher-block,
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-ident.is-compact > .bn-account-confirm{flex:1 1 100%}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-switcher-block{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 2px 0;border:0;border-top:1px solid var(--bn-line);background:transparent}
+.bn-account-switcher-main{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 14px;min-width:0}
+.bn-account-switcher-field{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;min-width:0}
+.bn-account-switcher-label{font-size:13px;font-weight:600;color:var(--bn-ink);white-space:nowrap}
+.bn-account-switcher-select{width:100%;min-width:0;height:36px;font-family:var(--bn-sans);font-size:13.5px}
+.bn-account-switcher-meta{font-size:12.5px;color:var(--bn-muted);white-space:nowrap}
+.bn-account-switcher-hint{margin:0;font-size:12.5px;line-height:1.6;color:var(--bn-muted)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-confirm-title{font-size:13.5px;font-weight:700;color:var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-confirm-target{margin:0;font-size:13px;font-weight:700;color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-remove-active-warn{margin:0;font-size:12.5px;line-height:1.6;font-weight:600;color:var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-relogin-banner{margin:0 0 10px;padding:8px 10px;border-left:3px solid var(--bn-pending);background:var(--bn-sheet-soft);border-radius:0 8px 8px 0;font-size:12.5px;line-height:1.6;font-weight:600;color:var(--bn-ink)}
+.bn-account-remove-target{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;min-width:0;font-size:13px;font-weight:600;color:var(--bn-ink)}
+.bn-account-remove-target select{width:100%;min-width:0;max-width:100%;height:36px;padding:0 10px;font-family:var(--bn-sans);font-size:13px}
+@container bn-settings (max-width: 560px){
+.bn-account-switcher-main,.bn-account-switcher-field,.bn-account-remove-target{grid-template-columns:minmax(0,1fr)}
+.bn-account-switcher-meta{white-space:normal}
+}
+@media (max-width: 700px){
+.bn-set-bar{padding:7px 8px;gap:6px 8px}
+.bn-set-jump{flex:1 1 100%;-webkit-mask-image:linear-gradient(to right,#000 91%,transparent);mask-image:linear-gradient(to right,#000 91%,transparent)}
+}
+.bn-root.bn-root--paper .bn-pg-settings .bn-btn--danger-outline{border:1.5px solid color-mix(in srgb,var(--bn-red) 70%,var(--bn-line-strong));color:var(--bn-red);background:var(--bn-sheet)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-btn--danger-outline:not(:disabled):hover{background:color-mix(in srgb,var(--bn-red) 9%,var(--bn-sheet));border-color:var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-btn--danger-outline:disabled{color:var(--bn-muted);border-color:var(--bn-line);opacity:1}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-bulkbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:6px 10px;border:1.5px solid color-mix(in srgb,var(--bn-line) 60%,var(--bn-line-strong));border-radius:8px;background:var(--bn-sheet-soft)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-bulk-label{display:inline-flex;align-items:center;gap:8px;min-height:28px;font-size:13px;font-weight:600;color:var(--bn-ink);cursor:pointer}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-bulk-label input[type="checkbox"]{width:16px;height:16px;margin:0;accent-color:var(--bn-red)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-bulk-count{font-size:12.5px;color:var(--bn-ink);font-variant-numeric:tabular-nums}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-bulk-dirty{font-size:12.5px;font-weight:600;color:var(--bn-pending)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-bulk-scope{font-size:12.5px;font-weight:600;color:var(--bn-muted);padding:1px 7px;border:1px solid var(--bn-line);border-radius:6px;white-space:nowrap}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-bulkbar .bn-watch-toolbar{margin:0 0 0 auto}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-actions .bn-watch-dirty{color:var(--bn-pending);font-weight:600}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-preview-manual-scope{color:var(--bn-muted);font-weight:400}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-row{border-bottom:1px solid color-mix(in srgb,var(--bn-line) 55%,var(--bn-line-strong))}
+.bn-root.bn-root--paper .bn-pg-settings .bn-watch-row[data-head="true"]{border-bottom:1.5px solid var(--bn-line-strong)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-ai-actions{margin-bottom:8px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-ai-context{margin:0 0 10px;padding:6px 10px;border-radius:7px;background:var(--bn-sheet-soft);border:1px solid var(--bn-line);font-size:12.5px;font-weight:600;color:var(--bn-ink)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-ai-body > .bn-ai-head{justify-content:flex-start;gap:10px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-set-ai{margin-bottom:12px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-grant-tech{border-top:1px dashed var(--bn-line);padding-top:6px;font-size:12.5px;color:var(--bn-muted)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-grant-tech > summary{cursor:pointer;min-height:28px;display:flex;align-items:center;font-weight:600;color:var(--bn-muted)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-grant-tech .bn-grant-meta{margin-top:6px}
+.bn-root.bn-root--paper .bn-pg-settings .bn-write-card-label{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto;text-align:left}
+.bn-root.bn-root--paper .bn-pg-settings .bn-write-card-sub{font-size:12.5px;font-weight:400;color:var(--bn-muted);line-height:1.45}
+.bn-root.bn-root--paper .bn-pg-settings .bn-write-card-toggle .bn-write-card-chev{flex:0 0 auto}
+.bn-root.bn-root--paper .bn-pg-settings .bn-write-card--family .bn-write-card{border:0;border-top:1px solid var(--bn-line);border-radius:0;background:transparent}
+.bn-root.bn-root--paper .bn-pg-settings .bn-write-card--family .bn-write-card-toggle{border-radius:6px}
 @container bn-settings (max-width: 620px){
   .bn-root.bn-root--paper .bn-pg-settings .bn-account-steps--organize{grid-template-columns:1fr}
 }
@@ -8654,7 +8830,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-root.bn-root--paper .bn-web-none{border:0;border-radius:14px;background:var(--bn-sheet)}
 
 /* ══ 8. Toast: readable feedback with an explicit dismiss ══════════════ */
-.bn-root.bn-root--paper .bn-toast{position:absolute;left:0;right:0;bottom:46px;margin:0 auto;width:max-content;max-width:min(560px,calc(100% - 32px));z-index:90;display:flex;align-items:center;gap:9px;padding:9px 10px 9px 14px;background:var(--bn-sheet);color:var(--bn-ink);border:1px solid var(--bn-line-strong);border-left:3px solid var(--bn-green);border-radius:10px;box-shadow:0 6px 20px rgba(40,30,18,.14);font-family:var(--bn-sans);font-size:13.5px;line-height:1.6;animation:bn-toast-in .18s ease-out}
+.bn-root.bn-root--paper .bn-toast{position:absolute;left:auto;right:20px;bottom:48px;margin:0;width:max-content;max-width:min(560px,calc(100% - 32px));z-index:90;display:flex;align-items:center;gap:9px;padding:9px 10px 9px 14px;background:var(--bn-sheet);color:var(--bn-ink);border:1px solid var(--bn-line-strong);border-left:3px solid var(--bn-green);border-radius:10px;box-shadow:0 6px 20px rgba(40,30,18,.14);font-family:var(--bn-sans);font-size:13.5px;line-height:1.6;animation:bn-toast-in .18s ease-out}
 .bn-root.bn-root--paper .bn-toast[data-kind="error"]{border-left-color:var(--bn-red)}
 .bn-root.bn-root--paper .bn-toast[data-kind="info"]{border-left-color:var(--bn-ink)}
 .bn-root.bn-root--paper .bn-toast-dot{width:6px;height:6px;margin-top:0;flex:0 0 auto}
@@ -8931,6 +9107,53 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-account-autosync .bn-account-step-actions{align-items:flex-end}
 .bn-ai-check{min-height:24px;box-sizing:border-box;align-items:center}
 .bn-ai-check input{margin:0}
+/* --- account-write lifecycle UI: collapsible small cards, readable controls --- */
+.bn-account-write .bn-write-card{padding:0;gap:0;overflow:hidden;border:1px solid var(--bn-line);border-radius:10px;background:var(--bn-sheet)}
+.bn-root.bn-root--paper .bn-pg-settings .bn-account-write .bn-write-card{padding:0;gap:0;border:1px solid var(--bn-line);border-radius:10px;background:var(--bn-sheet)}
+.bn-account-write .bn-write-card--family{margin-top:6px;padding:0;gap:0;border:1px solid var(--bn-line);border-radius:10px;background:var(--bn-sheet-soft)}
+.bn-write-card-heading{margin:0;font-family:var(--bn-sans);font-size:14px;font-weight:650;line-height:1.4}
+.bn-write-card-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;box-sizing:border-box;padding:10px 14px;border:0;border-radius:10px;background:transparent;color:var(--bn-ink);font-family:var(--bn-sans);font-size:14px;font-weight:650;line-height:1.45;text-align:left;cursor:pointer}
+.bn-write-card-toggle:hover{background:var(--bn-sheet-soft)}
+.bn-write-card-toggle:focus-visible{outline:2px solid var(--bn-red);outline-offset:-2px}
+.bn-write-card-title{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.bn-write-card-chev{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:24px;height:24px;color:var(--bn-muted);transform:rotate(-90deg);transition:transform .15s ease}
+.bn-write-card-toggle[aria-expanded="true"] .bn-write-card-chev{transform:rotate(0deg)}
+.bn-write-card-body{display:flex;flex-direction:column;gap:10px;min-width:0;padding:4px 16px 16px;border-top:1px solid var(--bn-line)}
+.bn-write-card-body[hidden]{display:none}
+.bn-write-card[data-open="false"]{background:var(--bn-sheet)}
+.bn-write-card--family .bn-write-card-desc{margin:0}
+.bn-write-card--family .bn-write-card-body{padding:6px 14px 14px;background:var(--bn-sheet-soft)}
+.bn-write-card--family .bn-account-steps{gap:8px}
+.bn-write-card-body .bn-account-write-grid{margin-top:0}
+
+/* settings: the AI model/prompt details are real cards with normal-sized controls */
+.bn-set-ai{margin:10px 4px 4px;padding:0;overflow:hidden;border:1px solid var(--bn-line);border-radius:10px;background:var(--bn-sheet)}
+.bn-set-ai>summary{display:flex;align-items:center;gap:10px;min-height:48px;box-sizing:border-box;padding:10px 14px;list-style:none;cursor:pointer;font-size:14px;font-weight:650;line-height:1.45;color:var(--bn-ink);user-select:none}
+.bn-set-ai>summary::-webkit-details-marker{display:none}
+.bn-set-ai>summary::before{content:"";display:inline-block;flex:0 0 auto;width:8px;height:8px;margin:0 4px 0 2px;border-right:2px solid var(--bn-muted);border-bottom:2px solid var(--bn-muted);transform:rotate(-45deg);transition:transform .15s ease}
+.bn-set-ai[open]>summary::before{content:"";transform:rotate(45deg);margin-top:-4px}
+.bn-set-ai>summary:hover{background:var(--bn-sheet-soft);color:var(--bn-ink)}
+.bn-set-ai>summary:focus-visible{outline:2px solid var(--bn-red);outline-offset:-2px}
+.bn-set-ai>summary .bn-ai-badge{margin-left:auto}
+.bn-set-ai>summary .bn-ai-badge[data-custom="true"]{color:var(--bn-red);background:var(--bn-red-wash)}
+.bn-set-ai-body{margin:0 14px 12px;padding:10px 0 2px 12px;border-left:2px solid var(--bn-line)}
+
+/* favourite polling: an always-available refresh entry; state is explicit */
+.bn-watch-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:6px 0 2px}
+.bn-watch-refresh{min-height:34px;padding:5px 12px;font-size:13px}
+.bn-watch-refreshing{font-size:12.5px;color:var(--bn-muted)}
+.bn-settings-watch[data-state="loading"] .bn-watch-refresh{opacity:.65}
+
+/* single-confirm grant box states */
+.bn-grant{display:flex;flex-direction:column;gap:6px}
+.bn-grant[data-write-grant="active"]{border-left-color:var(--bn-green);background:color-mix(in srgb,var(--bn-green) 5%,var(--bn-sheet-soft))}
+.bn-grant[data-write-grant="confirm"],.bn-grant[data-write-grant="legacy"],.bn-grant[data-write-grant="error"]{border-left-color:var(--bn-pending)}
+.bn-grant--confirm .bn-grant-warn{color:var(--bn-ink);font-size:12.5px;line-height:1.65}
+.bn-grant-reason{margin:0;font-size:13px;line-height:1.65;color:var(--bn-ink)}
+.bn-grant-account{margin:0;font-size:13px;font-weight:600;line-height:1.6;color:var(--bn-ink);overflow-wrap:anywhere}
+.bn-grant .bn-btn[data-action="enable-write-grant"],.bn-grant .bn-btn[data-action="revoke-write-grant"]{min-height:36px;padding:7px 13px;font-size:13px}
+.bn-settings-status[data-kind="warn"]{color:var(--bn-pending)}
+
 `
 
     // ---------------------------------------------------------------------
@@ -12914,7 +13137,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       }
 
       return h('section', { className: 'bn-settings-workspace', 'aria-label': t('settingsWorkspaceTitle') },
-        h('div', { className: 'bn-settings-workspace-head' },
+        props.embedded ? null : h('div', { className: 'bn-settings-workspace-head' },
           h('h4', { className: 'bn-settings-workspace-title' }, t('settingsWorkspaceTitle')),
           h('p', { className: 'bn-settings-workspace-desc' }, t('settingsWorkspaceDesc'))
         ),
@@ -13135,8 +13358,15 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       const [preview, setPreview] = useState(null)
       const [armed, setArmed] = useState(false)
       const [runResult, setRunResult] = useState(null)
+      const [refreshing, setRefreshing] = useState(false)
+      const dirtyRef = useRef(false)
+      const draftRef = useRef(draft)
+      useEffect(() => { dirtyRef.current = dirty }, [dirty])
+      useEffect(() => { draftRef.current = draft }, [draft])
 
-      const load = useCallback(async () => {
+      const load = useCallback(async (options = {}) => {
+        const soft = Boolean(isObject(options) && options.soft === true)
+        if (soft) setRefreshing(true)
         try {
           const data = await api('get_watch_rules', {})
           const rawRules = Object.assign({}, isObject(data && data.rules) ? data.rules : {})
@@ -13145,21 +13375,64 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           const watchStatus = normalizeWatchStatus(data && data.status)
           const folders = normalizeWatchFolders(data && data.folders, rules, watchStatus)
           setModel({ phase: 'ready', rules, status: watchStatus, folders, error: null })
-          setDraft(watchDraftOf(rules, folders))
-          setDirty(false)
-          setPreview(null)
-          setArmed(false)
-          setNotice(null)
+          if (soft && dirtyRef.current) {
+            // Soft refresh never discards unsaved edits: keep drafts for
+            // surviving folders and default newly-discovered ones.
+            const prevDraft = draftRef.current || { intervalMinutes: 0, maxPerRun: 2, folders: {} }
+            const nextFolders = {}
+            for (const row of folders) {
+              nextFolders[row.sourceId] = Object.prototype.hasOwnProperty.call(prevDraft.folders || {}, row.sourceId)
+                ? prevDraft.folders[row.sourceId] !== false
+                : row.selected !== false
+            }
+            const nextDraft = Object.assign({}, prevDraft, { folders: nextFolders })
+            draftRef.current = nextDraft
+            setDraft(nextDraft)
+          } else {
+            const nextDraft = watchDraftOf(rules, folders)
+            draftRef.current = nextDraft
+            dirtyRef.current = false
+            setDraft(nextDraft)
+            setDirty(false)
+            setPreview(null)
+            setArmed(false)
+            if (!soft) setNotice(null)
+          }
+          return { ok: true }
         } catch (error) {
           const code = toText(error && error.code, '')
           // An older host answers UNKNOWN_ACTION; a host without the service
           // answers WATCH_UNAVAILABLE. Both mean "render as unavailable".
           const unavailable = code === 'WATCH_UNAVAILABLE' || code === 'UNKNOWN_ACTION' || code === 'NOT_CONFIGURED'
+          if (soft) {
+            // A failed refresh keeps the last good list on screen and reports
+            // the concrete error next to it: failure is never drawn as "empty".
+            setNotice({ kind: 'error', text: t('watchLoadFailed') + ' · ' + watchErrorText(error, t) })
+            setModel((prev) => (prev.rules ? prev : { phase: unavailable ? 'unavailable' : 'error', rules: null, status: null, folders: [], error }))
+            return { ok: false, error }
+          }
           setModel({ phase: unavailable ? 'unavailable' : 'error', rules: null, status: null, folders: [], error })
+          return { ok: false, error }
+        } finally {
+          if (soft) setRefreshing(false)
         }
       }, [api])
 
       useEffect(() => { void load() }, [load])
+      useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        // Sync/apply dispatches data-changed: keep unsaved folder tick drafts.
+        // Account switch/logout dispatches account-changed: drafts, preview and
+        // last run results belong to the previous account and must reset.
+        const onDataChanged = () => { void load({ soft: true }) }
+        const onAccountChanged = () => { setRunResult(null); void load() }
+        window.addEventListener('bili-notes:data-changed', onDataChanged)
+        window.addEventListener(ACCOUNT_EVENT, onAccountChanged)
+        return () => {
+          window.removeEventListener('bili-notes:data-changed', onDataChanged)
+          window.removeEventListener(ACCOUNT_EVENT, onAccountChanged)
+        }
+      }, [load])
 
       function changeDraft(patch) {
         setDraft((prev) => Object.assign({}, prev, patch))
@@ -13173,6 +13446,17 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         setDraft((prev) => {
           const folders = Object.assign({}, prev.folders)
           folders[sourceId] = value === true
+          return Object.assign({}, prev, { folders })
+        })
+        setDirty(true)
+        setArmed(false)
+        setPreview(null)
+      }
+
+      function setAllFolders(value) {
+        setDraft((prev) => {
+          const folders = Object.assign({}, prev.folders)
+          for (const row of model.folders) folders[row.sourceId] = value === true
           return Object.assign({}, prev, { folders })
         })
         setDirty(true)
@@ -13304,14 +13588,26 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         void runNow()
       }
 
+      const refreshButton = h('button', {
+        type: 'button',
+        className: 'bn-btn bn-watch-refresh',
+        'data-watch-action': 'refresh',
+        'data-refreshing': refreshing ? 'true' : 'false',
+        disabled: refreshing === true,
+        title: t('watchRefreshHint'),
+        onClick: () => { void load({ soft: true }) }
+      }, refreshing ? t('watchRefreshing') : t('watchRefresh'))
       const head = h('div', { className: 'bn-settings-watch-head' },
         h('h4', { className: 'bn-settings-watch-title' }, t('watchTitle')),
         h('p', { className: 'bn-settings-watch-desc' }, t('watchDesc'))
       )
+      const toolbar = h('div', { className: 'bn-watch-toolbar' }, refreshButton, refreshing ? h('span', { className: 'bn-watch-refreshing', role: 'status', 'data-watch-refreshing': 'true' }, t('watchRefreshing')) : null)
 
       if (model.phase === 'loading') {
-        return h('section', { className: 'bn-settings-watch', 'aria-label': t('watchTitle') },
-          head,
+        return h('section', { className: 'bn-settings-watch', 'aria-label': t('watchTitle'), 'data-state': 'loading', 'data-loading': 'true' },
+          props.embedded ? null : head,
+          toolbar,
+          h('p', { className: 'bn-watch-hint', 'data-watch-loading': 'true', role: 'status' }, t('watchLoading')),
           h(Skeleton, { lines: 2 })
         )
       }
@@ -13319,8 +13615,9 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       if (model.phase === 'unavailable' || model.phase === 'error') {
         const unavailable = model.phase === 'unavailable'
         return h('section', { className: 'bn-settings-watch', 'aria-label': t('watchTitle'), 'data-state': model.phase },
-          head,
-          h('div', { className: 'bn-settings-status', 'data-kind': 'error' },
+          props.embedded ? null : head,
+          toolbar,
+          h('div', { className: 'bn-settings-status', 'data-kind': 'error', role: 'alert', 'data-watch-error': 'true' },
             unavailable
               ? t('watchUnavailable') + ' · ' + t('watchUnavailableHint')
               : t('watchLoadFailed') + ' · ' + humanError(model.error, t)
@@ -13330,7 +13627,8 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
               type: 'button',
               className: 'bn-btn',
               disabled: Boolean(busy),
-              onClick: () => { void load() }
+              'data-watch-action': 'reload',
+              onClick: () => { void load({ soft: true }) }
             }, t('watchReload'))
           )
         )
@@ -13345,11 +13643,39 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       const canRun = !busy && !dirty && Boolean(preview)
       const autoOn = Number(draft.intervalMinutes) > 0
 
+      const selectedFolderCount = model.folders.reduce((sum, row) => sum + (draft.folders[row.sourceId] !== false ? 1 : 0), 0)
+      const allFoldersSelected = model.folders.length > 0 && selectedFolderCount === model.folders.length
+      const someFoldersSelected = selectedFolderCount > 0
+      const bulkBar = model.folders.length
+        ? h('div', { className: 'bn-watch-bulkbar', 'data-watch-bulkbar': 'true' },
+          h('label', { className: 'bn-watch-bulk-label' },
+            h('input', {
+              type: 'checkbox',
+              checked: allFoldersSelected,
+              disabled: Boolean(busy),
+              'aria-label': t('watchSelectAllLabel'),
+              'data-watch-select-all': 'true',
+              'data-indeterminate': !allFoldersSelected && someFoldersSelected ? 'true' : 'false',
+              ref: (el) => { if (el) el.indeterminate = !allFoldersSelected && someFoldersSelected },
+              onChange: (event) => setAllFolders(event.target.checked)
+            }),
+            h('span', null, t('watchSelectAllLabel'))
+          ),
+          h('span', { className: 'bn-watch-bulk-count', 'data-watch-selected-count': 'true' },
+            t('watchSelectedCount').replace('{selected}', String(selectedFolderCount)).replace('{total}', String(model.folders.length))
+          ),
+          h('span', { className: 'bn-watch-bulk-scope' }, t('watchBulkScopeTag')),
+          dirty ? h('span', { className: 'bn-watch-bulk-dirty', 'data-watch-bulk-dirty': 'true' }, t('watchDirty')) : null,
+          props.embedded ? toolbar : null
+        )
+        : null
+
       const folderRows = model.folders.map((row) => h('div', { key: row.sourceId, className: 'bn-watch-row' },
         h('label', { className: 'bn-watch-check' },
           h('input', {
             type: 'checkbox',
             checked: draft.folders[row.sourceId] !== false,
+            'data-watch-folder': row.sourceId,
             'aria-label': t('watchColFolder') + ' · ' + row.title,
             disabled: Boolean(busy),
             onChange: (event) => toggleFolder(row.sourceId, event.target.checked)
@@ -13389,10 +13715,12 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         )
       ]
 
-      return h('section', { className: 'bn-settings-watch', 'aria-label': t('watchTitle'), 'data-state': 'ready' },
-        head,
+      return h('section', { className: 'bn-settings-watch', 'aria-label': t('watchTitle'), 'data-state': 'ready', 'data-empty': model.folders.length === 0 ? 'true' : 'false', 'data-refreshing': refreshing ? 'true' : 'false' },
+        props.embedded ? null : head,
+        props.embedded && model.folders.length ? null : toolbar,
+        bulkBar,
         model.folders.length
-          ? h('div', { className: 'bn-watch-table' },
+          ? h('div', { className: 'bn-watch-table', 'data-watch-table': 'true' },
             h('div', { className: 'bn-watch-row', 'data-head': 'true' },
               h('span', { 'aria-hidden': 'true' }, ''),
               h('span', null, t('watchColFolder')),
@@ -13402,7 +13730,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
             ),
             folderRows
           )
-          : h('p', { className: 'bn-watch-hint' }, t('watchFoldersEmpty')),
+          : h('p', { className: 'bn-watch-hint', 'data-watch-empty': 'true' }, t('watchFoldersEmpty')),
         h('div', { className: 'bn-watch-sub' }, h('b', null, t('watchPlanTitle'))),
         h('div', { className: 'bn-setting-row' },
           h('div', { className: 'bn-setting-main' },
@@ -13449,11 +13777,10 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           }, busy === 'run' ? t('watchRunning') : t('watchRun')),
           dirty ? h('span', { className: 'bn-watch-dirty' }, t('watchDirty')) : null
         ),
-        dirty ? h('p', { className: 'bn-watch-hint' }, t('watchDirtyHint')) : null,
         h('div', { className: 'bn-watch-block' },
           h('div', { className: 'bn-watch-sub' },
             h('b', null, t('watchPreviewTitle')),
-            h('span', null, t('watchPreviewHint'))
+            h('span', { className: 'bn-watch-preview-manual-scope', title: t('watchPreviewHint') }, t('watchPreviewManualScope'))
           ),
           preview
             ? h('div', { className: 'bn-watch-preview' },
@@ -13559,7 +13886,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           h('span', null, t('watchNextRun') + ' · ' + (nextRunAt ? formatDate(nextRunAt, t) : t('watchNextRunNone'))),
           h('span', null, t('watchBacklog') + ' · ' + (backlog === null ? t('notAvailable') : String(backlog)))
         ),
-        notice ? h('div', { className: 'bn-settings-status', 'data-kind': notice.kind }, notice.text) : null
+        notice ? h('div', { className: 'bn-settings-status', 'data-kind': notice.kind, 'data-watch-notice': 'true', role: notice.kind === 'ok' ? 'status' : 'alert' }, notice.text) : null
       )
     }
 
@@ -13636,15 +13963,29 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         }
       }
       if (!pending && !active && state === 'pending' && raw.id) pending = { id: toText(raw.id, ''), expiresAt: raw.expiresAt ?? null, firstConfirmedAt: raw.firstConfirmedAt ?? null }
+      const confirmedAt = raw.confirmedAt ?? raw.secondConfirmedAt ?? raw.firstConfirmedAt ?? (embedded && (embedded.confirmedAt ?? embedded.secondConfirmedAt ?? embedded.firstConfirmedAt)) ?? null
+      const legacyNeedsReauth = raw.legacyNeedsReauthorization === true || root.legacyNeedsReauthorization === true
       return {
         active,
         grantId: toText(raw.grantId, '') || toText(raw.id, '') || (embedded && toText(embedded.id, '')) || '',
         accountMid: raw.accountMid ?? raw.mid ?? (embedded && (embedded.accountMid ?? embedded.mid)) ?? null,
         actions: asArray(raw.actions).length ? asArray(raw.actions).filter((item) => typeof item === 'string') : asArray(embedded && embedded.actions).filter((item) => typeof item === 'string'),
-        firstConfirmedAt: raw.firstConfirmedAt ?? (embedded && embedded.firstConfirmedAt) ?? (pending && pending.firstConfirmedAt) ?? null,
-        secondConfirmedAt: raw.secondConfirmedAt ?? raw.confirmedAt ?? (embedded && (embedded.secondConfirmedAt ?? embedded.confirmedAt)) ?? null,
+        confirmedAt,
+        firstConfirmedAt: raw.firstConfirmedAt ?? (embedded && embedded.firstConfirmedAt) ?? (pending && pending.firstConfirmedAt) ?? confirmedAt,
+        secondConfirmedAt: raw.secondConfirmedAt ?? (embedded && embedded.secondConfirmedAt) ?? null,
+        confirmationMode: toText(raw.confirmationMode, ''),
         pending,
-        legacy: raw.legacyNeedsReauthorization === true || root.legacyNeedsReauthorization === true,
+        legacy: raw.legacy === true || legacyNeedsReauth,
+        legacyNeedsReauthorization: legacyNeedsReauth,
+        reason: toText(raw.reason, ''),
+        reasonText: toText(raw.reasonText, ''),
+        revokedAt: raw.revokedAt ?? null,
+        revokedBy: toText(raw.revokedBy, ''),
+        stateError: isObject(raw.stateError) ? raw.stateError : null,
+        migration: isObject(raw.migration) ? raw.migration : null,
+        persistence: isObject(raw.persistence) ? raw.persistence : null,
+        writable: raw.writable === true,
+        login: isObject(raw.login) ? raw.login : null,
         message: toText(raw.message, '')
       }
     }
@@ -13696,6 +14037,14 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       }, [api, readGrant])
 
       useEffect(() => { void load() }, [load])
+      useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+        const onAccountChanged = () => { void load() }
+        // Login, logout and account switch refresh the identity, the grant
+        // view, the write switch and the auto-sync status without any extra click.
+        window.addEventListener(ACCOUNT_EVENT, onAccountChanged)
+        return () => window.removeEventListener(ACCOUNT_EVENT, onAccountChanged)
+      }, [load])
 
       async function applyGate(name, value) {
         setBusy(name)
@@ -13713,70 +14062,30 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         }
       }
 
-      async function beginGrant() {
+      async function enableGrant() {
         if (busy) return
-        setBusy('grant-begin')
+        setBusy('grant-enable')
         setStatus(null)
+        const requestId = 'grant-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
         try {
-          const data = await api('begin_write_grant', {})
+          // ONE confirmed user action enables the grant; the backend persists
+          // it atomically and this response already carries the active state.
+          const data = await api('enable_write_grant', { requestId })
           if (data && data.ok === false) throw isObject(data.error) ? data.error : { code: toText(data.code, 'GRANT_FAILED'), message: toText(data.message, '') }
           let view = grantViewOf(data)
           if (data && isObject(data.gates)) adoptGates(data.gates)
-          if (!view.active && !view.pending && data) {
-            const flat = isObject(data.challenge) ? data.challenge : { id: data.challengeId || '', expiresAt: data.expiresAt || null, firstConfirmedAt: data.firstConfirmedAt || null }
-            if (flat.id) { view = Object.assign({}, view, { pending: flat }); setGrantState({ phase: 'ready', view, error: null }) }
+          if (!view.active) {
+            // Do not assume activation from HTTP 200 alone: read the ledger.
+            const latest = await readGrant()
+            if (latest) view = latest
           }
-          if (!view.active && (!view.pending || !view.pending.id)) throw { code: 'GRANT_CHALLENGE_MISSING', message: t('grantBadResponse') }
-          if (view.active) {
-            setGrantState({ phase: 'ready', view, error: null })
-            setStage('')
-            setStatus({ kind: 'ok', text: t('grantActiveMessage') })
-            return
-          }
-          // Keep the pending view even when grantViewOf already extracted it
-          // from the flat begin response; confirmGrant reads the challenge id
-          // from this stored view.
+          if (!view.active) throw { code: 'GRANT_NOT_ACTIVE', message: t('grantBadResponse') }
           setGrantState({ phase: 'ready', view, error: null })
-          setStage('second')
+          setStage('')
+          setStatus({ kind: 'ok', text: t('grantActiveMessage') })
         } catch (error) {
           setStage('')
-          setStatus({ kind: 'error', text: t('grantBeginFailed') + ' · ' + humanError(error, t) })
-          await readGrant()
-        } finally {
-          setBusy('')
-        }
-      }
-
-      async function confirmGrant() {
-        if (busy) return
-        const pending = grantState.view && grantState.view.pending
-        const challengeId = pending && pending.id ? pending.id : ''
-        if (!challengeId) { setStage(''); setStatus({ kind: 'error', text: t('grantExpired') }); await readGrant(); return }
-        setBusy('grant-confirm')
-        setStatus(null)
-        try {
-          const data = await api('confirm_write_grant', { challengeId })
-          if (data && data.ok === false) throw isObject(data.error) ? data.error : { code: toText(data.code, 'GRANT_FAILED'), message: toText(data.message, '') }
-          const view = grantViewOf(data)
-          if (data && isObject(data.gates)) adoptGates(data.gates)
-          if (view.active) {
-            setGrantState({ phase: 'ready', view, error: null })
-            setStage('')
-            setStatus({ kind: 'ok', text: t('grantActiveMessage') })
-            return
-          }
-          // Some hosts return only the updated gates after confirm. Read back
-          // the durable grant instead of assuming activation from HTTP 200.
-          const confirmed = await readGrant()
-          if (confirmed && confirmed.active) {
-            setStage('')
-            setStatus({ kind: 'ok', text: t('grantActiveMessage') })
-            return
-          }
-          throw { code: 'GRANT_NOT_ACTIVE', message: t('grantBadResponse') }
-        } catch (error) {
-          setStage('')
-          setStatus({ kind: 'error', text: t('grantConfirmFailed') + ' · ' + humanError(error, t) })
+          setStatus({ kind: 'error', text: t('grantEnableFailed') + ' · ' + humanError(error, t) })
           await readGrant()
         } finally {
           setBusy('')
@@ -13815,7 +14124,15 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         if (value === true) {
           if (view && view.active) return
           setStatus(null)
-          setStage(view && view.pending ? 'second' : 'first')
+          // The write grant is backed by a fresh login probe. When it cannot
+          // prove a signed-in account, say why instead of opening a doomed dialog.
+          if (view && view.login && view.login.authenticated !== true) {
+            setStage('')
+            setStatus({ kind: 'error', text: t('grantCannotEnableNow') + '：' + grantReasonLabel(t, view) })
+            return
+          }
+          // Exactly one confirmation dialog. Nothing is sent before it.
+          setStage('confirm')
         } else {
           void revokeGrant()
         }
@@ -13861,33 +14178,51 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           )
         } else if (grant.active) {
           const idText = toText(grant.grantId, '')
-          grantBox = h('div', { className: 'bn-grant', 'data-write-grant': 'active', role: 'status' },
+          const notWritable = grant.writable !== true
+          grantBox = h('div', { className: 'bn-grant', 'data-write-grant': 'active', 'data-grant-writable': notWritable ? 'false' : 'true', 'data-grant-reason': grant.reason || '', role: 'status' },
             h('span', { className: 'bn-grant-title' }, t('grantActiveTitle')),
-            h('span', null, t('grantScopeSummary')),
+            h('span', { 'data-grant-scope': 'true' }, t('grantScopeSummary')),
             h('div', { className: 'bn-grant-meta' },
-              idText ? h('span', null, t('grantIdLabel') + ' ', h('code', { title: idText }, idText.length > 12 ? idText.slice(0, 8) + '…' : idText)) : null,
               grant.accountMid !== null && grant.accountMid !== undefined ? h('span', null, t('grantAccountLabel') + ' ', h('code', null, String(grant.accountMid))) : null,
-              h('span', null, t('grantFirstAt') + ' ' + formatDate(grant.firstConfirmedAt, t)),
-              h('span', null, t('grantSecondAt') + ' ' + formatDate(grant.secondConfirmedAt, t)),
-              grant.actions.length ? h('span', null, t('grantActionsLabel') + ' ', h('code', null, grant.actions.join(' '))) : null
+              grant.confirmedAt ? h('span', { 'data-grant-confirmed-at': 'true' }, t('grantFirstAt') + ' ' + formatDate(grant.confirmedAt, t)) : null
             ),
+            idText || grant.actions.length ? h('details', { className: 'bn-grant-tech', 'data-grant-tech': 'true' },
+              h('summary', null, t('grantTechDetails')),
+              h('div', { className: 'bn-grant-meta' },
+                idText ? h('span', null, t('grantIdLabel') + ' ', h('code', { title: idText }, idText)) : null,
+                grant.actions.length ? h('span', null, t('grantActionsLabel') + ' ', h('code', null, grant.actions.join(' '))) : null
+              )
+            ) : null,
+            notWritable ? h('p', { className: 'bn-grant-warn', 'data-grant-not-writable': 'true' }, t('grantNotWritableNow') + '：' + grantReasonLabel(t, grant)) : null,
             h('p', { className: 'bn-ai-note' }, t('grantNoPerWriteNote')),
             h('div', { className: 'bn-grant-actions' }, h('button', { type: 'button', className: 'bn-btn bn-btn--danger', 'data-action': 'revoke-write-grant', disabled: Boolean(busy), onClick: () => { void revokeGrant() } }, busy === 'grant-revoke' ? t('grantRevoking') : t('grantRevoke')))
           )
-        } else if (grant.pending && stage !== 'second') {
-          grantBox = h('div', { className: 'bn-grant', 'data-write-grant': 'pending' },
-            h('span', { className: 'bn-grant-title' }, t('grantPendingTitle')),
-            h('span', null, t('grantPendingBody').replace('{time}', grant.pending.expiresAt ? formatDate(grant.pending.expiresAt, t) : t('unknownDate'))),
-            h('div', { className: 'bn-grant-actions' },
-              h('button', { type: 'button', className: 'bn-btn bn-btn--primary', 'data-action': 'grant-continue', disabled: Boolean(busy), onClick: () => { setStage('second'); setStatus(null) } }, t('grantContinue')),
-              h('button', { type: 'button', className: 'bn-btn', 'data-action': 'grant-discard', disabled: Boolean(busy), onClick: () => { void revokeGrant() } }, t('grantDiscard'))
-            )
-          )
         } else if (!stage) {
-          grantBox = h('div', { className: 'bn-grant', 'data-write-grant': grant.legacy ? 'legacy' : 'inactive' },
+          const reason = grant.reason || ''
+          const knownReason = Boolean(reason) && reason !== 'not_enabled'
+          grantBox = h('div', { className: 'bn-grant', 'data-write-grant': grant.legacy ? 'legacy' : 'inactive', 'data-grant-reason': reason || 'not_enabled', 'data-grant-revoked-by': grant.revokedBy || '' },
             h('span', { className: 'bn-grant-title' }, t('grantInactiveTitle')),
-            grant.legacy ? h('p', { className: 'bn-grant-warn' }, t('grantLegacy')) : null,
-            h('p', { className: 'bn-ai-note' }, t('grantInactiveBody'))
+            reason === 'not_enabled' && grant.legacy ? h('p', { className: 'bn-grant-warn' }, t('grantLegacy')) : null,
+            grant.legacy && !knownReason ? h('p', { className: 'bn-grant-warn' }, t('grantLegacy')) : null,
+            h('p', { className: 'bn-grant-reason', 'data-grant-reason-text': 'true', role: 'note' }, knownReason ? grantReasonLabel(t, grant) : t('grantInactiveBody')),
+            grant.stateError && grant.stateError.backupPath ? h('p', { className: 'bn-ai-note', 'data-grant-backup': 'true' }, t('grantBackupKept')) : null
+          )
+        } else if (stage === 'confirm') {
+          const login = isObject(grant.login) ? grant.login : null
+          const who = login && login.authenticated === true
+            ? (login.uname ? maskedIdentityOf(t, { uname: login.uname, mid: login.mid }) : (login.mid ? 'mid ' + maskAccountMid(login.mid) : t('accountSignedInUnknown')))
+            : (grant.accountMid ? 'mid ' + maskAccountMid(grant.accountMid) : t('grantConfirmAccountUnknown'))
+          grantBox = h('div', { className: 'bn-grant bn-grant--confirm', 'data-write-grant': 'confirm', role: 'group', 'aria-label': t('grantConfirmTitle') },
+            h('span', { className: 'bn-grant-title' }, t('grantConfirmTitle')),
+            h('p', { className: 'bn-grant-account', 'data-grant-confirm-account': 'true' }, t('grantConfirmAccount').replace('{account}', who)),
+            h('p', { className: 'bn-ai-note' }, t('grantConfirmScopeIntro')),
+            h('p', { className: 'bn-ai-note bn-grant-scope-text', 'data-grant-scope': 'true' }, t('grantScopeSummary')),
+            h('p', { className: 'bn-grant-warn' }, t('grantConfirmRisk')),
+            h('p', { className: 'bn-ai-note' }, t('grantConfirmLifecycle')),
+            h('div', { className: 'bn-grant-actions' },
+              h('button', { type: 'button', className: 'bn-btn', disabled: Boolean(busy), 'data-action': 'cancel-write-grant', onClick: () => { setStage(''); setStatus(null) } }, t('cancel')),
+              h('button', { type: 'button', className: 'bn-btn bn-btn--danger', 'data-action': 'enable-write-grant', disabled: Boolean(busy), onClick: () => { void enableGrant() } }, busy === 'grant-enable' ? t('grantEnabling') : t('grantConfirmAction'))
+            )
           )
         }
       }
@@ -13909,26 +14244,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
           )
         ))),
         grantBox,
-        status ? h('div', { className: 'bn-settings-status', 'data-kind': status.kind, role: status.kind === 'error' ? 'alert' : 'status' }, status.text) : null,
-        stage === 'first' ? h('div', { className: 'bn-grant', 'data-write-grant': 'step-first', role: 'group', 'aria-label': t('grantFirstTitle') },
-          h('span', { className: 'bn-grant-title' }, t('grantFirstTitle')),
-          h('p', { className: 'bn-ai-note' }, t('grantFirstBody')),
-          h('p', { className: 'bn-ai-note' }, t('grantScopeSummary')),
-          h('div', { className: 'bn-grant-actions' },
-            h('button', { type: 'button', className: 'bn-btn', disabled: Boolean(busy), onClick: () => { setStage(''); setStatus(null) } }, t('cancel')),
-            h('button', { type: 'button', className: 'bn-btn bn-btn--danger', 'data-action': 'begin-write-grant', disabled: Boolean(busy), onClick: () => { void beginGrant() } }, busy === 'grant-begin' ? t('grantStarting') : t('grantFirstAction'))
-          )
-        ) : null,
-        stage === 'second' ? h('div', { className: 'bn-grant', 'data-write-grant': 'step-second', role: 'group', 'aria-label': t('grantSecondTitle') },
-          h('span', { className: 'bn-grant-title' }, t('grantSecondTitle')),
-          h('p', { className: 'bn-ai-note' }, t('grantSecondBody')),
-          h('p', { className: 'bn-ai-note' }, t('grantSecondWarning')),
-          grant.pending && grant.pending.expiresAt ? h('p', { className: 'bn-ai-note' }, t('grantExpiresAt') + ' ' + formatDate(grant.pending.expiresAt, t)) : null,
-          h('div', { className: 'bn-grant-actions' },
-            h('button', { type: 'button', className: 'bn-btn', disabled: Boolean(busy), onClick: () => { setStage(''); setStatus(null) } }, t('grantLater')),
-            h('button', { type: 'button', className: 'bn-btn bn-btn--danger', 'data-action': 'confirm-write-grant', disabled: Boolean(busy), onClick: () => { void confirmGrant() } }, busy === 'grant-confirm' ? t('grantConfirming') : t('grantSecondAction'))
-          )
-        ) : null
+        status ? h('div', { className: 'bn-settings-status', 'data-kind': status.kind, role: status.kind === 'error' ? 'alert' : 'status' }, status.text) : null
       )
       if (embedded) {
         if (part === 'workspace') return wrapEmbedded(h(WorkspaceLocationSettings, { t, api, workspace: state.workspace, pickFolder: props.pickFolder, embedded: true }))
@@ -14785,8 +15101,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
         loading ? h('p', { className: 'bn-account-hint' }, t('refreshing')) : null,
         notice && notice.area === 'refresh' ? noticeBox : null,
         h('div', { className: 'bn-account-steps' },
-          h('section', { className: 'bn-account-step', 'data-write-action': 'folder-create', 'data-disabled': canCreate ? 'false' : 'true' },
-            stepTitle(t('accountWriteCreateTitle')),
+          h(WriteCard, { t, action: 'folder-create', title: t('accountWriteCreateTitle'), disabled: !(canCreate) },
             h('div', { className: 'bn-account-write-grid' },
               field(t('accountWriteName'), h('input', {
                 type: 'text', value: createName, maxLength: 100, placeholder: t('accountWriteNamePlaceholder'), 'aria-label': t('accountWriteName'),
@@ -14803,8 +15118,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
             !supports('folder-create') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
             noticeAt('create')
           ),
-          h('section', { className: 'bn-account-step', 'data-write-action': 'fav-add', 'data-disabled': canFavorite ? 'false' : 'true' },
-            stepTitle(t('accountWriteFavoriteTitle')),
+          h(WriteCard, { t, action: 'fav-add', title: t('accountWriteFavoriteTitle'), disabled: !(canFavorite) },
             folders.length === 0 && listState.phase === 'ready'
               ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteNoFolders'))
               : h('div', { className: 'bn-account-write-grid' },
@@ -14833,8 +15147,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
             !supports('fav-add') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
             noticeAt('favorite')
           ),
-          h('section', { className: 'bn-account-step', 'data-write-action': 'fav-move', 'data-disabled': canMove ? 'false' : 'true' },
-            stepTitle(t('accountWriteMoveTitle')),
+          h(WriteCard, { t, action: 'fav-move', title: t('accountWriteMoveTitle'), disabled: !(canMove) },
             folders.length === 0 && listState.phase === 'ready'
               ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteNoFolders'))
               : h('div', { className: 'bn-account-write-grid' },
@@ -14872,8 +15185,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
             !supports('fav-move') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
             noticeAt('move')
           ),
-          h('section', { className: 'bn-account-step', 'data-write-action': 'folder-rename', 'data-disabled': canRename ? 'false' : 'true' },
-            stepTitle(t('accountWriteRenameTitle')),
+          h(WriteCard, { t, action: 'folder-rename', title: t('accountWriteRenameTitle'), disabled: !(canRename) },
             h('div', { className: 'bn-account-write-grid' },
               field(t('accountWriteRenameTarget'), selectInput(renameId, (value) => {
                 setRenameId(value)
@@ -14900,8 +15212,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
             !supports('folder-rename') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
             noticeAt('rename')
           ),
-          h('section', { className: 'bn-account-step', 'data-write-action': 'folder-delete', 'data-disabled': canDelete ? 'false' : 'true' },
-            stepTitle(t('accountWriteDeleteTitle')),
+          h(WriteCard, { t, action: 'folder-delete', title: t('accountWriteDeleteTitle'), disabled: !(canDelete) },
             h('div', { className: 'bn-account-write-grid' },
               field(t('accountWritePickFolder'), selectInput(deleteId, (value) => { setDeleteId(value) }, folderOptions(deleteId, t('accountWritePickFolder')), busy || loading || !authenticated || !gateOn, t('accountWritePickFolder'))),
               h('button', {
@@ -14923,17 +15234,14 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
           )
         )
         ,
-        h('section', { className: 'bn-account-subsection', 'data-write-family': 'relations', 'aria-label': t('accountRelationsTitle') },
-          h('h4', null, t('accountRelationsTitle')),
-          h('p', { className: 'bn-account-step-hint' }, t('accountRelationsDesc')),
+        h(WriteCard, { t, action: 'relations', family: 'relations', variant: 'family', title: t('accountRelationsTitle'), summaryHint: t('accountRelationsScopeSub'), desc: t('accountRelationsDesc') },
           groupState.phase === 'error'
             ? h('div', { className: 'bn-account-notice', 'data-kind': 'error', role: 'alert', 'data-groups-error': 'true' },
               h('span', null, t('accountGroupsLoadFailed') + ' · ' + humanError(groupState.error, t)),
               h('button', { type: 'button', className: 'bn-btn', disabled: Boolean(busy), onClick: () => { void reloadGroups() } }, t('accountGroupsRetry')))
             : groupState.phase === 'loading' ? h('p', { className: 'bn-account-step-hint' }, t('refreshing')) : null,
           h('div', { className: 'bn-account-steps' },
-            h('section', { className: 'bn-account-step', 'data-write-action': 'follow', 'data-disabled': canFollow ? 'false' : 'true' },
-              stepTitle(t('accountFollowTitle')),
+            h(WriteCard, { t, action: 'follow', title: t('accountFollowTitle'), disabled: !(canFollow) },
               h('div', { className: 'bn-account-write-grid' },
                 field(t('accountMidLabel'), h('input', {
                   type: 'text', inputMode: 'numeric', value: followMid, placeholder: t('accountMidPlaceholder'), maxLength: 20,
@@ -14953,8 +15261,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
               !(supports('follow') && supports('unfollow')) && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
               noticeAt('follow'), noticeAt('unfollow')
             ),
-            h('section', { className: 'bn-account-step', 'data-write-action': 'group-create', 'data-disabled': canGroupCreate ? 'false' : 'true' },
-              stepTitle(t('accountGroupCreateTitle')),
+            h(WriteCard, { t, action: 'group-create', title: t('accountGroupCreateTitle'), disabled: !(canGroupCreate) },
               h('div', { className: 'bn-account-write-grid' },
                 field(t('accountGroupNameLabel'), h('input', {
                   type: 'text', value: groupCreateName, placeholder: t('accountGroupNamePlaceholder'), maxLength: 32,
@@ -14970,8 +15277,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
               !supports('group-create') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
               noticeAt('group-create')
             ),
-            h('section', { className: 'bn-account-step', 'data-write-action': 'group-rename', 'data-disabled': canGroupRename ? 'false' : 'true' },
-              stepTitle(t('accountGroupRenameTitle')),
+            h(WriteCard, { t, action: 'group-rename', title: t('accountGroupRenameTitle'), disabled: !(canGroupRename) },
               h('div', { className: 'bn-account-write-grid' },
                 field(t('accountPickGroupLabel'), selectInput(groupRenameId, (value) => { setGroupRenameId(value); setGroupRenameName('') }, groupOptions(groupRenameId, t('accountPickGroup')), busy || !authenticated || !gateOn || groupState.phase !== 'ready', t('accountPickGroupLabel'))),
                 field(t('accountGroupNewNameLabel'), h('input', {
@@ -14988,8 +15294,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
               !supports('group-rename') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
               noticeAt('group-rename')
             ),
-            h('section', { className: 'bn-account-step', 'data-write-action': 'group-delete', 'data-disabled': canGroupDelete ? 'false' : 'true' },
-              stepTitle(t('accountGroupDeleteTitle')),
+            h(WriteCard, { t, action: 'group-delete', title: t('accountGroupDeleteTitle'), disabled: !(canGroupDelete) },
               h('div', { className: 'bn-account-write-grid' },
                 field(t('accountPickGroupLabel'), selectInput(groupDeleteId, (value) => setGroupDeleteId(value), groupOptions(groupDeleteId, t('accountPickGroup')), busy || !authenticated || !gateOn || groupState.phase !== 'ready', t('accountGroupDeleteTitle') + ' · ' + t('accountPickGroupLabel'))),
                 h('button', {
@@ -15001,8 +15306,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
               !supports('group-delete') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
               noticeAt('group-delete')
             ),
-            h('section', { className: 'bn-account-step', 'data-write-action': 'group-move', 'data-disabled': canGroupMove ? 'false' : 'true' },
-              stepTitle(t('accountGroupMoveTitle')),
+            h(WriteCard, { t, action: 'group-move', title: t('accountGroupMoveTitle'), disabled: !(canGroupMove) },
               h('div', { className: 'bn-account-write-grid' },
                 field(t('accountUpMidLabel'), h('input', {
                   type: 'text', inputMode: 'numeric', value: groupMoveMid, placeholder: t('accountUpMidPlaceholder'), maxLength: 20,
@@ -15025,8 +15329,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
               !supports('group-move') && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
               noticeAt('group-move')
             ),
-            h('section', { className: 'bn-account-step', 'data-write-action': 'toview-add', 'data-disabled': (canToviewAdd || canToviewRemove) ? 'false' : 'true' },
-              stepTitle(t('accountToviewTitle')),
+            h(WriteCard, { t, action: 'toview-add', title: t('accountToviewTitle'), disabled: !((canToviewAdd || canToviewRemove)) },
               h('div', { className: 'bn-account-write-grid' },
                 field(t('accountToviewBvidLabel'), h('input', {
                   type: 'text', value: toviewBvid, placeholder: t('accountToviewBvidPlaceholder'), maxLength: 12,
@@ -15047,8 +15350,7 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
               !(supports('toview-add') && supports('toview-remove')) && authenticated ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported')) : null,
               noticeAt('toview-add'), noticeAt('toview-remove')
             ),
-            h('section', { className: 'bn-account-step', 'data-write-batch': 'true', 'data-write-action': 'batch', 'data-disabled': canSubmitBatch ? 'false' : 'true' },
-              stepTitle(t('accountBatchTitle')),
+            h(WriteCard, { t, action: 'batch', title: t('accountBatchTitle'), disabled: !(canSubmitBatch) },
               h('p', { className: 'bn-account-step-hint' }, t('accountBatchDesc')),
               batchActions.length === 0
                 ? h('p', { className: 'bn-account-step-hint' }, t('accountWriteUnsupported'))
@@ -15155,7 +15457,103 @@ var qrcodegen;(qrcodegen2=>{const _QrCode=class _QrCode{constructor(version,erro
       )
     }
 
-function AccountSettings(props) {
+    function maskAccountName(value) {
+      const chars = Array.from(toText(value, '').trim())
+      if (!chars.length) return ''
+      return chars[0] + '***'
+    }
+    function maskAccountMid(value) {
+      const digits = String(value === undefined || value === null ? '' : value).replace(/\D/g, '')
+      if (!digits) return ''
+      if (digits.length <= 4) return '***'
+      return digits.slice(0, 3) + '***' + digits.slice(-2)
+    }
+    function maskedIdentityOf(t, auth) {
+      const src = isObject(auth) ? auth : {}
+      const name = maskAccountName(src.uname)
+      const mid = maskAccountMid(src.mid)
+      if (name && mid) return name + '（mid ' + mid + '）'
+      if (name) return name
+      if (mid) return 'mid ' + mid
+      return t('accountSignedInUnknown')
+    }
+    function accountStatusNotice(t, data) {
+      const src = isObject(data) ? data : {}
+      const state = toText(src.state, '')
+      const auth = isObject(src.auth) ? src.auth : null
+      if (state === 'authenticated') {
+        return { kind: 'ok', text: t('accountStatusAuthenticated').replace('{account}', maskedIdentityOf(t, auth)) }
+      }
+      if (state === 'unauthenticated') return { kind: 'warn', text: t('accountStatusUnauthenticated') }
+      if (state === 'expired') return { kind: 'warn', text: t('accountStatusExpired') }
+      const err = isObject(src.error) ? src.error : isObject(src.authError) ? src.authError : null
+      const detail = (err && (toText(err.message, '') || toText(err.code, ''))) || (auth && toText(auth.message, '')) || ''
+      return { kind: 'warn', text: t('accountStatusUnknown').replace('{reason}', detail || t('accountStatusUnknownNoDetail')) }
+    }
+    function grantReasonLabel(t, view) {
+      const src = isObject(view) ? view : {}
+      const reason = toText(src.reason, '')
+      const map = {
+        not_enabled: 'grantReasonNotEnabled',
+        not_logged_in: 'grantReasonNotLoggedIn',
+        login_expired: 'grantReasonLoginExpired',
+        login_required: 'grantReasonLoginRequired',
+        login_unknown: 'grantReasonLoginUnknown',
+        user_revoked: 'grantReasonUserRevoked',
+        logout_revoked: 'grantReasonLogoutRevoked',
+        account_switch: 'grantReasonAccountSwitch',
+        legacy_incomplete: 'grantReasonLegacyIncomplete',
+        legacy_inconsistent: 'grantReasonLegacyInconsistent',
+        legacy_pending_discarded: 'grantReasonLegacyPending',
+        state_corrupted: 'grantReasonStateCorrupted',
+        persist_failed: 'grantReasonPersistFailed',
+        superseded: 'grantReasonSuperseded',
+        revoked: 'grantReasonRevoked',
+      }
+      const key = map[reason]
+      if (key) return t(key)
+      return toText(src.reasonText, '') || t('grantInactiveBody')
+    }
+    function WriteCard(props) {
+      const t = props.t
+      const [open, setOpen] = useState(false)
+      const action = toText(props.action, '')
+      const bodyId = 'bn-write-card-body-' + action.replace(/[^a-zA-Z0-9_-]/g, '-')
+      const variant = props.variant === 'family' ? 'family' : 'action'
+      return h('section', {
+        className: 'bn-account-step bn-write-card' + (variant === 'family' ? ' bn-account-subsection bn-write-card--family' : ''),
+        'data-write-card': variant,
+        'data-write-action': action,
+        'data-write-toggle': action,
+        ...(props.family ? { 'data-write-family': props.family } : {}),
+        ...(action === 'batch' ? { 'data-write-batch': 'true' } : {}),
+        'data-disabled': props.disabled ? 'true' : 'false',
+        'data-open': open ? 'true' : 'false',
+      },
+        h('h4', { className: 'bn-write-card-heading' },
+          h('button', {
+            type: 'button',
+            className: 'bn-write-card-toggle',
+            'data-write-toggle-button': action,
+            'aria-expanded': open ? 'true' : 'false',
+            'aria-controls': bodyId,
+            onClick: () => setOpen((value) => !value),
+          },
+            h('span', { className: 'bn-write-card-label' },
+              h('span', { className: 'bn-write-card-title' }, props.title),
+              props.summaryHint ? h('span', { className: 'bn-write-card-sub' }, props.summaryHint) : null
+            ),
+            h('span', { className: 'bn-write-card-chev', 'aria-hidden': 'true' }, h(Icon, { name: 'chevronDown', size: 16 }))
+          )
+        ),
+        h('div', { className: 'bn-write-card-body', id: bodyId, 'data-write-card-body': action, hidden: !open },
+          props.desc ? h('p', { className: 'bn-account-step-hint bn-write-card-desc' }, props.desc) : null,
+          props.children
+        )
+      )
+    }
+
+    function AccountSettings(props) {
 const t = props.t
 const api = props.api
 const [account, setAccount] = useState({ status: 'loading', data: null, error: null })
@@ -15169,7 +15567,20 @@ const [target, setTarget] = useState('')
 const [plan, setPlan] = useState(null)
 const [planId, setPlanId] = useState('')
 const [clearArmed, setClearArmed] = useState(false)
+const [pickerMid, setPickerMid] = useState(null)
+const [logoutArmed, setLogoutArmed] = useState(false)
+const [removeArmed, setRemoveArmed] = useState(false)
+const [removeTargetMid, setRemoveTargetMid] = useState('')
+const [reloginTargetLabel, setReloginTargetLabel] = useState('')
+const logoutCancelRef = useRef(null)
+const removeCancelRef = useRef(null)
 const [loginOpen, setLoginOpen] = useState(false)
+useEffect(() => {
+if (!notice || notice.kind !== 'ok') return undefined
+const timer = setTimeout(() => { setNotice((prev) => (prev === notice ? null : prev)) }, 5000)
+if (timer && typeof timer.unref === 'function') timer.unref()
+return () => clearTimeout(timer)
+}, [notice])
 const [toolsOpen, setToolsOpen] = useState(false)
 const [loginTab, setLoginTab] = useState('qr')
 const [qr, setQr] = useState(null)
@@ -15195,9 +15606,9 @@ if (data && Array.isArray(data.collections) && data.collections.length && !targe
 setTarget(folderIdOf(data.collections[0]))
 }
 const bootData = bootResult.status === 'fulfilled' && isObject(bootResult.value) ? bootResult.value : null
-const autoRaw = (bootData && bootData.autoSync) || data.autoSync
+const autoRaw = (data && data.autoSync) || (bootData && bootData.autoSync)
 if (autoRaw) setAutoSync(autoSyncViewOf(autoRaw))
-return { ok: true }
+return { ok: true, data }
 } catch (error) {
 // A failed refresh must not erase the last confirmed identity or
 // present a signed-in user as logged out. Keep the previous payload
@@ -15213,7 +15624,8 @@ if (typeof window === 'undefined' || typeof window.addEventListener !== 'functio
 const onGates = (event) => {
 if (!isObject(event && event.detail)) return
 const gates = normalizeGates(event.detail)
-setAccount((prev) => (prev.data ? Object.assign({}, prev, { data: Object.assign({}, prev.data, { gate: gates }) }) : prev))
+// Grant toggle events arrive as one gate snapshot. Update BOTH `gate` and `gates`: a real account_status response contains two separate copies, and AccountWriteSettings reads either. Updating only `gate` left `gates.accountWrites` stale, so after a live revoke the gate-off hint and disabled write buttons did not return until a full reload.
+setAccount((prev) => (prev.data ? Object.assign({}, prev, { data: Object.assign({}, prev.data, { gate: gates, gates: Object.assign({}, isObject(prev.data.gates) ? prev.data.gates : {}, gates) }) }) : prev))
 }
 window.addEventListener(GATE_EVENT, onGates)
 return () => window.removeEventListener(GATE_EVENT, onGates)
@@ -15225,10 +15637,14 @@ setNotice(null)
 const outcome = await load()
 setBusy('')
 if (outcome && outcome.ok) {
-setNotice({ kind: 'ok', text: t('accountStatusChecked'), step: 'cookie' })
+// Report the actual result in words: signed in (masked identity), signed
+// out, expired, or could not confirm with the concrete reason. The badge
+// and dependent controls have already been refreshed by load() above.
+const stateNotice = accountStatusNotice(t, outcome.data)
+setNotice({ kind: stateNotice.kind, text: stateNotice.text, step: 'cookie' })
 publishAccountChanged()
 } else {
-setNotice({ kind: 'error', text: humanError(outcome && outcome.error, t), step: 'cookie' })
+setNotice({ kind: 'error', text: t('accountStatusUnknown').replace('{reason}', humanError(outcome && outcome.error, t)), step: 'cookie' })
 }
 }
 async function startQr() {
@@ -15276,8 +15692,12 @@ const timer = setInterval(() => { void pollQr(key) }, 2000)
 if (timer && typeof timer.unref === 'function') timer.unref()
 return () => clearInterval(timer)
 }, [loginOpen, loginTab, qr && qr.qrcodeKey, qr && qr.state])
-function openLogin(tab) {
+function openLogin(tab, reloginLabel) {
 const next = tab === 'cookie' ? 'cookie' : 'qr'
+setLogoutArmed(false)
+setRemoveArmed(false)
+setClearArmed(false)
+setReloginTargetLabel(reloginLabel || '')
 setLoginOpen(true)
 setLoginTab(next)
 setNotice(null)
@@ -15285,8 +15705,34 @@ if (next === 'qr') void startQr()
 }
 function closeLogin() {
 setLoginOpen(false)
+setReloginTargetLabel('')
 setQr(null)
 }
+function disarmAccountConfirm(kind) {
+if (kind === 'logout') setLogoutArmed(false)
+else setRemoveArmed(false)
+if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+const btn = document.querySelector('.bn-account [data-account-action="' + kind + '"]')
+if (btn && typeof btn.focus === 'function') btn.focus({ preventScroll: true })
+}
+}
+function confirmKeyDown(kind, event) {
+if (event && event.key === 'Escape') {
+if (typeof event.preventDefault === 'function') event.preventDefault()
+if (typeof event.stopPropagation === 'function') event.stopPropagation()
+disarmAccountConfirm(kind)
+}
+}
+useEffect(() => {
+if (!logoutArmed) return
+const el = logoutCancelRef.current
+if (el && typeof el.focus === 'function') el.focus({ preventScroll: true })
+}, [logoutArmed])
+useEffect(() => {
+if (!removeArmed) return
+const el = removeCancelRef.current
+if (el && typeof el.focus === 'function') el.focus({ preventScroll: true })
+}, [removeArmed])
 async function saveCookie() {
 if (!cookie.trim() || busy) return
 setBusy('cookie')
@@ -15294,6 +15740,8 @@ setNotice(null)
 try {
 await api('set_bili_cookie', { cookie: cookie.trim() })
 setCookie('')
+setLoginOpen(false)
+setQr(null)
 setNotice({ kind: 'ok', text: t('accountCookieSaved'), step: 'cookie' })
 await load()
 publishAccountChanged()
@@ -15309,6 +15757,8 @@ setNotice(null)
 try {
 await api('clear_bili_cookie', {})
 setCookie('')
+setLoginOpen(false)
+setQr(null)
 setNotice({ kind: 'ok', text: t('accountCookieCleared'), step: 'cookie' })
 await load()
 publishAccountChanged()
@@ -15323,6 +15773,138 @@ text: stillConfigured ? t('accountCookieNotCleared') : humanError(error, t),
 step: 'cookie'
 })
 if (stillConfigured) await load()
+} finally {
+setBusy('')
+}
+}
+function clearAccountScopedDrafts() {
+setAutoSyncDraft(null)
+setReloginTargetLabel('')
+setCookie('')
+setTarget('')
+setSync(null)
+setDuplicates([])
+setAuditDone(false)
+setPlan(null)
+setPlanId('')
+setLogoutArmed(false)
+setRemoveArmed(false)
+setRemoveTargetMid('')
+setClearArmed(false)
+setPickerMid(null)
+}
+async function switchToSaved(mid) {
+const targetMid = Number(mid)
+if (!Number.isSafeInteger(targetMid) || targetMid <= 0 || busy) return
+setBusy('switch')
+setNotice(null)
+try {
+const result = await api('switch_account', { mid: targetMid })
+if (result && isObject(result.gates)) publishGates(result.gates)
+clearAccountScopedDrafts()
+setLoginOpen(false)
+setQr(null)
+const accountLabel = result && result.uname ? String(result.uname) : maskAccountMid(targetMid)
+setNotice({
+kind: result && result.warning ? 'warn' : 'ok',
+text: result && result.warning ? String(result.warning) : t('accountSwitchDone').replace('{account}', accountLabel),
+step: 'cookie'
+})
+await load()
+publishAccountChanged()
+} catch (error) {
+setPickerMid(null)
+const code = toText(error && error.code, '')
+if (code === 'ACCOUNT_COOKIE_MISSING') {
+setNotice({ kind: 'warn', text: t('accountReLoginHint'), step: 'cookie' })
+openLogin('qr')
+} else {
+setNotice({ kind: 'error', text: t('accountSwitchFailed') + '：' + humanError(error, t), step: 'cookie' })
+}
+await load()
+} finally {
+setBusy('')
+}
+}
+function onSwitcherChange(event) {
+const nextVal = toText(event && event.target && event.target.value, '')
+if (!nextVal || busy) return
+const targetMid = Number(nextVal)
+if (!Number.isSafeInteger(targetMid) || targetMid <= 0) { setPickerMid(null); return }
+const saved = account.data && Array.isArray(account.data.accounts) ? account.data.accounts : []
+const row = saved.find((item) => Number(item.mid) === targetMid)
+const activeRow = saved.find((item) => item.active)
+const liveMid = (account.data && account.data.auth && Number(account.data.auth.mid)) || (activeRow ? Number(activeRow.mid) : null)
+if (liveMid && targetMid === liveMid) { setPickerMid(null); return }
+if (row && row.hasCookie === false) {
+setPickerMid(null)
+openLogin('qr', (row.uname || '') + '（mid ' + maskAccountMid(row.mid) + '）')
+return
+}
+setPickerMid(String(targetMid))
+void switchToSaved(targetMid)
+}
+async function logoutAccount() {
+if (busy) return
+setBusy('logout')
+setNotice(null)
+try {
+let result
+try {
+result = await api('logout_account', {})
+} catch (error) {
+if (toText(error && error.code, '') === 'UNKNOWN_ACTION') result = await api('clear_bili_cookie', {})
+else throw error
+}
+if (result && isObject(result.gates)) publishGates(result.gates)
+clearAccountScopedDrafts()
+setLoginOpen(false)
+setQr(null)
+setNotice({ kind: 'ok', text: t('accountLogoutDone'), step: 'cookie' })
+await load()
+publishAccountChanged()
+} catch (error) {
+const code = toText(error && error.code, '')
+setNotice({ kind: 'error', text: code === 'COOKIE_STILL_CONFIGURED' ? t('accountCookieNotCleared') : humanError(error, t), step: 'cookie' })
+} finally {
+setBusy('')
+}
+}
+function armRemoveAccount() {
+const saved = account.data && Array.isArray(account.data.accounts) ? account.data.accounts : []
+if (!saved.length || busy) return
+const activeRow = saved.find((row) => row.active)
+const nonActiveRow = saved.find((row) => !row.active)
+const target = nonActiveRow ? nonActiveRow.mid : (activeRow ? activeRow.mid : saved[0].mid)
+setLogoutArmed(false)
+setClearArmed(false)
+setRemoveTargetMid(String(target))
+setRemoveArmed(true)
+}
+async function removeAccount() {
+const targetMid = Number(removeTargetMid)
+if (!Number.isSafeInteger(targetMid) || targetMid <= 0 || busy) return
+setBusy('remove')
+setNotice(null)
+try {
+const result = await api('remove_account', { mid: targetMid })
+if (result && isObject(result.gates)) publishGates(result.gates)
+clearAccountScopedDrafts()
+setLoginOpen(false)
+setQr(null)
+if (result && result.activeCookieCleared === false) {
+setNotice({ kind: 'warn', text: toText(result.warning, '') || t('accountCookieNotCleared'), step: 'cookie' })
+} else {
+setNotice({
+kind: result && result.warning ? 'warn' : 'ok',
+text: (result && result.warning) || t('accountRemoveDone').replace('{account}', maskAccountMid(targetMid)),
+step: 'cookie'
+})
+}
+await load()
+publishAccountChanged()
+} catch (error) {
+setNotice({ kind: 'error', text: humanError(error, t), step: 'cookie' })
 } finally {
 setBusy('')
 }
@@ -15368,9 +15950,25 @@ try {
 const result = await api('set_settings', { collections: { autoSyncMinutes: minutes } })
 if (isObject(result) && result.ok === false) throw isObject(result.error) ? result.error : { code: toText(result.code, 'SETTINGS_FAILED'), message: toText(result.message, '') }
 setAutoSyncDraft(String(minutes))
-const returned = result && result.autoSync ? autoSyncViewOf(result.autoSync) : null
-if (returned) setAutoSync(returned)
-await load()
+const savedEcho = isObject(result) && isObject(result.settings) && isObject(result.settings.collections) && Object.prototype.hasOwnProperty.call(result.settings.collections, 'autoSyncMinutes')
+  ? Number(result.settings.collections.autoSyncMinutes) : minutes
+const savedMinutes = Number.isFinite(savedEcho) ? Math.max(0, Math.min(4320, Math.round(savedEcho))) : minutes
+const returned = result && isObject(result.autoSync) ? autoSyncViewOf(result.autoSync) : null
+// The server's echo of the saved setting is the source of truth. Never show
+// the previous state as if it were the new one, even before the refresh.
+if (returned) {
+const aligned = Object.assign({}, returned, { intervalMinutes: savedMinutes, enabled: savedMinutes > 0 })
+setAutoSync(aligned)
+} else {
+setAutoSync((prev) => Object.assign({ enabled: savedMinutes > 0, intervalMinutes: savedMinutes, nextDueAt: null, lastAttemptAt: null, lastSuccessAt: null, lastOutcome: '', blockedReason: '', backoffUntil: null, running: false }, prev || {}, { enabled: savedMinutes > 0, intervalMinutes: savedMinutes }))
+}
+const refreshed = await load()
+if (refreshed && refreshed.ok === false) {
+// Saved on disk, but the UI could not reload the authoritative state:
+// say so instead of showing a plain success that might contradict the view.
+setAutoSyncNotice({ kind: 'warn', text: t('accountAutoSyncRefreshFailed').replace('{reason}', humanError(refreshed.error, t)) })
+return
+}
 setAutoSyncNotice({ kind: 'ok', text: t('accountAutoSyncSaved') })
 } catch (error) {
 setAutoSyncNotice({ kind: 'error', text: humanError(error, t) })
@@ -15586,6 +16184,7 @@ noticeFor('cookie')
 )
 }
 const loginPanel = h('div', { className: 'bn-account-login' },
+reloginTargetLabel ? h('p', { className: 'bn-account-relogin-banner', 'data-relogin-banner': 'true', role: 'status' }, t('accountReloginBanner').replace('{account}', reloginTargetLabel)) : null,
 h('div', { className: 'bn-account-login-tabs', role: 'tablist', 'aria-label': t('accountLogin') },
 loginTabs.map((tab) => h('button', {
 key: tab.id,
@@ -15634,7 +16233,8 @@ type: 'button',
 className: 'bn-btn',
 onClick: closeLogin
 }, t('cancel'))
-)
+),
+noticeFor('cookie')
 )
 : loginTab === 'cookie'
 ? cookiePane()
@@ -15659,6 +16259,122 @@ onClick: closeLogin
 )
 )
 )
+const savedAccounts = account.data && Array.isArray(account.data.accounts) ? account.data.accounts : []
+const activeSavedMid = (() => {
+const row = savedAccounts.find((item) => item.active)
+if (row) return String(row.mid)
+return auth && auth.mid ? String(auth.mid) : ''
+})()
+const switcherValue = pickerMid !== null ? String(pickerMid) : activeSavedMid
+const logoutBtn = h('button', {
+type: 'button',
+className: 'bn-btn',
+'data-account-action': 'logout',
+disabled: Boolean(busy),
+onClick: () => { setRemoveArmed(false); setClearArmed(false); setLogoutArmed(true) }
+}, t('accountLogoutBtn'))
+const removeBtn = (saved) => h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger-outline',
+'data-account-action': 'remove',
+disabled: Boolean(busy) || !saved,
+onClick: armRemoveAccount
+}, t('accountRemoveBtn'))
+const accountSwitcherBlock = savedAccounts.length
+? h('div', { className: 'bn-account-switcher-block', 'data-account-switcher': 'true' },
+h('div', { className: 'bn-account-switcher-main' },
+h('label', { className: 'bn-account-switcher-field' },
+h('span', { className: 'bn-account-switcher-label' }, t('accountSwitcherLabel')),
+h('select', {
+className: 'bn-set-select bn-account-switcher-select',
+value: switcherValue,
+'data-active-value': switcherValue,
+'aria-label': t('accountSwitcherLabel'),
+'data-account-switcher-select': 'true',
+disabled: Boolean(busy),
+onChange: onSwitcherChange
+}, (savedAccounts.some((row) => String(row.mid) === switcherValue)
+? []
+: [h('option', { key: 'acct_none', value: '' }, t('accountSwitcherPlaceholder'))]
+).concat(savedAccounts.map((row) => {
+const mid = Number(row.mid)
+const label = (row.uname || ('mid ' + maskAccountMid(row.mid))) + '（mid ' + maskAccountMid(row.mid) + '）'
+const suffix = row.active ? ' · ' + t('accountCurrentBadge') : !row.hasCookie ? ' · ' + t('accountSignedOutBadge') : ''
+return h('option', { key: 'acct_' + mid, value: String(mid) }, label + suffix)
+})))
+),
+h('span', { className: 'bn-account-switcher-meta' }, busy === 'switch' ? t('accountSwitching') : t('accountSavedCountLabel').replace('{n}', String(savedAccounts.length)))
+),
+savedAccounts.length > 1 ? h('p', { className: 'bn-account-switcher-hint' }, t('accountWorkspaceScopeHint')) : null
+)
+: null
+const activeAccountLabel = (activeRowLabel() + (activeSavedMid ? '（mid ' + maskAccountMid(activeSavedMid) + '）' : '')) || maskAccountMid(auth && auth.mid)
+function activeRowLabel() {
+const activeRow = savedAccounts.find((row) => row.active)
+return activeRow && activeRow.uname ? activeRow.uname : signedInName
+}
+const removeTargetRow = savedAccounts.find((row) => String(row.mid) === String(removeTargetMid)) || null
+const removeTargetsCurrent = Boolean(activeSavedMid && String(removeTargetMid) === String(activeSavedMid))
+const accountConfirmBlock = logoutArmed
+? h('div', { className: 'bn-account-confirm', 'data-for': 'logout', role: 'group', 'aria-label': t('accountLogoutConfirmTitle'), onKeyDown: (event) => confirmKeyDown('logout', event) },
+h('b', { className: 'bn-account-confirm-title' }, t('accountLogoutConfirmTitle')),
+h('p', { className: 'bn-account-confirm-target', 'data-confirm-target': activeSavedMid || '' }, t('accountLogoutTarget').replace('{account}', activeAccountLabel)),
+h('p', { className: 'bn-account-step-hint' }, t('accountLogoutConfirmBody')),
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+ref: (el) => { logoutCancelRef.current = el },
+disabled: Boolean(busy),
+onClick: () => disarmAccountConfirm('logout')
+}, t('cancel')),
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger',
+'data-account-confirm': 'logout',
+disabled: Boolean(busy),
+onClick: () => { void logoutAccount() }
+}, busy === 'logout' ? t('accountChecking') : t('accountLogoutConfirmAction'))
+)
+)
+: removeArmed
+? h('div', { className: 'bn-account-confirm', 'data-for': 'remove', role: 'group', 'aria-label': t('accountRemoveConfirmTitle'), onKeyDown: (event) => confirmKeyDown('remove', event) },
+h('b', { className: 'bn-account-confirm-title' }, t('accountRemoveConfirmTitle')),
+h('label', { className: 'bn-account-remove-target' },
+h('span', null, t('accountRemoveTargetLabel')),
+h('select', {
+className: 'bn-set-select',
+'data-remove-target': 'true',
+value: String(removeTargetMid),
+'data-active-value': String(removeTargetMid),
+'aria-label': t('accountRemoveTargetLabel'),
+disabled: Boolean(busy),
+onChange: (event) => setRemoveTargetMid(toText(event.target.value, ''))
+}, savedAccounts.map((row) => h('option', { key: 'rm_' + row.mid, value: String(row.mid) },
+(row.uname || ('mid ' + maskAccountMid(row.mid))) + '（mid ' + maskAccountMid(row.mid) + '）' + (row.active ? ' · ' + t('accountCurrentBadge') : !row.hasCookie ? ' · ' + t('accountSignedOutBadge') : '')
+)))
+),
+removeTargetRow ? h('p', { className: 'bn-account-confirm-target', 'data-remove-target-name': String(removeTargetRow.mid) }, (removeTargetRow.uname || '') + '（mid ' + maskAccountMid(removeTargetRow.mid) + '）') : null,
+removeTargetsCurrent ? h('p', { className: 'bn-account-remove-active-warn', 'data-remove-current-warn': 'true' }, t('accountRemoveCurrentWarn')) : null,
+h('p', { className: 'bn-account-step-hint' }, t('accountRemoveConfirmBody')),
+h('div', { className: 'bn-account-step-actions' },
+h('button', {
+type: 'button',
+className: 'bn-btn',
+ref: (el) => { removeCancelRef.current = el },
+disabled: Boolean(busy),
+onClick: () => disarmAccountConfirm('remove')
+}, t('cancel')),
+h('button', {
+type: 'button',
+className: 'bn-btn bn-btn--danger',
+'data-account-confirm': 'remove',
+disabled: Boolean(busy),
+onClick: () => { void removeAccount() }
+}, t('accountRemoveConfirmAction'))
+)
+)
+: null
 const signedInEntry = h('div', { className: 'bn-account-connect' },
 h('p', { className: 'bn-account-meta' }, t('accountSignedInAs') + ' ' + signedInName),
 h('div', { className: 'bn-account-actions' },
@@ -15672,7 +16388,9 @@ h('button', {
 type: 'button',
 className: 'bn-btn',
 onClick: () => openLogin('qr')
-}, t('accountSwitch'))
+}, t('accountSwitch')),
+logoutBtn,
+removeBtn(savedAccounts.length > 0 || Boolean(auth && auth.mid))
 ),
 noticeFor('cookie')
 )
@@ -15684,7 +16402,14 @@ type: 'button',
 className: 'bn-btn bn-btn--primary',
 disabled: Boolean(busy),
 onClick: () => openLogin('qr')
-}, t('accountLogin'))
+}, t('accountLogin')),
+h('button', {
+type: 'button',
+className: 'bn-btn',
+disabled: Boolean(busy),
+onClick: () => { void checkStatus() }
+}, busy === 'status' ? t('accountChecking') : t('accountCheckStatus')),
+savedAccounts.length ? removeBtn(true) : null
 ),
 noticeFor('cookie')
 )
@@ -15705,7 +16430,9 @@ h('button', {
 type: 'button',
 className: 'bn-btn',
 onClick: () => openLogin('qr')
-}, t('accountLogin'))
+}, t('accountLogin')),
+lastKnownSignedIn ? logoutBtn : null,
+savedAccounts.length ? removeBtn(true) : null
 ),
 accountLoadFailed && account.error
 ? h('p', { className: 'bn-account-notice', 'data-kind': 'error', role: 'alert' }, humanError(account.error, t))
@@ -15737,7 +16464,14 @@ accountUnknown
 : t('accountUnauthenticated')
 )
 ),
-loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : authenticated ? signedInEntry : signInEntry
+loginOpen || !authenticated ? accountSwitcherBlock : null,
+loginOpen ? loginPanel : accountUnknown || accountLoadFailed ? unknownEntry : authenticated ? signedInEntry : signInEntry,
+loginOpen || !authenticated ? null : accountSwitcherBlock,
+accountConfirmBlock
+),
+h(SettingsSection, { id: 'account.write', nested: true, title: t('accountWriteTitle'), summary: t('accountWriteHint'), open: subOpen('account.write'), onToggle: toggleSub },
+h(GateSettings, { t, api, embedded: true, part: 'accountWrites' }),
+h(AccountWriteSettings, { key: activeSavedMid || 'account-none', t, api, account: account.data, authenticated, reload: load, onOpenJournal: props.onOpenJournal, onOpenGate: props.onOpenGate })
 ),
 account.status !== 'ready' || authenticated ? h('div', { className: 'bn-account-steps bn-account-steps--organize', 'data-account-tools': 'true', 'data-organize': showOrganize ? 'true' : 'false' },
 h('section', { className: 'bn-account-step', 'data-step': '01', 'data-done': sync ? 'true' : 'false' },
@@ -15888,10 +16622,6 @@ noticeFor('apply')
 h(SettingsSection, { id: 'account.watch', nested: true, title: t('watchTitle'), summary: t('watchDesc'), open: subOpen('account.watch'), onToggle: toggleSub },
 h(WatchSettings, { t, api, embedded: true })
 ),
-h(SettingsSection, { id: 'account.write', nested: true, title: t('accountWriteTitle'), summary: t('accountWriteHint'), open: subOpen('account.write'), onToggle: toggleSub },
-h(GateSettings, { t, api, embedded: true, part: 'accountWrites' }),
-h(AccountWriteSettings, { t, api, account: account.data, authenticated, reload: load, onOpenJournal: props.onOpenJournal, onOpenGate: props.onOpenGate })
-)
 )
 }
 
@@ -19143,6 +19873,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
           : (host.reasoningEffort ? t('aiEffortFollowHostNamed').replace('{effort}', host.reasoningEffort) : t('aiEffortFollowHostCurrent'))
         const teamDisabled = !view.teamAvailable
         return h('div', { className: 'bn-ai-body' },
+          h('p', { className: 'bn-ai-context', 'data-ai-context': feature }, t(feature === 'assessment' ? 'aiContextAssessment' : 'aiContextSynthesis')),
           h('div', { className: 'bn-ai-head' },
             h('span', null, t('aiModelHeading')),
             h('span', { className: 'bn-ai-badge', 'data-ai-model-status': 'true', 'data-custom': view.custom ? 'true' : 'false' }, view.custom ? t('aiCustomBadge') : t('aiFollowHostBadge'))
@@ -19281,7 +20012,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         : t('aiSummaryCollapsed')
       return h('details', { className: 'bn-set-ai', 'data-ai-profile': feature, open, onToggle: toggleDetails },
         h('summary', null,
-          h('span', null, t('aiProfileSummary')),
+          h('span', null, t(feature === 'assessment' ? 'aiFeatureShortAssessment' : 'aiFeatureShortSynthesis') + ' · ' + t('aiProfileSummary')),
           h('span', { className: 'bn-ai-badge', 'data-ai-summary': feature, 'data-custom': view && view.custom ? 'true' : 'false' }, summaryBadge)
         ),
         renderBody()
@@ -19529,6 +20260,84 @@ const next = {}
 for (const key of SETTINGS_SECTIONS.concat(SETTINGS_SUBSECTIONS)) next[key] = open
 props.onPatchUi({ settingsOpen: next })
 }
+const [activeJump, setActiveJump] = useState('')
+useEffect(() => {
+if (typeof window === 'undefined' || typeof window.addEventListener !== 'function' || typeof document === 'undefined') return undefined
+const keys = ['account', 'account.watch', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace']
+let queued = false
+const update = () => {
+queued = false
+try {
+const bar = document.querySelector('.bn-set-bar')
+const line = bar && typeof bar.getBoundingClientRect === 'function' ? bar.getBoundingClientRect().bottom + 28 : 120
+let current = keys[0]
+for (const key of keys) {
+const sec = document.querySelector('.bn-pg-settings [data-settings-section="' + key + '"]')
+if (!sec || typeof sec.getBoundingClientRect !== 'function') continue
+if (sec.getBoundingClientRect().top <= line) current = key
+}
+setActiveJump((prev) => (prev === current ? prev : current))
+} catch (error) { /* scrollspy is best effort */ }
+}
+const onScroll = () => {
+if (queued) return
+queued = true
+if (typeof setTimeout === 'function') { const timer = setTimeout(update, 60); if (timer && typeof timer.unref === 'function') timer.unref() }
+}
+window.addEventListener('scroll', onScroll, true)
+window.addEventListener('resize', onScroll)
+update()
+return () => {
+window.removeEventListener('scroll', onScroll, true)
+window.removeEventListener('resize', onScroll)
+}
+}, [])
+function jumpToSection(key) {
+const opensByKey = {
+account: { account: true },
+'account.watch': { account: true, 'account.watch': true },
+editorial: { notes: true, editorial: true },
+reading: { notes: true, reading: true },
+transcript: { notes: true, transcript: true },
+evidence: { notes: true, evidence: true },
+snapshot: { notes: true, snapshot: true },
+'notes.workspace': { notes: true, 'notes.workspace': true }
+}
+const opens = opensByKey[key]
+if (!opens) return
+setActiveJump(key)
+if (typeof props.onPatchUi === 'function') props.onPatchUi({ settingsOpen: Object.assign({}, openMap, opens) })
+if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return
+setTimeout(() => {
+try {
+const node = document.querySelector('.bn-pg-settings [data-settings-section="' + key + '"]')
+if (!node) return
+if (node.style) {
+const bar = document.querySelector('.bn-set-bar')
+const barHeight = bar && typeof bar.getBoundingClientRect === 'function' ? bar.getBoundingClientRect().height : 68
+node.style.scrollMarginTop = (Math.ceil(barHeight) + 20) + 'px'
+}
+if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start', behavior: 'smooth' })
+const btn = typeof node.querySelector === 'function' ? node.querySelector('.bn-set-sec-toggle') : null
+if (btn && typeof btn.focus === 'function') btn.focus({ preventScroll: true })
+const nav = document.querySelector('.bn-set-jump')
+const chip = nav && typeof nav.querySelector === 'function' ? nav.querySelector('[data-settings-jump="' + key + '"]') : null
+if (nav && chip && typeof nav.clientWidth === 'number' && typeof chip.offsetLeft === 'number' && nav.scrollWidth > nav.clientWidth) {
+nav.scrollLeft = Math.max(0, chip.offsetLeft - Math.round((nav.clientWidth - chip.offsetWidth) / 2))
+}
+} catch (error) { /* scrolling and focus are best effort */ }
+}, 30)
+}
+const jumpItems = [
+{ key: 'account', label: t('pbiSetAccountOps') },
+{ key: 'account.watch', label: t('watchTitle') },
+{ key: 'editorial', label: t('pbiEditorialTitle') },
+{ key: 'reading', label: t('pbiSetReading') },
+{ key: 'transcript', label: t('pbiSetTranscript') },
+{ key: 'evidence', label: t('pbiSetEvidence') },
+{ key: 'snapshot', label: t('pbiSetSnapshot') },
+{ key: 'notes.workspace', label: t('settingsWorkspaceTitle') }
+]
 async function commitVersionKeep() {
 if (verSaving) return
 const raw = String(verDraft).trim()
@@ -19703,9 +20512,22 @@ h('h1', null, t('pbiNavSettings')),
 h('p', null, t('pbiSetLead'))
 ),
 h('div', { className: 'bn-set-wrap' },
+h('div', { className: 'bn-set-bar' },
+h('nav', { className: 'bn-set-jump', 'aria-label': t('settingsQuickNavLabel') },
+jumpItems.map((item) => h('button', {
+key: 'jump-' + item.key,
+type: 'button',
+className: 'bn-set-jump-btn',
+'data-settings-jump': item.key,
+'data-active': activeJump === item.key ? 'true' : undefined,
+'aria-current': activeJump === item.key ? 'location' : undefined,
+onClick: () => jumpToSection(item.key)
+}, item.label))
+),
 h('div', { className: 'bn-set-toolbar', role: 'group', 'aria-label': t('pbiSetFoldAll') },
 h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-expand-all': 'true', onClick: () => setAllSections(true) }, t('pbiSetExpandAll')),
 h('button', { type: 'button', className: 'bn-set-tool', 'data-settings-collapse-all': 'true', onClick: () => setAllSections(false) }, t('pbiSetCollapseAll'))
+)
 ),
 h(SettingsSection, { id: 'account', featured: true, title: t('pbiSetAccountOps'), summary: t('accountDesc'), open: openMap.account, onToggle: toggleSection },
 h(AccountSettings, { t, api, onOpenJournal: props.onOpenJournal, onOpenGate: openWriteGate, openMap, onToggleSection: toggleSection })
@@ -20204,6 +21026,7 @@ function pbiState(props) {
 
       const [ui, setUi] = useState(() => entry ? entry.open(mainSurface ? 'main' : 'overlay') : readStoredUi())
       const uiRef = useRef(ui)
+      const bootAccountMidRef = useRef(undefined)
       const [boot, setBoot] = useState(() => {
         const cached = cachedBootstrap(api)
         return cached ? { status: 'ready', data: cached, error: null } : { status: 'loading', data: null, error: null }
@@ -20490,10 +21313,20 @@ function pbiState(props) {
           setBoot({ status: 'ready', data: data || {}, error: null })
           if (props.chat && typeof props.chat.syncTitles === 'function') void props.chat.syncTitles(data)
           if (projectStore) projectStore.syncCollections(data && data.collections, { prune: collectionsWereComplete(data) })
+          const prevAccountMid = bootAccountMidRef.current
+          const nextAccountMid = data && data.activeAccountMid !== undefined && data.activeAccountMid !== null ? String(data.activeAccountMid) : null
+          bootAccountMidRef.current = nextAccountMid
           const cur = uiRef.current
+          const uiPatch = {}
           if (list.length && (!cur.activeNoteId || !list.some((note) => note.id === cur.activeNoteId))) {
-            patchUi({ activeNoteId: list[0].id, activeClaimId: null, activeAnchorId: null, receiptOpen: false, seenNoteId: null })
+            Object.assign(uiPatch, { activeNoteId: list[0].id, activeClaimId: null, activeAnchorId: null, receiptOpen: false, seenNoteId: null })
           }
+          // Only an account identity change may reset the selected favourite:
+          // ordinary background refreshes must never clear the user's filter.
+          if (prevAccountMid !== undefined && prevAccountMid !== nextAccountMid && cur.libraryCollectionId && Array.isArray(data && data.collections) && !data.collections.some((item) => item && item.id === cur.libraryCollectionId)) {
+            Object.assign(uiPatch, { libraryCollectionId: null, libraryFilter: 'all' })
+          }
+          if (Object.keys(uiPatch).length) patchUi(uiPatch)
           if (mode === 'refresh') notify(t('refreshDone'))
         } catch (error) {
           if (request !== bootRequest.current || !mountedRef.current) return
@@ -20536,10 +21369,10 @@ function pbiState(props) {
 
       useEffect(() => {
         if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
-        const onAccountChanged = () => { void refreshAccount() }
+        const onAccountChanged = () => { void refreshAccount(); void loadBoot('bootstrap') }
         window.addEventListener(ACCOUNT_EVENT, onAccountChanged)
         return () => window.removeEventListener(ACCOUNT_EVENT, onAccountChanged)
-      }, [refreshAccount])
+      }, [refreshAccount, loadBoot])
 
       useEffect(() => {
         const id = ui.libraryCollectionId

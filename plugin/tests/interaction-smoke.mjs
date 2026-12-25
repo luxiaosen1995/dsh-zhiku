@@ -1543,37 +1543,48 @@ await test('写入许可: 切换普通开关调用 set_gate、更新 aria-checke
   excludes(html, y.D.settingsSaved, 'no success status')
 })
 
-await test('写入许可: 开启账号写需两次独立确认，首次只 begin，第二次 confirm 后才生效', async () => {
+await test('写入许可: 点一次开启只弹一次确认；确认前不发任何写请求，确认一次立即生效并显示已开启', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
   const sw = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites
-  let html = await click(x, sw, 'open account gate first step')
-  includes(html, x.D.grantFirstTitle, 'first confirmation panel shown')
-  eq(callsOf(x, 'begin_write_grant').length, 0, 'opening the explanation sends nothing')
+  let html = await click(x, sw, 'open account gate confirmation')
+  includes(html, x.D.grantConfirmTitle, 'single confirmation panel shown')
+  includes(html, x.D.grantConfirmRisk, 'confirmation explains the risks')
+  includes(html, x.D.grantScopeSummary, 'confirmation lists the full authoritative scope')
+  includes(html, '13 个动作', 'scope names the thirteen authoritative actions')
+  const confirmEl = x.runtime.elements().find((el) => el.props && el.props['data-write-grant'] === 'confirm')
+  assert(confirmEl, 'confirmation panel element exists')
+  const confirmText = textOf(confirmEl.children).replace(/\s+/g, ' ')
+  includes(confirmText, '演***（mid 100***01）', 'confirmation names the bound account in masked form')
+  assert(!confirmText.includes('演示用户'), 'the confirmation itself does not expose the full account name')
+  includes(confirmText, x.D.grantConfirmLifecycle, 'confirmation explains persistence and revocation')
+  eq(callsOf(x, 'enable_write_grant').length, 0, 'opening the confirmation sends nothing')
+  eq(callsOf(x, 'begin_write_grant').length, 0, 'no internal first-step call is exposed')
+  eq(callsOf(x, 'confirm_write_grant').length, 0, 'no second confirmation exists')
   eq(callsOf(x, 'set_gate').length, 0, 'account-write authorization never uses the old set_gate switch')
-  html = await click(x, textButton(x.D.cancel), 'cancel gate start')
-  excludes(html, x.D.grantFirstTitle, 'first panel closed')
-  eq(callsOf(x, 'begin_write_grant').length, 0, 'cancel sends nothing')
+  html = await click(x, textButton(x.D.cancel), 'cancel gate confirmation')
+  excludes(html, x.D.grantConfirmTitle, 'confirmation panel closed')
+  eq(callsOf(x, 'enable_write_grant').length, 0, 'cancel sends nothing')
   eq(find(x, sw).props['aria-checked'], 'false', 'switch unchanged')
-  await click(x, sw, 'reopen gate first step')
-  html = await click(x, by('data-action', 'begin-write-grant'), 'record first confirmation')
-  eq(callsOf(x, 'begin_write_grant').length, 1, 'first independent backend call is begin_write_grant')
-  includes(html, x.D.grantSecondTitle, 'second confirmation panel shown after begin returns a challenge')
-  eq(callsOf(x, 'confirm_write_grant').length, 0, 'begin alone does not confirm or activate')
-  eq(find(x, sw).props['aria-checked'], 'false', 'writes stay off after only the first confirmation')
-  html = await click(x, by('data-action', 'confirm-write-grant'), 'record second confirmation')
-  const confirm = callsOf(x, 'confirm_write_grant')
-  eq(confirm.length, 1, 'second independent backend call is confirm_write_grant')
-  eq(confirm[0].payload.challengeId, 'challenge_fixture_1', 'second call carries the challenge id returned by begin')
+  await click(x, sw, 'reopen the only confirmation')
+  html = await click(x, by('data-action', 'enable-write-grant'), 'confirm once to enable')
+  const calls = callsOf(x, 'enable_write_grant')
+  eq(calls.length, 1, 'exactly one backend call enables the grant')
+  eq(typeof calls[0].payload.requestId, 'string', 'the single call carries a request id for idempotency')
+  eq(callsOf(x, 'begin_write_grant').length, 0, 'the UI never calls the legacy first step')
+  eq(callsOf(x, 'confirm_write_grant').length, 0, 'the UI never asks for a second confirmation')
   eq(callsOf(x, 'set_gate').length, 0, 'no legacy set_gate call was made')
-  eq(find(x, sw).props['aria-checked'], 'true', 'switch turns on only after the backend confirms the grant')
-  includes(html, x.D.grantActiveTitle, 'active grant status rendered')
-  includes(html, x.D.grantActiveMessage, 'success feedback names the completed two-step grant')
-  excludes(html, x.D.grantFirstTitle, 'confirmation panels close after activation')
+  eq(find(x, sw).props['aria-checked'], 'true', 'the switch is on immediately after the one confirmation')
+  includes(html, x.D.grantActiveTitle, 'active grant status rendered as On')
+  includes(html, x.D.grantActiveMessage, 'success feedback names the activated grant')
+  excludes(html, x.D.grantConfirmTitle, 'the confirmation panel closes after activation')
+  excludes(html, x.D.grantConfirmAction, 'no second confirmation control is rendered')
+  eq(callsOf(x, 'enable_write_grant').length, 1, 'showing the active state sends no extra request')
   const revoke = await click(x, by('data-action', 'revoke-write-grant'), 'revoke grant')
   eq(callsOf(x, 'revoke_write_grant').length, 1, 'revoke calls the backend first')
   eq(find(x, sw).props['aria-checked'], 'false', 'revoke turns the switch off')
   includes(revoke, x.D.grantRevokedMessage, 'revocation is confirmed')
+  includes(revoke, x.D.grantReasonUserRevoked, 'the off state names the concrete reason')
 })
 
 await test('写入许可: 切换其他 gate 不清空数据位置表单与当前路径，保存不被打断', async () => {
@@ -1589,22 +1600,23 @@ await test('写入许可: 切换其他 gate 不清空数据位置表单与当前
   assert(code && code[1].includes('plugin-data'), 'current workspace path still shown')
 })
 
-await test('写入许可: 两步确认授权后，同一页账号区的「授权未开启」提示立即消失；撤销后恢复', async () => {
+await test('写入许可: 单次确认授权后，同一页账号区的「授权未开启」提示立即消失；撤销后恢复并说明原因', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   let html = await x.runtime.settle(x.root)
   await click(x, by('data-settings-toggle', 'account.write'), 'expand account write group')
   includes(html, x.D.accountGateOff, 'initially warns authorization is off')
   const sw = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites
-  await click(x, sw, 'open first confirmation')
-  await click(x, by('data-action', 'begin-write-grant'), 'record first confirmation')
-  includes(html, x.D.accountGateOff, 'still blocked after only the first confirmation')
-  html = await click(x, by('data-action', 'confirm-write-grant'), 'record second confirmation')
+  await click(x, sw, 'open the single confirmation')
+  includes(html, x.D.accountGateOff, 'still blocked before the user confirms')
+  html = await click(x, by('data-action', 'enable-write-grant'), 'confirm once and activate')
   excludes(html, x.D.accountGateOff, 'account tools no longer warn after the active grant is published')
+  includes(html, x.D.grantActiveTitle, 'active state shown on the same page')
   html = await click(x, by('data-action', 'revoke-write-grant'), 'revoke account write grant')
   includes(html, x.D.accountGateOff, 'warning returns after revoking the grant')
+  includes(html, x.D.grantReasonUserRevoked, 'the reason for being off is explicit')
 })
 
-await test('写入许可: 账号区的「去开启」直达真实开关并展开账号写入组，不代替两步确认或启用', async () => {
+await test('写入许可: 账号区的「去开启」直达真实开关并展开账号写入组，不代替确认或启用', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
   const section = (id) => x.runtime.elements().find((el) => el.tag === 'section' && el.props['data-settings-section'] === id)
@@ -1618,11 +1630,11 @@ await test('写入许可: 账号区的「去开启」直达真实开关并展开
   eq(section('account.write').props['data-open'], 'true', 'shortcut opens the Account write group')
   eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites).props['aria-checked'], 'false', 'destination switch is real and still off')
   eq(callsOf(x, 'set_gate').length, 0, 'navigation alone never flips the gate')
-  excludes(html, x.D.grantFirstTitle, 'shortcut does not skip the confirmation step')
+  excludes(html, x.D.grantConfirmTitle, 'shortcut does not skip the confirmation step')
   includes(html, x.D.accountGateOff, 'account tools still explain that writes are off')
   html = await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'open confirmation at the destination')
-  includes(html, x.D.grantFirstTitle, 'operator still has to open and read the real two-step confirmation')
-  eq(callsOf(x, 'begin_write_grant').length, 0, 'opening the first step alone still sends nothing')
+  includes(html, x.D.grantConfirmTitle, 'operator still has to read the single real confirmation')
+  eq(callsOf(x, 'enable_write_grant').length, 0, 'opening the confirmation alone still sends nothing')
   await click(x, textButton(x.D.cancel), 'cancel confirmation at destination')
   eq(find(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites).props['aria-checked'], 'false', 'cancel leaves writes off')
   eq(callsOf(x, 'set_gate').length, 0, 'cancel sends no gate change')
@@ -1883,9 +1895,13 @@ const accountSwitch = (x, label) => (el) => el.tag === 'button' && el.props.role
 const loginTab = (x, label) => (el) => el.tag === 'button' && el.props.role === 'tab' && textOf(el.children).replace(/\s+/g, ' ').trim() === label
 
 async function enableAccountWrites(x) {
-  await click(x, (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites, 'turn on account writes')
-  await click(x, by('data-action', 'begin-write-grant'), 'record first confirmation')
-  await click(x, by('data-action', 'confirm-write-grant'), 'record second confirmation and activate grant')
+  const before = callsOf(x, 'enable_write_grant').length
+  const sw = (el) => el.tag === 'button' && el.props.role === 'switch' && el.props['aria-label'] === x.D.settingsAccountWrites
+  await click(x, sw, 'turn on account writes (opens the single confirmation)')
+  await click(x, by('data-action', 'enable-write-grant'), 'confirm once and activate grant')
+  eq(callsOf(x, 'enable_write_grant').length, before + 1, 'one enable_write_grant call activates the grant')
+  eq(callsOf(x, 'begin_write_grant').length, 0, 'no legacy begin_write_grant call')
+  eq(callsOf(x, 'confirm_write_grant').length, 0, 'no legacy confirm_write_grant call')
   return x.runtime.settle(x.root)
 }
 
@@ -1904,9 +1920,10 @@ await test('账号: 已登录时显示账号名与检查/切换按钮；检查�
   const before = callsOf(x, 'account_status').length
   html = await click(x, textButton(x.D.accountCheckStatus), 'check status')
   assert(callsOf(x, 'account_status').length > before, 'status refreshed from backend')
-  includes(html, x.D.accountStatusChecked, 'completion feedback')
+  includes(html, x.D.accountStatusAuthenticated.replace('{account}', '演***（mid 100***01）'), 'completion feedback names the masked signed-in identity')
   const notice = x.runtime.elements().find((el) => el.tag === 'p' && (el.props.className || '').includes('bn-account-notice'))
   assert(notice && notice.props['data-kind'] === 'ok', 'success notice kind')
+  assert(!textOf(notice.children).includes('演示用户'), 'the completion notice does not echo the full account name')
 })
 
 await test('账号: 检查登录状态失败时不冒充已退出、不显示成功，保留登录态并提示网络原因', async () => {
@@ -1930,7 +1947,9 @@ await test('账号: 检查登录状态失败时不冒充已退出、不显示成
   html = await click(x, textButton(x.D.accountCheckStatus), 'check status offline')
   includes(html, x.D.accountSignedInAs, 'still shown as previous signed-in session')
   includes(html, x.D.errorNetwork, 'network reason shown')
-  excludes(html, x.D.accountStatusChecked, 'no success feedback')
+  excludes(html, x.D.accountStatusAuthenticated.replace('{account}', '演***（mid 100***01）'), 'no success feedback')
+  includes(html, '无法确认登录状态：', 'explicitly cannot confirm the login state')
+  includes(html, x.D.errorNetwork, 'the notice carries the concrete network reason')
 })
 
 await test('账号: 切换账号打开二维码登录，展示二维码与等待态；刷新二维码重新请求；取消关闭并停止轮询', async () => {
@@ -1981,9 +2000,10 @@ await test('账号: Cookie 密码框输入后保存按钮启用，保存去空�
   assert(call, 'set_bili_cookie sent')
   eq(call.payload.cookie, 'SESSDATA=abc; bili_jct=xyz', 'trimmed cookie')
   includes(html, x.D.accountCookieSaved, 'saved notice')
-  eq(x.runtime.elements().find((el) => el.tag === 'input' && el.props.type === 'password').props.value, '', 'secret cleared from input')
-  eq(find(x, textButton(x.D.accountCookieSave)).props.disabled, true, 'save disabled again')
+  includes(html, x.D.accountSignedInAs, 'login panel closed and the refreshed signed-in identity shown')
+  eq(x.runtime.elements().filter((el) => el.tag === 'input' && el.props.type === 'password').length, 0, 'secret input unmounted after successful save')
   excludes(html, 'bili_jct=xyz', 'secret never echoed into markup')
+  excludes(html, 'SESSDATA=abc', 'cookie never echoed into markup')
 })
 
 await test('账号: Cookie 保存被拒时保留输入并显示后端原因，不显示已保存', async () => {
@@ -2264,10 +2284,13 @@ await test('账号: 清除 Cookie 后账号区回到登录入口，侧栏账号�
   html = await x.runtime.settle(x.root)
   eq(find(x, (el) => el.tag === 'button' && el.props['data-account'] !== undefined).props['data-account'], 'out', 'sidebar account updated to signed out')
   includes(html, x.D.accountCookieCleared, 'cleared notice')
-  // 清理后面板仍停在 Cookie 页签，方便重新导入；点取消回到未登录入口。
-  includes(html, 'bn-account-login', 'cookie pane stays open for re-sign-in')
-  html = await click(x, textButton(x.D.cancel), 'leave login panel after clear')
-  includes(html, x.D.accountLoginHint, 'signed-out entry shown after closing panel')
+  // 退出登录后登录面板随授权一起关闭，账号区回到未登录入口；需要重新登录时再打开。
+  includes(html, x.D.accountLoginHint, 'signed-out entry shown after logout')
+  excludes(html, 'bn-account-login', 'login panel closes after the cookie is cleared')
+  excludes(html, x.D.accountCookieSave, 'the closed login panel no longer renders its cookie form')
+  html = await click(x, textButton(x.D.accountLogin), 'reopen login from the signed-out entry')
+  includes(html, 'bn-account-login', 'login panel can be opened again for re-sign-in')
+  includes(html, x.D.accountLoginQrWaiting, 'defaults to QR login again')
 })
 
 await test('账号: 检查登录状态拉到新账号名后，侧栏账号也同步刷新', async () => {
@@ -2286,7 +2309,7 @@ await test('账号: 检查登录状态拉到新账号名后，侧栏账号也同
   let html = await click(x, textButton(x.D.accountCheckStatus), 'check status changed name')
   await new Promise((resolve) => setTimeout(resolve, 10))
   html = await x.runtime.settle(x.root)
-  includes(html, x.D.accountStatusChecked, 'completion feedback')
+  includes(html, x.D.accountStatusAuthenticated.replace('{account}', '复***（mid 782***23）'), 'completion feedback names the refreshed masked identity')
   includes(html, '复核后的账号', 'sidebar and account section both refreshed')
 })
 
@@ -2432,7 +2455,7 @@ await test('账号: 初始状态读取失败显示不可用与具体原因，并
   html = await x.runtime.settle(x.root)
   includes(html, x.D.accountAuthenticated, 'recovered authenticated header')
   includes(html, x.D.accountSignedInAs, 'signed-in entry restored')
-  includes(html, x.D.accountStatusChecked, 'completion notice')
+  includes(html, x.D.accountStatusAuthenticated.replace('{account}', '演***（mid 100***01）'), 'completion notice confirms the masked identity')
 })
 
 // ---------------------------------------------------------------------------
@@ -2699,14 +2722,17 @@ await test('账号写入界面: 删除收藏夹保留不可逆风险说明；授
       return null
     }
   })
+  await click(x, by('data-write-toggle-button', 'folder-delete'), 'expand the delete card like a user would')
   await change(x, selectByAria(x.D.accountWritePickFolder), 'fav_1001', 'delete folder')
   let html = await settleWriteUi(x)
-  const deleteBtn = find(x, textButton(x.D.accountWriteDelete), 'delete folder')
+  const deleteSubmit = (el) => el.tag === 'button' && el.props['data-write-toggle-button'] === undefined && textOf(el.children).replace(/\s+/g, ' ').trim() === x.D.accountWriteDelete
+  const deleteBtn = find(x, deleteSubmit, 'delete folder submit')
   eq(deleteBtn.props.disabled, false, 'delete ready after choosing folder')
+  eq(find(x, by('data-write-toggle-button', 'folder-delete'), 'delete folder card toggle').props['aria-expanded'], 'true', 'delete card expanded before acting')
   includes(html, x.D.accountWriteDeleteIrreversible, 'irreversibility warning stays visible before writing')
   eq(x.runtime.findClickable(textButton(x.D.accountWriteDeleteConfirmAction)), null, 'no per-object permanent-delete confirmation block')
   eq(callsOf(x, 'write_action').length, 0, 'selecting a folder sends nothing')
-  html = await click(x, textButton(x.D.accountWriteDelete), 'delete under active grant')
+  html = await click(x, deleteSubmit, 'delete under active grant')
   html = await settleWriteUi(x)
   const writes = callsOf(x, 'write_action').filter((c) => c.payload && c.payload.action === 'folder-delete')
   eq(writes.length, 1, 'one delete request')
@@ -3409,8 +3435,10 @@ await test('账号写入界面: 未登录或通道不支持时所有写按钮禁
   let html = await settleWriteUi(x)
   includes(html, x.D.accountWriteUnsupported, 'unsupported explanation')
   for (const label of [x.D.accountWriteCreate, x.D.accountWriteFavorite, x.D.accountWriteMove, x.D.accountWriteRename, x.D.accountWriteDelete]) {
-    const btn = x.runtime.findClickable(textButton(label))
-    if (btn) eq(btn.props.disabled, true, label + ' disabled when unsupported')
+    // 写操作卡的标题按钮与提交按钮可能同名（如「删除收藏夹」）；这里只检查提交按钮。
+    const btn = x.runtime.findClickable((el) => el.tag === 'button' && el.props['data-write-toggle-button'] === undefined && textOf(el.children).replace(/\s+/g, ' ').trim() === label)
+    assert(btn, label + ' submit button rendered')
+    eq(btn.props.disabled, true, label + ' disabled when unsupported')
   }
   eq(find(x, textButton(x.D.accountWriteRefresh), 'refresh').props.disabled, false, 'read refresh stays available')
   mount = await mountWriteUi({

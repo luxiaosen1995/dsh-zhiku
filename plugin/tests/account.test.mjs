@@ -1577,7 +1577,7 @@ test('syncFavorites merges into the temp store and preserves noteIds and local f
   assert.deepEqual(entryA.noteIds, ['note_demo_lajizi'])
   assert.equal(entryA.lastSeen, '2026-12-09T00:00:00.000Z')
   assert.deepEqual(entryA.local, { pinned: true })
-  assert.deepEqual(merged.local, { syncCursor: 'abc' })
+  assert.deepEqual(merged.local, { syncCursor: 'abc', ownerMid: MID })
 
   const created = store.readCollection('fav_222')
   assert.equal(created.title, '教程收藏夹')

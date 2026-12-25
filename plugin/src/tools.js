@@ -98,7 +98,7 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '',
   '在本工作区请优先使用这些插件工具（它们只在本工作区对你可见）：',
   '- `bili_notes.status`：先看工作区状态、依赖、写闸与最近任务；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
-  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；模型与思考强度按设置页中各功能的配置运行。若用户要整理、检查或去重收藏夹，它会先做只读检查；账号写入只能由用户在设置页查看明细、完成两步授权并确认执行。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
+  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；模型与思考强度按设置页中各功能的配置运行。若用户要整理、检查或去重收藏夹，它会先做只读检查；账号写入只能由用户在设置页查看明细、确认一次开启授权后执行；授权默认关闭、不设过期，手动关闭、退出登录或切换账号时立即撤销，短暂登录检查失败或重新登录同一账号不会自动恢复已撤销的授权。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
   '- `bili_notes.folders`：查看已同步的收藏夹；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则。',
   '- `bili_notes.kb_search`：检索已落盘的笔记；`bili_notes.transcript_lookup`：按视频、关键词或时间段回查字幕原话与秒数。',
   '- `bili_notes.templates` / `bili_notes.conventions` / `bili_notes.skills`：查看或维护笔记模板、运行时约定与用户技能；写入前先按各工具说明向用户展示 diff 并取得确认。',

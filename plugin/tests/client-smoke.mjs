@@ -445,7 +445,8 @@ const WATCH_COPY_KEYS = [
   'watchNoted', 'watchSkipped', 'watchFailed', 'watchStoppedTitle', 'watchStoppedAuth', 'watchStoppedCooldown',
   'watchStoppedRate', 'watchStatusTitle', 'watchLastCycle', 'watchLastCycleNone', 'watchNextRun', 'watchNextRunNone',
   'watchBacklog', 'watchRunningNow', 'watchCycleRunning', 'watchIntervalLabel', 'watchIntervalHint', 'watchFolderScopeHint',
-  'watchManualBypass', 'watchMigrationNotice',
+  'watchManualBypass', 'watchMigrationNotice', 'watchSelectAllLabel', 'watchSelectedCount', 'watchPreviewManualScope', 'watchBulkScopeTag',
+  'watchRefresh', 'watchRefreshing', 'watchRefreshHint', 'watchLoading',
 ]
 for (const key of WATCH_COPY_KEYS) {
   assert.equal(typeof clientModule.__test.dictionaries.zh[key], 'string', 'watch copy missing (zh): ' + key)
@@ -2864,14 +2865,27 @@ function buttonLabelled(tree, label) {
   assert.equal(buttonLabelled(tree, t('watchPreview')), undefined, 'the separate preview button is merged into save')
   assert.equal(buttonLabelled(tree, t('watchRun')).props.disabled, true, 'run stays disabled until a preview exists')
 
-  const checks = findElements(tree, (el) => el.type === 'input' && el.props.type === 'checkbox')
-  assert.equal(checks.length, 2, 'one checkbox per favourite')
-  assert.equal(checks[0].props.checked, true, 'the configured favourite starts ticked')
-  assert.equal(checks[1].props.checked, false, 'the unconfigured favourite starts unticked')
-  checks[1].props.onChange({ target: { checked: true } })
+  const checks = () => findElements(tree, (el) => el.type === 'input' && el.props['data-watch-folder'] !== undefined)
+  assert.equal(checks().length, 2, 'one checkbox per favourite')
+  assert.equal(checks()[0].props.checked, true, 'the configured favourite starts ticked')
+  assert.equal(checks()[1].props.checked, false, 'the unconfigured favourite starts unticked')
+  const selectAllBox = () => findElements(tree, (el) => el.props['data-watch-select-all'] === 'true')[0]
+  assert.equal(selectAllBox().props.checked, false, 'select-all starts unchecked while only one favourite is on')
+  selectAllBox().props.onChange({ target: { checked: false } })
+  tree = harness.render(element)
+  assert.equal(checks().every((el) => el.props.checked === false), true, 'master toggle off clears every favourite')
+  assert.ok(renderNode(tree).text.includes(t('watchDirty')), 'select-none marks the draft dirty')
+  selectAllBox().props.onChange({ target: { checked: true } })
+  tree = harness.render(element)
+  assert.equal(checks().every((el) => el.props.checked === true), true, 'master toggle on ticks every favourite')
+  assert.equal(selectAllBox().props.checked, true, 'master toggle reflects all selected')
+
+  checks()[1].props.onChange({ target: { checked: false } })
   tree = harness.render(element)
   assert.ok(renderNode(tree).text.includes(t('watchDirty')), 'ticking a favourite marks the draft dirty')
   assert.equal(buttonLabelled(tree, t('watchRun')).props.disabled, true, 'a dirty draft cannot be run')
+  checks()[1].props.onChange({ target: { checked: true } })
+  tree = harness.render(element)
 
   intervalInput().props.onChange({ target: { value: '0' } })
   tree = harness.render(element)
@@ -3236,7 +3250,7 @@ function buttonLabelled(tree, label) {
   assert.ok(findElements(tree, (el) => el.props.className === 'bn-page bn-pg-settings').length === 1, 'settings is one page section')
   const secNodes = (key) => findElements(tree, (el) => el.props['data-settings-section'] === key)
   assert.equal(findElements(tree, (el) => typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('bn-set-sec') >= 0).length, 10, 'the page owns two top-level blocks plus eight nested sub-groups')
-  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['account', 'account.watch', 'account.write', 'notes', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace'], 'account block leads with scheduled watch before invasive writes; notes block holds editorial, reading, transcript, evidence, snapshot and workspace')
+  assert.deepEqual(findElements(tree, (el) => el.props['data-settings-section']).map((el) => el.props['data-settings-section']), ['account', 'account.write', 'account.watch', 'notes', 'editorial', 'reading', 'transcript', 'evidence', 'snapshot', 'notes.workspace'], 'account block leads with the account-write grant before scheduled watch; notes block holds editorial, reading, transcript, evidence, snapshot and workspace')
   const accountSection = secNodes('account')[0]
   assert.ok(accountSection.props.className.split(' ').includes('is-featured') && !accountSection.props.className.split(' ').includes('is-nested'), 'account block is a featured top-level section')
   assert.equal(accountSection.props['data-open'], 'true', 'account block starts open')
@@ -3837,7 +3851,9 @@ function buttonLabelled(tree, label) {
   tree = harness.render(element)
   assert.equal(buttonLabelled(tree, t("accountApply")).props.disabled, false, "a preview with a plan id unlocks apply")
   assert.ok(renderNode(tree).text.includes(t("accountPlanId")), "the preview names its plan id")
-  const targetSelect = findElements(tree, (el) => el.type === "select")[0]
+  // Write cards now come before the organise tools and contain their own selects; pick the organise keep-target select by its title.
+  const targetSelect = findElements(tree, (el) => el.type === "select" && el.props && el.props.title === t("accountTarget") && !el.props.disabled)[0]
+  assert.ok(targetSelect, "the organize keep-target select stays reachable after the write cards moved above the tools")
   targetSelect.props.onChange({ target: { value: "102" } })
   tree = harness.render(element)
   assert.equal(buttonLabelled(tree, t("accountApply")).props.disabled, true, "changing the keep target invalidates the plan")
@@ -7017,6 +7033,199 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   assert.equal(laterCold.page, 'kb', 'the first main entry after overlay-only use is still cold home')
   assert.equal(laterCold.chatWidth, 356, 'that cold landing preserves the overlay-adjusted chat width')
   storage.clear()
+}
+
+// ---------------------------------------------------------------------------
+// account review polish: switcher stays during login, confirm hygiene & focus/Esc
+// ---------------------------------------------------------------------------
+{
+  const harness = createHarness()
+  activeHarness = harness
+  let activeMid = 10001
+  let loggedOut = false
+  const accountCalls = []
+  let accountRows = [
+    { mid: 10001, uname: '演示用户', hasCookie: true },
+    { mid: 20002, uname: '森哥二号', hasCookie: true },
+    { mid: 30003, uname: '旧工作号', hasCookie: false }
+  ]
+  const multiApi = async (action, payload) => {
+    accountCalls.push({ action, payload })
+    if (action === 'account_status') {
+      const current = accountRows.find((r) => r.mid === activeMid)
+      return {
+        ok: true, authenticated: !loggedOut && Boolean(current && current.hasCookie), state: !loggedOut ? 'authenticated' : 'unauthenticated',
+        auth: { ok: true, authenticated: !loggedOut, mid: loggedOut ? null : activeMid, uname: current ? current.uname : '' },
+        mid: loggedOut ? null : activeMid, uname: current ? current.uname : '',
+        accounts: accountRows.map((r) => ({ mid: r.mid, uname: r.uname, hasCookie: r.hasCookie, active: !loggedOut && r.mid === activeMid })),
+        activeAccountMid: loggedOut ? null : activeMid,
+        collections: [], gates: { accountWrites: true }, gate: { accountWrites: true }
+      }
+    }
+    if (action === 'login_qr') return { url: 'https://passport.bilibili.com/login?qr=review', qrcodeKey: 'QR_REVIEW' }
+    if (action === 'login_qr_poll') return { state: 'waiting' }
+    if (action === 'switch_account') { activeMid = Number(payload.mid); loggedOut = false; return { ok: true, mid: activeMid, uname: (accountRows.find((r) => r.mid === activeMid) || {}).uname, gates: { accountWrites: false } } }
+    if (action === 'logout_account') { loggedOut = true; return { ok: true, gates: { accountWrites: false } } }
+    if (action === 'remove_account') {
+      const target = Number(payload.mid)
+      accountRows = accountRows.filter((r) => r.mid !== target)
+      if (target === activeMid) loggedOut = true
+      return { ok: true, removed: true, mid: target, activeCookieCleared: target === activeMid || !loggedOut ? true : false, accounts: accountRows.slice(), gates: { accountWrites: false } }
+    }
+    return {}
+  }
+  const element = harness.React.createElement(statefulModule.__test.components.AccountSettings, { t, api: multiApi })
+  let tree = harness.render(element)
+  await settle()
+  tree = harness.render(element)
+  const switcherSel = () => findElements(tree, (el) => el.type === 'select' && el.props['data-account-switcher-select'] === 'true')[0]
+  const confirmBox = (kind) => findElements(tree, (el) => el.props && el.props['data-for'] === kind)[0]
+  assert.ok(switcherSel(), 'saved account switcher initially rendered')
+
+  // 1. Add-account login keeps the saved-account switcher on screen.
+  buttonLabelled(tree, t('accountSwitch')).props.onClick()
+  await settle()
+  tree = harness.render(element)
+  assert.ok(buttonLabelled(tree, t('accountSwitch')) === undefined, 'login panel replaces add-account button')
+  assert.ok(switcherSel(), 'saved account switcher stays visible while login panel is open')
+  buttonLabelled(tree, t('cancel')).props.onClick()
+  tree = harness.render(element)
+  assert.ok(switcherSel(), 'switcher still visible after cancelling login')
+
+  // 2. Logout confirmation names its target and never resurrects after opening login.
+  findElements(tree, (el) => el.props && el.props['data-account-action'] === 'logout')[0].props.onClick()
+  tree = harness.render(element)
+  const logoutBox1 = confirmBox('logout')
+  assert.ok(logoutBox1, 'logout inline confirmation opens')
+  assert.ok(renderNode(logoutBox1).text.includes('演示用户'), 'logout confirmation explicitly names target account')
+  buttonLabelled(tree, t('accountSwitch')).props.onClick()
+  await settle()
+  tree = harness.render(element)
+  assert.ok(!confirmBox('logout'), 'opening login closes armed logout confirmation')
+  buttonLabelled(tree, t('cancel')).props.onClick()
+  tree = harness.render(element)
+  assert.ok(!confirmBox('logout'), 'cancelling login does not resurrect the old logout confirmation')
+  assert.equal(accountCalls.filter((c) => c.action === 'logout_account').length, 0, 'no logout API called before explicit confirm')
+
+  // 3. Remove confirmation defaults to a non-current account, warns on current, supports Escape.
+  findElements(tree, (el) => el.props && el.props['data-account-action'] === 'remove')[0].props.onClick()
+  tree = harness.render(element)
+  let rmSel = findElements(tree, (el) => el.props && el.props['data-remove-target'] === 'true')[0]
+  assert.ok(rmSel && String(rmSel.props.value) === '20002', 'remove target defaults to non-current account 20002, got ' + (rmSel && rmSel.props.value))
+  assert.ok(renderNode(confirmBox('remove')).text.includes('当前使用'), 'remove target option marks the active account')
+  assert.ok(!findElements(tree, (el) => el.props && el.props['data-remove-current-warn'] === 'true').length, 'no active-account warning for non-current target')
+  assert.ok(!buttonLabelled(tree, t('accountRemoveConfirmAction')).props.disabled, 'confirm remove remains enabled per contract')
+  rmSel.props.onChange({ target: { value: '10001' } })
+  tree = harness.render(element)
+  assert.ok(findElements(tree, (el) => el.props && el.props['data-remove-current-warn'] === 'true').length === 1, 'selecting current account shows explicit extra warning')
+  confirmBox('remove').props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+  tree = harness.render(element)
+  assert.ok(!confirmBox('remove'), 'Escape closes the remove confirmation')
+  assert.equal(accountCalls.filter((c) => c.action === 'remove_account').length, 0, 'Escape cancel sends zero remove_account requests')
+
+  // 4. Signed-out saved account opens relogin banner without switching.
+  switcherSel().props.onChange({ target: { value: '30003' } })
+  await settle()
+  tree = harness.render(element)
+  assert.equal(accountCalls.filter((c) => c.action === 'switch_account').length, 0, 'signed-out dropdown row does not call switch_account')
+  const banner = findElements(tree, (el) => el.props && el.props['data-relogin-banner'] === 'true')[0]
+  assert.ok(banner && renderNode(banner).text.includes('旧工作号'), 'relogin banner names the chosen signed-out account')
+  assert.ok(switcherSel() && switcherSel().props['data-active-value'] === '10001', 'switcher still tracks actual signed-in account during relogin')
+  buttonLabelled(tree, t('cancel')).props.onClick()
+  tree = harness.render(element)
+
+  // 5. Removing a non-current account reports name + masked mid and preserves session.
+  findElements(tree, (el) => el.props && el.props['data-account-action'] === 'remove')[0].props.onClick()
+  tree = harness.render(element)
+  buttonLabelled(tree, t('accountRemoveConfirmAction')).props.onClick()
+  await settle()
+  tree = harness.render(element)
+  assert.equal(accountCalls.filter((c) => c.action === 'remove_account').length, 1, 'confirmed remove posts once')
+  assert.equal(accountCalls.filter((c) => c.action === 'logout_account').length, 0, 'removing non-current account never calls logout')
+  assert.ok(renderNode(tree).text.includes('200***02'), 'remove receipt shows masked mid of removed account')
+  assert.equal(loggedOut, false, 'non-current removal keeps current session signed in')
+}
+
+// ---------------------------------------------------------------------------
+// watch review polish: account switch drops stale run results, soft refresh keeps drafts
+// ---------------------------------------------------------------------------
+{
+  const harness = createHarness()
+  activeHarness = harness
+  let watchRules = { schemaVersion: 1, enabled: true, intervalMinutes: 60, folders: { 201: { autoNote: true }, 202: { autoNote: true } }, maxPerRun: 2 }
+  const wApi = async (action) => {
+    if (action === 'get_watch_rules') return { rules: watchRules, status: { enabled: true, running: false, nextRunAt: '2026-12-14T01:00:00.000Z', folders: {} }, folders: [{ sourceId: '201', title: '餐饮', entries: 5, noted: 1 }, { sourceId: '202', title: '笔记软件', entries: 3, noted: 0 }] }
+    if (action === 'preview_watch') return { totalNew: 1, refreshed: true, folders: [{ sourceId: '201', title: '餐饮', newCount: 1, backlog: 1 }] }
+    if (action === 'set_watch_rules') return { rules: watchRules, status: { enabled: true, running: false, folders: {} } }
+    if (action === 'run_watch_now') return { ok: true, status: 'completed', noted: [{ bvid: 'BV_OLD', title: '旧账号视频' }], failed: [], skipped: [], folderErrors: [], warnings: [] }
+    return {}
+  }
+  const element = harness.React.createElement(statefulModule.__test.components.WatchSettings, { t, api: wApi, embedded: true })
+  let tree = harness.render(element)
+  await settle()
+  tree = harness.render(element)
+  const saveBtn = () => findElements(tree, (el) => el.props && el.props['data-watch-action'] === 'save')[0]
+  const runBtn = () => findElements(tree, (el) => el.props && el.props['data-watch-action'] === 'run')[0]
+  saveBtn().props.onClick()
+  await settle()
+  tree = harness.render(element)
+  runBtn().props.onClick()
+  tree = harness.render(element)
+  buttonLabelled(tree, t('watchRunConfirmAction')).props.onClick()
+  await settle()
+  tree = harness.render(element)
+  assert.ok(renderNode(tree).text.includes('BV_OLD') || renderNode(tree).text.includes(t('watchNoted')), 'previous run result displayed before account switch')
+  const dirtyChecks = findElements(tree, (el) => el.props && el.props['data-watch-folder'] !== undefined)
+  dirtyChecks[0].props.onChange({ target: { checked: false } })
+  tree = harness.render(element)
+  // Soft data-changed keeps the unsaved tick draft.
+  for (const fn of Array.from(windowListeners.get('bili-notes:data-changed') || [])) fn({ type: 'bili-notes:data-changed' })
+  await settle()
+  tree = harness.render(element)
+  assert.equal(findElements(tree, (el) => el.props && el.props['data-watch-folder'] !== undefined)[0].props.checked, false, 'data-changed soft refresh keeps unsaved tick edit')
+  // Account switch hard-resets drafts and clears prior run result.
+  watchRules = { schemaVersion: 1, enabled: false, intervalMinutes: 0, folders: { 201: { autoNote: true }, 202: { autoNote: false } }, maxPerRun: 2 }
+  for (const fn of Array.from(windowListeners.get('bili-notes:account-changed') || [])) fn({ type: 'bili-notes:account-changed' })
+  await settle()
+  tree = harness.render(element)
+  assert.ok(!renderNode(tree).text.includes('BV_OLD'), 'account switch clears previous account run result list')
+  assert.equal(findElements(tree, (el) => el.props && el.props['data-watch-folder'] !== undefined)[0].props.checked, true, 'account switch reloads new account tick draft')
+}
+{
+  const harness = createHarness()
+  activeHarness = harness
+  const patches = []
+  const element = harness.React.createElement(statefulModule.__test.components.SettingsPage, {
+    t, api: async () => ({}), ui: { page: 'settings', settingsOpen: {} },
+    onPatchUi: (patch) => patches.push(patch), onSetSnapshot: () => {}, notify: () => {}
+  })
+  let tree = harness.render(element)
+  const chip = findElements(tree, (el) => el.type === 'button' && el.props['data-settings-jump'] === 'account.watch')[0]
+  assert.ok(chip && renderNode(chip).text === '收藏夹自动轮询', 'watch jump chip rendered')
+  const savedQuery = sandbox.document.querySelector
+  let styleSetBeforeScroll = null
+  let scrollArgs = null
+  const targetNode = {
+    style: { set scrollMarginTop(v) { this._sm = v; styleSetBeforeScroll = true }, get scrollMarginTop() { return this._sm } },
+    scrollIntoView(opts) { scrollArgs = opts },
+    querySelector: () => ({ focus() {} })
+  }
+  sandbox.document.querySelector = (selector) => {
+    if (selector.indexOf('data-settings-section="account.watch"') >= 0) return targetNode
+    if (selector === '.bn-set-bar') return { getBoundingClientRect: () => ({ height: 84 }) }
+    return null
+  }
+  chip.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  sandbox.document.querySelector = savedQuery
+  tree = harness.render(element)
+  assert.equal(patches[patches.length - 1].settingsOpen.account, true, 'jump chip expands parent account group')
+  assert.equal(patches[patches.length - 1].settingsOpen['account.watch'], true, 'jump chip expands target watch subsection')
+  assert.equal(styleSetBeforeScroll, true, 'jump sets dynamic scroll-margin-top before scrolling')
+  assert.equal(targetNode.style.scrollMarginTop, '104px', 'scroll margin leaves space below measured sticky bar (84 + 20)')
+  assert.deepEqual(plain(scrollArgs), { block: 'start', behavior: 'smooth' }, 'jump keeps smooth block start scroll')
+  const activeChip = findElements(tree, (el) => el.type === 'button' && el.props['data-settings-jump'] === 'account.watch')[0]
+  assert.equal(activeChip.props['data-active'], 'true', 'clicked jump chip gets active state')
 }
 
 console.log('client-smoke: PASS')

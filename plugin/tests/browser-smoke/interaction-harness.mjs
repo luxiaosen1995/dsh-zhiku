@@ -121,8 +121,45 @@ export async function fresh(options = {}) {
       })
     }
     if (action === 'refresh') return Object.assign({}, fixtures.bootData, { gates: state.gates, collections: state.collections, settings: state.settings, autoSync: JSON.parse(JSON.stringify(state.autoSync)), journal: state.journal })
+    function grantView(extra) {
+      const src = Object.assign({}, state.grant || {}, extra || {})
+      const active = src.state === 'active' || src.active === true
+      const auth = state.account && state.account.auth ? state.account.auth : {}
+      const login = { state: state.account && state.account.authenticated === false ? 'unauthenticated' : 'authenticated', authenticated: state.account && state.account.authenticated === false ? false : true, mid: 10001, uname: auth.uname || '演示用户' }
+      return Object.assign({}, src, {
+        state: active ? 'active' : (src.state === 'revoked' ? 'revoked' : 'inactive'),
+        active,
+        enabled: active,
+        grantId: active ? (src.grantId || 'grant_fixture_0001') : (src.grantId || null),
+        accountMid: src.accountMid === undefined ? 10001 : src.accountMid,
+        actions: Array.isArray(src.actions) ? src.actions.slice() : [],
+        confirmedAt: src.confirmedAt || src.secondConfirmedAt || src.firstConfirmedAt || null,
+        firstConfirmedAt: src.firstConfirmedAt || src.confirmedAt || src.secondConfirmedAt || null,
+        secondConfirmedAt: src.secondConfirmedAt || null,
+        pending: null,
+        legacy: false,
+        legacyNeedsReauthorization: false,
+        reason: active ? 'active' : (src.reason || (src.state === 'revoked' ? 'user_revoked' : 'not_enabled')),
+        writable: active && login.authenticated === true,
+        login,
+        revokedBy: src.revokedBy || null
+      })
+    }
     if (action === 'get_write_grant') {
-      return { ok: true, authorization: JSON.parse(JSON.stringify(state.grant)), gates: Object.assign({}, state.gates) }
+      return { ok: true, authorization: grantView(), gates: Object.assign({}, state.gates) }
+    }
+    if (action === 'enable_write_grant') {
+      if (!state.account || state.account.authenticated === false) {
+        const error = new Error('请先登录 B 站账号，再确认开启账号写入授权'); error.code = 'AUTH_REQUIRED'; throw error
+      }
+      const at = '2026-12-18T02:10:05.000Z'
+      const actions = ['fav-add', 'fav-remove', 'fav-move', 'folder-create', 'folder-rename', 'folder-delete', 'follow', 'unfollow', 'group-create', 'group-rename', 'group-delete', 'group-move', 'toview-add', 'toview-remove']
+      const already = state.grant && (state.grant.state === 'active' || state.grant.active === true)
+      state.grant = { state: 'active', grantId: 'grant_fixture_0001', accountMid: 10001, actions, firstConfirmedAt: at, secondConfirmedAt: null, confirmedAt: at, confirmationMode: 'single', confirmations: [{ stage: 'confirm', at, requestId: (payload && payload.requestId) || 'req_fixture' }], pending: null }
+      state.gates.accountWrites = true
+      state.account.gate = state.gates
+      const view = grantView()
+      return Object.assign({ ok: true, status: 'active', gate: 'accountWrites', created: !already, alreadyActive: already, authorization: view, gates: Object.assign({}, state.gates) }, view)
     }
     if (action === 'begin_write_grant') {
       state.grant = { state: 'pending', grantId: state.grant.grantId || null, accountMid: 10001, actions: state.grant.actions || [], pending: { id: 'challenge_fixture_1', expiresAt: '2099-01-01T00:00:00.000Z', firstConfirmedAt: '2026-12-18T02:10:00.000Z' }, challengeId: 'challenge_fixture_1', expiresAt: '2099-01-01T00:00:00.000Z', firstConfirmedAt: '2026-12-18T02:10:00.000Z' }
@@ -138,10 +175,10 @@ export async function fresh(options = {}) {
       return { ok: true, authorization: JSON.parse(JSON.stringify(state.grant)), gates: Object.assign({}, state.gates) }
     }
     if (action === 'revoke_write_grant') {
-      state.grant = { state: 'revoked', grantId: state.grant.grantId || null, accountMid: 10001, actions: [], firstConfirmedAt: null, secondConfirmedAt: null, pending: null }
+      state.grant = { state: 'revoked', grantId: state.grant.grantId || 'grant_fixture_0001', accountMid: 10001, actions: [], firstConfirmedAt: null, secondConfirmedAt: null, pending: null, revokedBy: (payload && payload.reason) || 'user' }
       state.gates.accountWrites = false
       state.account.gate = state.gates
-      return { ok: true, authorization: JSON.parse(JSON.stringify(state.grant)), gates: Object.assign({}, state.gates) }
+      return { ok: true, revoked: true, authorization: grantView(), gates: Object.assign({}, state.gates) }
     }
     if (action === 'get_ai_settings') {
       state.aiCalls += 1
@@ -157,6 +194,9 @@ export async function fresh(options = {}) {
     }
     if (action === 'set_settings') {
       if (payload && payload.snapshot) Object.assign(state.settings.snapshot, payload.snapshot)
+      if (payload && payload.collections && typeof payload.collections.autoSyncMinutes === 'number') {
+        state.autoSync = Object.assign({}, state.autoSync, { enabled: payload.collections.autoSyncMinutes > 0, intervalMinutes: payload.collections.autoSyncMinutes })
+      }
       if (payload && payload.collections && typeof payload.collections.autoSyncMinutes === 'number') {
         const minutes = payload.collections.autoSyncMinutes
         state.autoSync = Object.assign({}, state.autoSync, { enabled: minutes > 0, intervalMinutes: minutes, nextDueAt: minutes > 0 ? '2026-12-18T03:30:00.000Z' : null })
@@ -184,7 +224,7 @@ export async function fresh(options = {}) {
           if (patch.prompt && typeof patch.prompt === 'object') target.prompt = Object.assign({}, target.prompt, patch.prompt)
         }
       }
-      return { ok: true, persisted: true, settings: { reading: { receiptDefaultOpen: true }, snapshot: Object.assign({}, state.settings.snapshot), editorial: JSON.parse(JSON.stringify(state.editorial)) }, editorialCapabilities: JSON.parse(JSON.stringify(state.editorialCapabilities)) }
+      return { ok: true, persisted: true, settings: { reading: { receiptDefaultOpen: true }, snapshot: Object.assign({}, state.settings.snapshot), collections: { autoSyncMinutes: state.autoSync.intervalMinutes }, editorial: JSON.parse(JSON.stringify(state.editorial)) }, autoSync: JSON.parse(JSON.stringify(state.autoSync)), editorialCapabilities: JSON.parse(JSON.stringify(state.editorialCapabilities)) }
     }
     if (action === 'list_assessments') {
       const limit = Math.max(0, Math.min(200, Number(payload && payload.limit) || 50))
@@ -199,7 +239,24 @@ export async function fresh(options = {}) {
     }
     if (action === 'preview_watch') return { totalNew: 2, refreshed: true, folders: [{ sourceId: '1001', title: '餐饮', selected: true, entries: 447, known: 445, newCount: 2, alreadyNoted: 1, backlog: 0 }] }
     if (action === 'run_watch_now') return options.runResult || { ok: true, status: 'ok', noted: [{ bvid: 'BV1demo', title: '演示笔记', noteId: 'note_demo' }], skipped: [], failed: [], warnings: [] }
-    if (action === 'account_status') return JSON.parse(JSON.stringify(Object.assign({}, state.account, { gate: state.gates, collections: state.collections })))
+    if (action === 'account_status') {
+      const acc = state.account || {}
+      const rawAuth = acc.auth && typeof acc.auth === 'object' ? acc.auth : {}
+      const signedIn = acc.authenticated === true && rawAuth.authenticated !== false
+      const authOut = signedIn
+        ? Object.assign({ ok: true, authenticated: true, mid: 10001, uname: '演示用户', requestSent: true }, rawAuth, { ok: true, authenticated: true, mid: rawAuth.mid === undefined ? 10001 : rawAuth.mid, uname: rawAuth.uname || '演示用户' })
+        : { ok: true, authenticated: false, mid: null, uname: '', requestSent: false }
+      return JSON.parse(JSON.stringify(Object.assign({}, acc, {
+        state: signedIn ? 'authenticated' : 'unauthenticated',
+        authenticated: signedIn,
+        auth: authOut,
+        gate: Object.assign({}, state.gates),
+        gates: Object.assign({}, state.gates),
+        authorization: grantView(),
+        autoSync: state.autoSync,
+        collections: state.collections
+      })))
+    }
     if (action === 'sync_favorites') return { collections: state.collections, syncedAt: '2026-12-18T02:00:00.000Z', mid: '10001' }
     if (action === 'favorite_duplicates') return { duplicates: [{ bvid: 'BV1dupe', title: '重复的视频', folderIds: ['1001', '1002'], folderTitles: ['餐饮', '笔记软件'] }] }
     if (action === 'organize_favorites') {
@@ -267,7 +324,23 @@ export async function fresh(options = {}) {
         : fixtures.note
       return { note: options.noteMutator ? options.noteMutator(baseNote) : baseNote }
     }
-    if (action === 'set_bili_cookie' || action === 'clear_bili_cookie') return { ok: true }
+    if (action === 'set_bili_cookie') {
+      if (state.account.authenticated !== true) {
+        state.account.authenticated = true
+        state.account.auth = { authenticated: true, mid: 10001, uname: '演示用户' }
+      }
+      return { ok: true }
+    }
+    if (action === 'clear_bili_cookie') {
+      state.account.authenticated = false
+      state.account.auth = { authenticated: false }
+      if (state.grant && (state.grant.state === 'active' || state.grant.active === true)) {
+        state.grant = { state: 'revoked', grantId: state.grant.grantId || 'grant_fixture_0001', accountMid: 10001, actions: [], pending: null, revokedBy: 'logout' }
+      }
+      state.gates.accountWrites = false
+      state.account.gate = state.gates
+      return { ok: true, cleared: true, authorization: grantView() }
+    }
     const baseResult = await base(action, payload)
     return baseResult
   }

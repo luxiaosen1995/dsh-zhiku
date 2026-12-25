@@ -478,6 +478,9 @@ export function toCollectionSummary(collection, { entries = false } = {}) {
     if (typeof collection.local.archivedAt === 'string' && collection.local.archivedAt.trim()) {
       local.archivedAt = collection.local.archivedAt.trim()
     }
+    if (Number.isSafeInteger(Number(collection.local.ownerMid)) && Number(collection.local.ownerMid) > 0) {
+      local.ownerMid = Number(collection.local.ownerMid)
+    }
     if (Object.keys(local).length > 0) summary.local = local
   }
   if (entries === true) summary.entries = rows.map(cloneEntry)

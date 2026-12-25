@@ -685,6 +685,43 @@ test('selected favourite uses one name for top crumb and page heading; recycle b
   assert.ok(row, 'the favourite still lists its note')
 })
 
+test('switching account clears stale favourite filter, while ordinary refresh never does', async () => {
+  let activeMid = 10001
+  let transientEmptyCollections = false
+  const colA = { id: 'fav_1', title: '餐饮', source: 'bilibili', sourceId: '1001', count: 3, noteCount: 1, noteCountKnown: true }
+  const colB = { id: 'fav_2', title: '笔记软件', source: 'bilibili', sourceId: '1002', count: 2, noteCount: 1, noteCountKnown: true }
+  const baseApi = (await createBackend()).api
+  const api = async (action, payload) => {
+    if (action === 'bootstrap') {
+      const res = await baseApi(action, payload)
+      const cols = transientEmptyCollections ? [] : (activeMid === 10001 ? [colA] : [colB])
+      return { __handled: true, value: Object.assign({}, res.value, {
+        activeAccountMid: activeMid,
+        collections: cols,
+        sources: [{ id: 'bilibili', title: 'B站笔记', available: true, collections: cols }],
+      }) }
+    }
+    return baseApi(action, payload)
+  }
+  const x = await mount({ api }, { ui: { page: 'library', libraryCollectionId: 'fav_1' } })
+  await x.runtime.settle(x.root)
+  const crumbText = () => textOf(find(x, (el) => el.props.className === 'bn-top-crumb-title', 'top crumb').children)
+  assert.equal(crumbText(), '餐饮', 'initial account favourite filter kept on mount')
+
+  transientEmptyCollections = true
+  x.runtime.fireWindow('bili-notes:data-changed')
+  await x.runtime.settle(x.root)
+  assert.equal(crumbText(), '餐饮', 'ordinary refresh with transiently empty collections does not clear selected favourite')
+
+  transientEmptyCollections = false
+  activeMid = 20002
+  x.runtime.fireWindow('bili-notes:account-changed')
+  await x.runtime.settle(x.root)
+  assert.equal(crumbText(), '笔记库', 'account switch resets favourite filter so old account folder is not kept open')
+  assert.ok(allText(x).includes('笔记软件'), 'new account collection visible in sidebar after switch')
+})
+
+
 test('sidebar recycle bin opens the global trash view from another page, marks itself current and leaves on normal navigation', async () => {
   const backend = createBackend({ seedTrash: 1 })
   const x = await mount(backend, { ui: { page: 'templates', libraryCollectionId: 'fav_1' } })
