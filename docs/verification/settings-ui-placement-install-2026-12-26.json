@@ -1,0 +1,31 @@
+{
+  "recordedAt": "2026-12-26T08:57:36.605Z",
+  "commit": "1d628b9",
+  "package": {
+    "path": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.4-settings-ui-placement-20261226.tgz",
+    "bytes": 888022,
+    "sha256": "9bb9d29426c6a9a5fbf6f0a8278e8f0a8deb77ffc0a151d84d470bc63dddf17e"
+  },
+  "backupBeforeInstall": "C:/Users/78221/.dsh/backups/zhiku-before-settings-ui-placement-20261226",
+  "cliExitCodes": {
+    "remove": 0,
+    "add": 0
+  },
+  "verification": {
+    "depsOnlyZhikuChanged": true,
+    "newDepRef": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.4-settings-ui-placement-20261226.tgz",
+    "bundlesSame": true,
+    "isSymlink": false,
+    "fileCountArchive": 67,
+    "fileCountInstall": 67,
+    "missingCount": 0,
+    "extraCount": 0,
+    "mismatchCount": 0,
+    "cordisPatchUnchanged": true,
+    "runtimeMarkerPresentInInstalledClient": true,
+    "noteIdsSyncPresentInStore": true,
+    "settingsMtimeUnchanged": "2026-12-26T08:10:19.392Z",
+    "sharedNotesMdCount": 0
+  },
+  "note": "重启 DeepSeek Harness 桌面应用后新后端与设置页卡片生效。"
+}
