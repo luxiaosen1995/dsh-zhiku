@@ -1,0 +1,32 @@
+{
+  "recordedAt": "2026-12-26T14:25:00+08:00",
+  "scope": "安装到本机 desktop profile（升级安装，保留全部业务数据与设置）",
+  "commit": "83eadd4",
+  "package": {
+    "path": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.4-concurrency-selfheal-20261226.tgz",
+    "bytes": 884833,
+    "sha256": "fb1201f5a6b51d3726cffcdb01ac0ff90016d34b8cd857a6adf10d10c3e0f528",
+    "entryCount": 67
+  },
+  "backupBeforeInstall": "C:/Users/78221/.dsh/backups/zhiku-before-concurrency-selfheal-20261226",
+  "cli": {
+    "remove": "dsh plugin --profile desktop remove dsh-zhiku -> exit 0",
+    "add": "dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.4-concurrency-selfheal-20261226.tgz -> exit 0"
+  },
+  "verification": {
+    "profileDepsOnlyZhikuChanged": true,
+    "bundlesUnchanged": true,
+    "installDirRealNotSymlink": true,
+    "nestedSymlinks": 0,
+    "byteForByteMatch": "67/67 files identical, 0 missing, 0 extra, 0 mismatch",
+    "cordisPatchZhikuBlockUnchanged": true,
+    "selfhealModulePresent": true,
+    "businessDataIntact": {
+      "notesJsonFiles": 61,
+      "settingsJsonUntouchedMtime": "2026-12-25T23:20:26.627Z",
+      "watchStateKnownBvids": 71,
+      "existingFailureBackoffEntries": 26
+    }
+  },
+  "activationNote": "node_modules 与归档已为新代码；运行中的桌面宿主进程内存仍是旧插件实例，需重启 DeepSeek Harness 后加载新版后端代码。"
+}
