@@ -74,7 +74,7 @@ function makeEnv(t, { advanceOnRun = 0, onRun = null } = {}) {
 
 test('a poll with maxDurationMs stops between videos and the next call resumes the rest', async (t) => {
   const env = makeEnv(t, { advanceOnRun: 4000 })
-  const first = await env.watch.runCycle({ manual: true, limit: 99, maxDurationMs: 5000 })
+  const first = await env.watch.runCycle({ manual: true, limit: 99, maxDurationMs: 5000, concurrency: 1 })
   assert.equal(first.ok, true)
   assert.equal(first.stoppedBy, 'TIME_BUDGET')
   assert.equal(first.noted.length, 1)

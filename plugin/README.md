@@ -64,7 +64,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 | 工具 | 用途 |
 |---|---|
 | `bili_notes.status` | 依赖、工作区、写闸与服务状态；同时承载工作区说明 |
-| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成证据笔记、整理任务或只读检查收藏夹；按规则手动跑一轮轮询，不受每夹勾选限制且不消费自动基线；单次默认约 8 分钟预算（`maxDurationMs` 可调），到点保留已完成进度并返回 `stoppedBy:"TIME_BUDGET"`，再次调用续跑剩余队列 |
+| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成证据笔记、整理任务或只读检查收藏夹；按规则手动跑一轮轮询，不受每夹勾选限制且不消费自动基线；单次默认约 8 分钟预算（`maxDurationMs` 可调），到点保留已完成进度并返回 `stoppedBy:"TIME_BUDGET"`，再次调用续跑剩余队列。`poll` 支持 `concurrency`（1–8，默认读 `editorial.runtime.concurrency`=3）同夹并发与 `forceRetry`（绕过退避与死信立即重试）；调用方取消时返回 `stoppedBy:"ABORTED"`，取消的模型调用不计入失败退避 |
 | `bili_notes.kb_search` | 检索本地知库 |
 | `bili_notes.transcript_lookup` | 按视频与时间回查原话 |
 | `bili_notes.rule` / `bili_notes.conventions` / `bili_notes.skills` | 查看、预览或编辑轮询间隔与 1–99 上限的规则，以及约定与用户技能 |
@@ -89,6 +89,36 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 | 依赖 | DSH `^0.3.0-rc.1`。`sherpa-onnx-node` 为可选依赖；`yt-dlp` / `ffmpeg` 用于可选的原片备份与转写，缺失不影响基础笔记 |
 
 内置 `fixtures/demo-lajizi.json` 是标记为 `demo: true` 的合成演示数据，不是真实原片证据。
+
+### 5.1 批处理并发与失败自愈
+
+批量转笔记默认开启同收藏夹并发 3：抓取、模型调用与快照下载在锁外并行，只有写笔记/`kb.json`/评估记录/`watch-state.json` 进短提交锁串行（共享内存状态由主协调循环统一更新），`limit` 按在途预留不会超上限；同一 BVID 并发请求共享同一流水线，重试时复用 15 分钟内的成功材料缓存。
+
+自愈机制（无需外部 agent 写重试循环）：
+- **模型瞬时失败自动重试 + 思考降档**：超时、网络/5xx、空回复、max-tokens 截断、排队 406（`WaitingInLine`）默认额外重试 2 次（指数退避），超时/截断/空回复自动把本次重试的推理等级降一档（不改保存的设置）。单阶段耗时超过 1.5 倍单次超时后不再发起新瞬时重试，防重试失控。
+- **区分两类 406**：排队 406 退避重试；内容安全 406（如 `content safety`/`Session blocked`）不向同一模型重发原 prompt、不计入熔断，优先切换 `fallbackModels` 备用模型路由。
+- **熔断与备用模型链**：按 `阶段:provider/model` 统计连续上游故障（默认 3 次熔断 180 秒，半开恢复）。配了 `fallbackModels` 后主模型熔断/限流/内容安全拒答自动运行期切换备用路由继续跑，**不改持久化主模型设置、不重载插件**。
+- **引文确定性修复与失败草稿**：弹幕/评论引文写歪时对齐到该 id 的真实原文 `row.text`（或反查正确 id），无法救回的多余社区旁证在该 claim 仍有 ≥1 条合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，绝不伪造引文或自动降 `tier`；最终失败的草稿落盘 `local/drafts/<bvid>.json`，下次成功自动清除。
+- **死信与强制重试**：硬失败（`retryable:false`）或连续 4 次软失败进入死信（`skips` 返回 `DEAD_LETTER`），普通轮询不再反复空耗预算；传 `forceRetry:true` 立即重跑，`dryRun:true` 同样可预览。
+- **取消即停且不记过**：`signal` 贯通到模型流和退避 sleep，`EDITORIAL_MODEL_ABORTED` 不写失败退避、不消耗 `limit`。
+
+`editorial.runtime` 通过 `bili_notes.settings({action:'update', patch:{editorial:{runtime:{...}}}})` 修改并持久化到 `local/settings.json`（不重载插件）：
+
+| 字段 | 默认 | 范围 | 说明 |
+|---|---|---|---|
+| `concurrency` | 3 | 1–8 | 轮询同夹默认并发数（`poll` 参数可单次覆盖） |
+| `modelTimeoutRetries` | 2 | 0–4 | 瞬时模型失败额外重试次数 |
+| `validationRetries` | 2 | 0–3 | 输出校验失败额外重试次数 |
+| `retryBackoffMs` | 3000 | 0–60000 | 瞬时失败基础退避毫秒 |
+| `circuitBreakerThreshold` | 3 | 0–10 | 连续上游故障熔断阈值（0 关闭） |
+| `circuitBreakerCooldownMs` | 180000 | 1000–600000 | 熔断冷却毫秒 |
+| `fallbackModels` | `[]` | 最多 4 项 | 备用路由 `[{provider, model, reasoningEffort?}]`，默认空则不换其它模型 |
+
+长批次示例（一次调用跑 30 分钟、并发 3，已配好备用模型时自动兜底）：
+```json
+{ "folderIds": ["1754825275"], "concurrency": 3, "maxDurationMs": 1800000, "limit": 99 }
+```
+到点或中止后再次调用 `bili_notes.poll` 即可跳过已完成项续跑。边界：不支持多进程各自并发写同一数据根；若上游提供方有严格 RPM 限制，应调低 `concurrency` 而非盲目开大。
 
 ## 6. 多信源的边界
 

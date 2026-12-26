@@ -171,6 +171,7 @@ function makeEnv(t, options = {}) {
     },
   }
   const watch = createWatch({
+    concurrency: options.concurrency,
     store,
     account,
     orchestrator,
@@ -532,7 +533,7 @@ test('manual execution keeps per-run caps, dedupe, and retry backoff', async (t)
   env.saveFolder('111', [NEW, OTHER, THIRD])
   env.saveFolder('222', [NEW, FOURTH])
 
-  const first = await env.watch.runCycle({ manual: true, limit: 2, folderIds: ['111', '222'], mode: 'backfill' })
+  const first = await env.watch.runCycle({ manual: true, limit: 2, folderIds: ['111', '222'], mode: 'backfill', concurrency: 1 })
   assert.equal(first.ok, true)
   assert.deepEqual(first.noted.map((row) => row.bvid), [NEW, THIRD], 'the failed attempt does not count as a generated note against the cap')
   assert.deepEqual(first.failed.map((row) => row.bvid), [OTHER])
@@ -542,7 +543,7 @@ test('manual execution keeps per-run caps, dedupe, and retry backoff', async (t)
   assert.equal(env.readState().folders.fav_222.initialized, false)
 
   env.saveFolder('111', [NEW, OTHER, THIRD])
-  const second = await env.watch.runCycle({ manual: true, folderIds: ['111', '222'] })
+  const second = await env.watch.runCycle({ manual: true, folderIds: ['111', '222'], concurrency: 1 })
   assert.deepEqual(second.noted.map((row) => row.bvid), [FOURTH])
   assert.deepEqual(second.failed, [], 'OTHER is still inside retry backoff')
   assert.deepEqual(second.skipped, [{ bvid: OTHER, reason: 'RETRY_PENDING', sourceId: '111' }])
@@ -716,6 +717,7 @@ test('a tick during a manual run queues one automatic cycle and status names bot
 
 test('several ticks during one long automatic cycle coalesce at most one pending cycle and never shift the grid', async (t) => {
   const env = makeEnv(t, {
+    concurrency: 1,
     rules: rulesWith({ intervalMinutes: 15, maxPerRun: 2 }),
     state: stateWith({ fav_111: folderState() }),
     run: async (request, count) => {
@@ -872,6 +874,7 @@ test('manual success, selection saves, and the same interval keep an active cool
   // same interval is not a cadence change either.
   let calls = 0
   const env = makeEnv(t, {
+    concurrency: 1,
     rules: rulesWith({ intervalMinutes: 30 }),
     state: stateWith({ fav_111: folderState() }),
     run: (request) => {
@@ -887,7 +890,7 @@ test('manual success, selection saves, and the same interval keep an active cool
   assert.equal(env.runCalls.length, 1)
   assert.equal(env.readState().holdUntilAt, '2026-12-13T05:00:00.000Z')
 
-  const manual = await env.watch.runCycle({ manual: true })
+  const manual = await env.watch.runCycle({ manual: true, concurrency: 1 })
   assert.equal(manual.ok, true)
   assert.equal(manual.stoppedBy, null)
   assert.deepEqual(manual.noted.map((row) => row.bvid), [OTHER], 'NEW is still inside its recorded retry backoff')

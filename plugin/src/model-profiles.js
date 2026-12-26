@@ -13,6 +13,7 @@ import {
   buildEditorialPrompt, inspectEditorialTemplate,
 } from './editorial-prompts.js'
 import { editorialTeamCapability, TEAM_UNAVAILABLE_CODE } from './team-runner.js'
+import { DEFAULT_EDITORIAL_RUNTIME, normalizeEditorialRuntime } from './editorial-selfheal.js'
 
 export const EDITORIAL_STAGES = Object.freeze(['assessment', 'synthesis'])
 export const STAGE_DEFAULTS = Object.freeze({
@@ -37,6 +38,7 @@ export const DEFAULT_EDITORIAL_SETTINGS = Object.freeze({
     teamCollaboration: false,
     prompt: Object.freeze({ system: null, user: null }),
   }),
+  runtime: DEFAULT_EDITORIAL_RUNTIME,
 })
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -68,7 +70,7 @@ function promptOr(value, stage, key) {
 function rawStagesOf(input) {
   if (!isPlainObject(input)) return {}
   if (isPlainObject(input.editorial)) return input.editorial
-  if (isPlainObject(input.assessment) || isPlainObject(input.synthesis)) return input
+  if (isPlainObject(input.assessment) || isPlainObject(input.synthesis) || isPlainObject(input.runtime)) return input
   return {}
 }
 
@@ -108,6 +110,7 @@ export function normalizeEditorialSettings(config = {}) {
       teamCollaboration: synthesis.teamCollaboration === true,
       prompt: { system: promptOr(sPrompt.system, 'synthesis', 'system'), user: promptOr(sPrompt.user, 'synthesis', 'user') },
     },
+    runtime: normalizeEditorialRuntime(raw.runtime),
   }
 }
 
@@ -127,6 +130,13 @@ export function mergeEditorialConfig(base, patch) {
       stageNext.prompt = { ...(isPlainObject(before.prompt) ? before.prompt : {}), ...next[stage].prompt }
     }
     merged[stage] = stageNext
+  }
+  if (isPlainObject(next.runtime)) {
+    const beforeRuntime = isPlainObject(source.runtime) ? source.runtime : {}
+    merged.runtime = { ...beforeRuntime, ...next.runtime }
+    if (!Array.isArray(next.runtime.fallbackModels) && Array.isArray(beforeRuntime.fallbackModels)) {
+      merged.runtime.fallbackModels = beforeRuntime.fallbackModels
+    }
   }
   return merged
 }
@@ -200,11 +210,70 @@ function validateModel(value, stage) {
 }
 
 /** Strict structural validation (no host/network access). */
+function validateRuntimePatch(value) {
+  if (!isPlainObject(value)) return invalid('INVALID_EDITORIAL_RUNTIME', 'editorial.runtime 必须是对象')
+  const allowed = new Set(['concurrency', 'modelTimeoutRetries', 'validationRetries', 'retryBackoffMs', 'circuitBreakerThreshold', 'circuitBreakerCooldownMs', 'fallbackModels'])
+  const bad = Object.keys(value).filter((key) => !allowed.has(key))
+  if (bad.length) return invalid('INVALID_EDITORIAL_RUNTIME', '不支持的 editorial.runtime 设置：' + bad.join(', '))
+  if (!Object.keys(value).length) return invalid('INVALID_EDITORIAL_RUNTIME', 'editorial.runtime 没有可保存的设置')
+  const out = {}
+  const intRange = (key, min, max, label) => {
+    if (!Object.hasOwn(value, key)) return true
+    if (!Number.isInteger(value[key]) || value[key] < min || value[key] > max) {
+      out.__error = `editorial.runtime.${key} ${label}`
+      return false
+    }
+    out[key] = value[key]
+    return true
+  }
+  if (!intRange('concurrency', 1, 8, '必须是 1–8 的整数（轮询并发数）') ||
+      !intRange('modelTimeoutRetries', 0, 4, '必须是 0–4 的整数（超时/网络等瞬时失败的额外重试次数）') ||
+      !intRange('validationRetries', 0, 3, '必须是 0–3 的整数（输出校验失败的额外重试次数）') ||
+      !intRange('retryBackoffMs', 0, 60000, '必须是 0–60000 的整数（重试基础退避毫秒）') ||
+      !intRange('circuitBreakerThreshold', 0, 10, '必须是 0–10 的整数（0 关闭熔断，否则连续失败多少次熔断）') ||
+      !intRange('circuitBreakerCooldownMs', 1000, 600000, '必须是 1000–600000 的整数（熔断冷却毫秒）')) {
+    const msg = out.__error
+    delete out.__error
+    return invalid('INVALID_EDITORIAL_RUNTIME', msg)
+  }
+  if (Object.hasOwn(value, 'fallbackModels')) {
+    if (!Array.isArray(value.fallbackModels) || value.fallbackModels.length > 4) {
+      return invalid('INVALID_EDITORIAL_RUNTIME', 'editorial.runtime.fallbackModels 必须是 0–4 项的数组')
+    }
+    const list = []
+    for (const row of value.fallbackModels) {
+      if (!isPlainObject(row)) return invalid('INVALID_EDITORIAL_RUNTIME', 'fallbackModels 每一项必须是 {provider, model, reasoningEffort?} 对象')
+      const badKeys = Object.keys(row).filter((k) => !['provider', 'model', 'reasoningEffort'].includes(k))
+      if (badKeys.length) return invalid('INVALID_EDITORIAL_RUNTIME', 'fallbackModels 不支持字段：' + badKeys.join(', '))
+      const provider = idOrNull(row.provider)
+      const model = idOrNull(row.model)
+      if (!provider || !model) return invalid('INVALID_EDITORIAL_RUNTIME', 'fallbackModels 的 provider 与 model 必须为非空字符串')
+      const item = { provider, model }
+      if (Object.hasOwn(row, 'reasoningEffort')) {
+        if (row.reasoningEffort === null) item.reasoningEffort = null
+        else {
+          const eff = idOrNull(row.reasoningEffort, MAX_EFFORT_ID_LENGTH)
+          if (!eff) return invalid('INVALID_EDITORIAL_EFFORT', 'fallbackModels.reasoningEffort 必须是 null 或非空字符串')
+          item.reasoningEffort = eff
+        }
+      }
+      list.push(item)
+    }
+    out.fallbackModels = list
+  }
+  return { ok: true, value: out }
+}
+
 export function validateEditorialPatch(value) {
   if (!isPlainObject(value)) return invalid('INVALID_EDITORIAL_SETTINGS', 'editorial 必须是对象')
-  const unknown = Object.keys(value).filter((key) => !EDITORIAL_STAGES.includes(key))
+  const unknown = Object.keys(value).filter((key) => !EDITORIAL_STAGES.includes(key) && key !== 'runtime')
   if (unknown.length) return invalid('INVALID_EDITORIAL_SETTINGS', '不支持的判断与信源设置：' + unknown.join(', '))
   const patch = {}
+  if (Object.hasOwn(value, 'runtime')) {
+    const checkedRuntime = validateRuntimePatch(value.runtime)
+    if (!checkedRuntime.ok) return checkedRuntime
+    patch.runtime = checkedRuntime.value
+  }
   for (const stage of EDITORIAL_STAGES) {
     if (value[stage] === undefined) continue
     const input = value[stage]
@@ -252,7 +321,7 @@ export function validateEditorialPatch(value) {
     if (!Object.keys(checked).length) return invalid('INVALID_EDITORIAL_SETTINGS', `editorial.${stage} 没有可保存的设置`)
     patch[stage] = checked
   }
-  if (!patch.assessment && !patch.synthesis) return invalid('INVALID_EDITORIAL_SETTINGS', 'editorial 没有可保存的设置')
+  if (!patch.assessment && !patch.synthesis && !patch.runtime) return invalid('INVALID_EDITORIAL_SETTINGS', 'editorial 没有可保存的设置')
   return { ok: true, patch }
 }
 
@@ -466,6 +535,18 @@ export async function validateEditorialProfilePatch(value, ctx, { base = null, s
       }
     }
     profiles[stage] = { provider: resolved.provider, model: resolved.model, reasoningEffort: resolved.reasoningEffort, source: resolved.source }
+  }
+  if (Array.isArray(checked.patch.runtime?.fallbackModels) && ctx?.llm && typeof ctx.llm.listProviders === 'function') {
+    for (const fb of checked.patch.runtime.fallbackModels) {
+      const resolved = await resolveEditorialRoute(ctx, fb, { stage: 'synthesis', signal })
+      if (!resolved.ok) {
+        return {
+          ok: false, code: 'INVALID_EDITORIAL_MODEL_PROFILE', stage: 'runtime',
+          reasonCode: resolved.code,
+          message: `editorial.runtime.fallbackModels（${fb.provider}/${fb.model}）：${resolved.message}`,
+        }
+      }
+    }
   }
   return { ok: true, patch: checked.patch, profiles }
 }

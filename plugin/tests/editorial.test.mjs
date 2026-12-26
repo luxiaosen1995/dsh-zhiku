@@ -618,7 +618,7 @@ test('model timeout, truncation, empty reply and transport errors carry notices 
     { name: 'transport', response: new Error('boom'), code: 'EDITORIAL_MODEL_FAILED' },
   ]
   for (const row of cases) {
-    const { orchestrator, store, model } = makeOrchestrator(t, { responses: [row.response] })
+    const { orchestrator, store, model } = makeOrchestrator(t, { responses: [row.response], config: { editorial: { runtime: { modelTimeoutRetries: 0 } } } })
     const result = await orchestrator.run({ request: BVID })
     assert.equal(result.ok, false, row.name)
     assert.equal(result.code, row.code, row.name)
@@ -1121,7 +1121,7 @@ function twoStageConfig(overrides = {}) {
   if (overrides.assessment?.prompt) assessment.prompt = overrides.assessment.prompt
   if (overrides.synthesis?.model) synthesis.model = overrides.synthesis.model
   if (overrides.synthesis?.prompt) synthesis.prompt = overrides.synthesis.prompt
-  return { mode: 'live', snapshot: { enabled: false }, editorial: { assessment, synthesis } }
+  return { mode: 'live', snapshot: { enabled: false }, editorial: { assessment, synthesis, ...(overrides.runtime ? { runtime: overrides.runtime } : {}) } }
 }
 
 test('per-stage model profiles, reasoning effort and overridden prompts drive the real assessment and synthesis requests', async (t) => {
@@ -1374,7 +1374,7 @@ test('team collaboration is explicitly refused for either stage, even with every
 
 test('runtime model failures report and redact the actual stage route, never substituting the other stage model', async (t) => {
   const assessModel = stageModelCtx([new Error('assessment upstream failed token=secret-assess')])
-  const assessmentRun = makeOrchestrator(t, { model: assessModel, config: twoStageConfig() })
+  const assessmentRun = makeOrchestrator(t, { model: assessModel, config: twoStageConfig({ runtime: { modelTimeoutRetries: 0 } }) })
   const failedAssessment = await assessmentRun.orchestrator.run({ request: BVID })
   assert.equal(failedAssessment.ok, false)
   assert.equal(failedAssessment.code, 'EDITORIAL_MODEL_FAILED')
@@ -1395,7 +1395,7 @@ test('runtime model failures report and redact the actual stage route, never sub
   assert.equal(assessmentRun.orchestrator.listAssessments().total, 0)
 
   const synthModel = stageModelCtx([WORTH, new Error('synth upstream failed token=secret-synth')])
-  const synthesisRun = makeOrchestrator(t, { model: synthModel, config: twoStageConfig() })
+  const synthesisRun = makeOrchestrator(t, { model: synthModel, config: twoStageConfig({ runtime: { modelTimeoutRetries: 0 } }) })
   const failedSynthesis = await synthesisRun.orchestrator.run({ request: BVID })
   assert.equal(failedSynthesis.ok, false)
   assert.equal(failedSynthesis.code, 'EDITORIAL_MODEL_FAILED')

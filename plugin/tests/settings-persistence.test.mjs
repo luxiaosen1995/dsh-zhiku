@@ -110,3 +110,65 @@ test('a settings update persists locally and survives re-activation without a co
   assert.equal(after.settings.reading.receiptDefaultOpen, false)
   assert.equal(after.settings.reading.chatDefaultOpen, false)
 })
+
+test('editorial.runtime (concurrency + fallbackModels) persists locally across cold activation without host config reload', async (t) => {
+  const workspacePath = tempDir(t)
+  let editCalls = 0
+  const configEditor = {
+    entries: () => [{ options: { id: 'zhiku', name: 'dsh-zhiku' } }],
+    edit: () => { editCalls += 1; throw new Error('runtime settings must not reload host config') },
+  }
+  const hostConfig = { workspacePath, workspaceTitle: '知库' }
+  const first = makeFakeContext(workspacePath, { configEditor })
+  await apply(first.ctx, hostConfig)
+  let state = getLastState()
+
+  const updated = await settingsTool(state).execute({
+    action: 'update',
+    patch: {
+      editorial: {
+        runtime: {
+          concurrency: 4,
+          modelTimeoutRetries: 1,
+          fallbackModels: [{ provider: 'magpie', model: 'qwenwork/deepseek-flash', reasoningEffort: 'low' }],
+        },
+      },
+    },
+  })
+  assert.equal(updated.ok, true, JSON.stringify(updated))
+  assert.equal(updated.persisted, true)
+  assert.equal(editCalls, 0, 'saving concurrency/fallbackModels never touches host configEditor')
+
+  const stored = JSON.parse(fs.readFileSync(path.join(state.paths.localDir, 'settings.json'), 'utf8'))
+  assert.equal(stored.sections.editorial.runtime.concurrency, 4)
+  assert.equal(stored.sections.editorial.runtime.fallbackModels[0].model, 'qwenwork/deepseek-flash')
+  assert.equal(stored.sections.editorial.runtime.modelTimeoutRetries, 1)
+
+  const invalid = await settingsTool(state).execute({
+    action: 'update',
+    patch: { editorial: { runtime: { concurrency: 99 } } },
+  })
+  assert.equal(invalid.ok, false, 'out-of-range concurrency rejected by shared validator')
+
+  // Cold re-activation from the same data root restores runtime settings.
+  const second = makeFakeContext(workspacePath)
+  await apply(second.ctx, { workspacePath, workspaceTitle: '知库' })
+  state = getLastState()
+  const after = await settingsTool(state).execute({ action: 'get' })
+  assert.equal(after.ok, true)
+  assert.equal(after.settings.editorial.runtime.concurrency, 4)
+  assert.equal(after.editorial.settings.runtime.concurrency, 4)
+  assert.equal(after.editorial.settings.runtime.fallbackModels[0].model, 'qwenwork/deepseek-flash')
+  assert.equal(editCalls, 0)
+
+  // bili_notes.poll validates and forwards concurrency / forceRetry.
+  const pollDef = state.tools.definitions.find((row) => row.name === 'bili_notes.poll')
+  const badConc = await pollDef.execute({ concurrency: 0 })
+  assert.equal(badConc.ok, false)
+  assert.equal(badConc.code || badConc.error?.code, 'INVALID_CONCURRENCY')
+  const badForce = await pollDef.execute({ forceRetry: 'yes' })
+  assert.equal(badForce.ok, false)
+  const dryOk = await pollDef.execute({ dryRun: true, concurrency: 3, forceRetry: true })
+  assert.equal(dryOk.ok, true, JSON.stringify(dryOk).slice(0, 300))
+  assert.equal(dryOk.dryRun, true)
+})

@@ -189,6 +189,8 @@ function normalizeFailures(value) {
         typeof entry.nextRetryAt === 'string' && !Number.isNaN(Date.parse(entry.nextRetryAt))
           ? entry.nextRetryAt
           : null,
+      ...(entry.dead === true ? { dead: true } : {}),
+      ...(typeof entry.message === 'string' && entry.message ? { message: entry.message.slice(0, 300) } : {}),
     }
   }
   return failures
@@ -1038,7 +1040,11 @@ export function planWatchFolder(input = {}) {
         if (selected) skips.push({ bvid: entry.bvid, reason: 'NOTE_EXISTS' })
         continue
       }
-      if (failurePending(folderState.failures[entry.bvid], collectedAt)) {
+      if (input.forceRetry !== true && folderState.failures[entry.bvid]?.dead === true) {
+        if (selected) skips.push({ bvid: entry.bvid, reason: 'DEAD_LETTER' })
+        continue
+      }
+      if (input.forceRetry !== true && failurePending(folderState.failures[entry.bvid], collectedAt)) {
         retryPending += 1
         if (selected) skips.push({ bvid: entry.bvid, reason: 'RETRY_PENDING' })
         continue
@@ -1092,7 +1098,7 @@ export function planWatchCycle(input = {}) {
   let totalRetryPending = 0
 
   for (const folder of Array.isArray(input.folders) ? input.folders : []) {
-    const base = planWatchFolder({ ...folder, rules, backfill, manual, collectedAt })
+    const base = planWatchFolder({ ...folder, rules, backfill, manual, collectedAt, forceRetry: input.forceRetry === true })
     const planned = []
     const skipped = [...base.skips]
     if (base.selected && !base.baseline) {
@@ -1169,6 +1175,8 @@ export function planWatchCycle(input = {}) {
  */
 export function createWatch(options = {}) {
   const { store, account, orchestrator, paths } = options
+  const watchConfig = isPlainObject(options.config) ? options.config : {}
+  const watchDefaultConcurrency = options.concurrency
   const collectionFilter = typeof options.collectionFilter === 'function' ? options.collectionFilter : null
   const noteLifecycle = options.noteLifecycle && typeof options.noteLifecycle.suppressedBvids === 'function' ? options.noteLifecycle : null
   if (!store || typeof store.getCollection !== 'function') {
@@ -1755,7 +1763,7 @@ export function createWatch(options = {}) {
   }
 
   function getStatus() {
-    if (!started) {
+    if (!started && !running) {
       rules = readRulesFile()
       state = readStateFile()
     }
@@ -1791,7 +1799,7 @@ export function createWatch(options = {}) {
   }
 
   async function listFolders({ refresh = false } = {}) {
-    if (!started) {
+    if (!started && !running) {
       rules = readRulesFile()
       state = readStateFile()
     }
@@ -1940,7 +1948,7 @@ export function createWatch(options = {}) {
     if (mode !== undefined && mode !== null && mode !== 'auto' && mode !== 'backfill') {
       return invalid('INVALID_MODE', "mode 只接受 'auto' 或 'backfill'")
     }
-    if (!started) {
+    if (!started && !running) {
       rules = readRulesFile()
       state = readStateFile()
     }
@@ -2094,7 +2102,7 @@ export function createWatch(options = {}) {
         message: '上一轮轮询还没结束',
       }
     }
-    if (!started) {
+    if (!started && !running) {
       rules = readRulesFile()
       state = readStateFile()
     }
@@ -2113,6 +2121,16 @@ export function createWatch(options = {}) {
     }
     const selection = selectFolders({ folderIds, mode, manual })
     if (!selection.ok) return selection
+    const configConcurrency = watchConfig?.editorial?.runtime?.concurrency
+    const requestedConcurrency = options.concurrency !== undefined ? options.concurrency : watchDefaultConcurrency
+    const effectiveConcurrency = requestedConcurrency === undefined
+      ? (Number.isInteger(configConcurrency) && configConcurrency >= 1 && configConcurrency <= 8 ? configConcurrency : 3)
+      : requestedConcurrency
+    if (!Number.isInteger(effectiveConcurrency) || effectiveConcurrency < 1 || effectiveConcurrency > 8) {
+      return invalid('INVALID_CONCURRENCY', 'concurrency 必须是 1 到 8 的整数')
+    }
+    const concurrency = effectiveConcurrency
+    const forceRetry = options.forceRetry === true
 
     const startedDate = nowDate()
     const startedAt = startedDate.toISOString()
@@ -2233,6 +2251,7 @@ export function createWatch(options = {}) {
           backfill: selection.backfill,
           manual,
           collectedAt,
+          forceRetry,
         })
         const known = new Set(folderState.knownBvids)
         let notedInFolder = 0
@@ -2282,141 +2301,191 @@ export function createWatch(options = {}) {
         }
 
         let folderRemaining = plan.cap
-        for (const entry of plan.runnable) {
-          if (stoppedBy) break
-          if (abortRequested()) { stoppedBy = 'ABORTED'; break }
-          if (budgetExhausted()) { stoppedBy = 'TIME_BUDGET'; break }
-          const bvid = entry.bvid
-          if (succeeded.has(bvid)) {
+        if (dryRun) {
+          for (const entry of plan.runnable) {
+            if (stoppedBy) break
+            const bvid = entry.bvid
+            if (succeeded.has(bvid)) {
+              skipped.push({ bvid, reason: 'DUPLICATE_IN_CYCLE', sourceId: folder.sourceId })
+              skippedInFolder += 1
+              if (!known.has(bvid)) {
+                known.add(bvid)
+                folderState.knownBvids.push(bvid)
+              }
+              continue
+            }
+            if (folderRemaining <= 0 || remaining <= 0) {
+              skipped.push({ bvid, reason: 'LIMIT', sourceId: folder.sourceId })
+              skippedInFolder += 1
+              continue
+            }
+            planned.push({ bvid, title: entry.title, sourceId: folder.sourceId })
+            succeeded.add(bvid)
+            folderRemaining -= 1
+            remaining -= 1
+          }
+        } else {
+          // Serial state machine executed ONLY on the coordinator task:
+          // folderState, knownBvids, counters and watch-state.json are never
+          // touched concurrently by workers.
+          const applyOutcome = async (entry, result) => {
+            const bvid = entry.bvid
+            const demoResult = result?.ok === true && result.demo === true
+            const skippedByEditorial = result?.ok === true && result.mode === 'skipped' && result.created === false
+            if (result?.code === 'EDITORIAL_MODEL_ABORTED' || (abortRequested() && result?.ok === false && result?.code === 'ABORTED')) {
+              if (!stoppedBy) stoppedBy = 'ABORTED'
+              return
+            }
+            if (result?.ok === true && !demoResult && !skippedByEditorial) {
+              known.add(bvid)
+              folderState.knownBvids.push(bvid)
+              delete folderState.failures[bvid]
+              folderRemaining -= 1
+              remaining -= 1
+              succeeded.add(bvid)
+              notedInFolder += 1
+              const card = isPlainObject(result.card) ? result.card : {}
+              noted.push({
+                bvid,
+                noteId: typeof result.noteId === 'string' ? result.noteId : '',
+                title: typeof card.title === 'string' && card.title ? card.title : entry.title || bvid,
+              })
+            } else if (skippedByEditorial) {
+              known.add(bvid)
+              folderState.knownBvids.push(bvid)
+              delete folderState.failures[bvid]
+              folderRemaining -= 1
+              remaining -= 1
+              succeeded.add(bvid)
+              assessedInFolder += 1
+              const record = isPlainObject(result.assessment) ? result.assessment : {}
+              assessed.push({
+                bvid,
+                title: entry.title || record.title || bvid,
+                status: record.status === 'insufficient' ? 'insufficient' : 'not_worthy',
+                score: typeof record.score === 'number' && Number.isFinite(record.score) ? record.score : null,
+                threshold: typeof record.threshold === 'number' && Number.isFinite(record.threshold) ? record.threshold : null,
+                reasons: Array.isArray(record.reasons) ? record.reasons : [],
+                missing: Array.isArray(record.missing) ? record.missing : [],
+                notice: typeof result.notice === 'string' ? result.notice : '',
+                noteCreated: false,
+                sourceId: folder.sourceId,
+                ...(record.provider || result.provider ? { provider: record.provider || result.provider } : {}),
+                ...(record.model || result.model ? { model: record.model || result.model } : {}),
+                ...(result.tier ? { tier: result.tier } : {}),
+              })
+            } else {
+              const code = demoResult
+                ? 'DEMO_RESULT_REJECTED'
+                : typeof result?.code === 'string' && result.code ? result.code : 'RUN_FAILED'
+              const message = demoResult
+                ? '轮询拒绝了 demo 回退结果'
+                : typeof result?.message === 'string' ? result.message : '笔记生成失败'
+              const attempts = (folderState.failures[bvid]?.attempts ?? 0) + 1
+              const hardFailure = result?.retryable === false
+              const dead = !demoResult && (hardFailure || attempts >= 4)
+              folderState.failures[bvid] = {
+                code,
+                attempts,
+                nextRetryAt: dead ? null : new Date(nowMs() + retryDelayMs(attempts)).toISOString(),
+                ...(dead ? { dead: true } : {}),
+                ...(message ? { message: String(message).slice(0, 300) } : {}),
+              }
+              failedInFolder += 1
+              failed.push({ bvid, code, message })
+              const fatalConfigCode = !demoResult && (code === 'EDITORIAL_MODEL_UNAVAILABLE' || code === 'EDITORIAL_TEAM_UNAVAILABLE' || code === 'EDITORIAL_TEMPLATE_INVALID') ? code : null
+              const stop = demoResult || fatalConfigCode ? null : stopCodeOf(result)
+              if (fatalConfigCode) {
+                stoppedBy = fatalConfigCode
+              } else if (stop) {
+                stoppedBy = stop
+                noteStop(result)
+              }
+            }
+            folderState.lastResult = {
+              noted: notedInFolder,
+              skipped: skippedInFolder,
+              failed: failedInFolder,
+              ...(assessedInFolder > 0 ? { assessed: assessedInFolder } : {}),
+            }
+            writeStateFile()
+            if (concurrency === 1 && !stoppedBy) {
+              const delay = 2000 + Math.floor(random() * 3000)
+              await sleepUnlessAborted(delay, signal)
+            }
+          }
+
+          const completed = []
+          let inFlight = 0
+          let cursor = 0
+          let wake = null
+          const notify = () => { if (wake) { const w = wake; wake = null; w() } }
+          const dispatch = (entry) => {
+            inFlight += 1
+            Promise.resolve()
+              .then(() => orchestrator.run({
+                request: entry.bvid,
+                allowDemo: false,
+                ...(signal ? { signal } : {}),
+              }))
+              .catch((cause) => ({
+                ok: false,
+                code: typeof cause?.code === 'string' ? cause.code : 'RUN_FAILED',
+                message: messageOf(cause),
+              }))
+              .then((result) => { completed.push({ entry, result }) })
+              .finally(() => { inFlight -= 1; notify() })
+          }
+          const markDuplicateKnown = (bvid) => {
             skipped.push({ bvid, reason: 'DUPLICATE_IN_CYCLE', sourceId: folder.sourceId })
             skippedInFolder += 1
             if (!known.has(bvid)) {
               known.add(bvid)
               folderState.knownBvids.push(bvid)
-              if (!dryRun) writeStateFile()
+              writeStateFile()
             }
-            continue
           }
-          if (folderRemaining <= 0 || remaining <= 0) {
-            skipped.push({ bvid, reason: 'LIMIT', sourceId: folder.sourceId })
-            skippedInFolder += 1
-            continue
+          const noteRemainingSkips = (fromCursor) => {
+            // Mirrors the original loop tail: succeeded check precedes LIMIT and
+            // does not stop on exhausted budget (only stoppedBy breaks the loop).
+            for (let i = fromCursor; i < plan.runnable.length; i += 1) {
+              const item = plan.runnable[i]
+              if (succeeded.has(item.bvid)) {
+                markDuplicateKnown(item.bvid)
+              } else {
+                skipped.push({ bvid: item.bvid, reason: 'LIMIT', sourceId: folder.sourceId })
+                skippedInFolder += 1
+              }
+            }
           }
 
-          if (dryRun) {
-            planned.push({ bvid, title: entry.title, sourceId: folder.sourceId })
-            succeeded.add(bvid)
-            folderRemaining -= 1
-            remaining -= 1
-            continue
-          }
-
-          let result
-          try {
-            // A poll cycle is unattended: never accept the demo fixture.
-            result = await orchestrator.run({ request: bvid, allowDemo: false })
-          } catch (cause) {
-            result = {
-              ok: false,
-              code: typeof cause?.code === 'string' ? cause.code : 'RUN_FAILED',
-              message: messageOf(cause),
-              ...(cause?.reason === undefined ? {} : { reason: cause.reason }),
+          while (true) {
+            if (!stoppedBy && abortRequested()) stoppedBy = 'ABORTED'
+            if (!stoppedBy && budgetExhausted()) stoppedBy = 'TIME_BUDGET'
+            while (!stoppedBy && cursor < plan.runnable.length && succeeded.has(plan.runnable[cursor].bvid)) {
+              markDuplicateKnown(plan.runnable[cursor].bvid)
+              cursor += 1
+            }
+            // Reserve budget for in-flight items so successes never exceed limit.
+            while (
+              !stoppedBy && cursor < plan.runnable.length && inFlight < concurrency
+              && inFlight < remaining && inFlight < folderRemaining
+            ) {
+              const item = plan.runnable[cursor]
+              cursor += 1
+              dispatch(item)
+            }
+            if (inFlight === 0) break
+            while (completed.length === 0 && inFlight > 0) {
+              await new Promise((resolve) => { wake = resolve })
+              wake = null
+            }
+            while (completed.length > 0) {
+              const done = completed.shift()
+              await applyOutcome(done.entry, done.result)
             }
           }
-          const demoResult = result?.ok === true && result.demo === true
-          const skippedByEditorial = result?.ok === true && result.mode === 'skipped' && result.created === false
-          if (result?.ok === true && !demoResult && !skippedByEditorial) {
-            known.add(bvid)
-            folderState.knownBvids.push(bvid)
-            delete folderState.failures[bvid]
-            folderRemaining -= 1
-            remaining -= 1
-            succeeded.add(bvid)
-            notedInFolder += 1
-            const card = isPlainObject(result.card) ? result.card : {}
-            noted.push({
-              bvid,
-              noteId: typeof result.noteId === 'string' ? result.noteId : '',
-              title:
-                typeof card.title === 'string' && card.title
-                  ? card.title
-                  : entry.title || bvid,
-            })
-          } else if (skippedByEditorial) {
-            // Decided not to make a note (low score or insufficient material).
-            // It is processed (no retry storm, consumes the cap once) but is
-            // deliberately kept out of `noted`; the local assessment record
-            // makes it visible to the user and allows a later manual
-            // re-evaluation when the material fingerprint changes.
-            known.add(bvid)
-            folderState.knownBvids.push(bvid)
-            delete folderState.failures[bvid]
-            folderRemaining -= 1
-            remaining -= 1
-            succeeded.add(bvid)
-            assessedInFolder += 1
-            const record = isPlainObject(result.assessment) ? result.assessment : {}
-            assessed.push({
-              bvid,
-              title: entry.title || record.title || bvid,
-              status: record.status === 'insufficient' ? 'insufficient' : 'not_worthy',
-              score: typeof record.score === 'number' && Number.isFinite(record.score) ? record.score : null,
-              threshold: typeof record.threshold === 'number' && Number.isFinite(record.threshold) ? record.threshold : null,
-              reasons: Array.isArray(record.reasons) ? record.reasons : [],
-              missing: Array.isArray(record.missing) ? record.missing : [],
-              notice: typeof result.notice === 'string' ? result.notice : '',
-              noteCreated: false,
-              sourceId: folder.sourceId,
-              ...(record.provider || result.provider ? { provider: record.provider || result.provider } : {}),
-              ...(record.model || result.model ? { model: record.model || result.model } : {}),
-              ...(result.tier ? { tier: result.tier } : {}),
-            })
-          } else {
-            const code = demoResult
-              ? 'DEMO_RESULT_REJECTED'
-              : typeof result?.code === 'string' && result.code
-                ? result.code
-                : 'RUN_FAILED'
-            const message = demoResult
-              ? '轮询拒绝了 demo 回退结果'
-              : typeof result?.message === 'string'
-                ? result.message
-                : '笔记生成失败'
-            const attempts = (folderState.failures[bvid]?.attempts ?? 0) + 1
-            folderState.failures[bvid] = {
-              code,
-              attempts,
-              nextRetryAt: new Date(nowMs() + retryDelayMs(attempts)).toISOString(),
-            }
-            failedInFolder += 1
-            failed.push({ bvid, code, message })
-            // A 412 folded into reason.code or liveAttempt.nodes.*.code still
-            // stops the cycle here. A configuration-wide editorial failure (for
-            // example an unsupported model effort) is just as global: trying
-            // every remaining video would repeat the same error and fan out
-            // dozens of doomed model calls; stop this cycle after the first one
-            // and report the real code so the agent/user can fix settings.
-            const fatalConfigCode = !demoResult && (code === 'EDITORIAL_MODEL_UNAVAILABLE' || code === 'EDITORIAL_TEAM_UNAVAILABLE' || code === 'EDITORIAL_TEMPLATE_INVALID') ? code : null
-            const stop = demoResult || fatalConfigCode ? null : stopCodeOf(result)
-            if (fatalConfigCode) {
-              stoppedBy = fatalConfigCode
-            } else if (stop) {
-              stoppedBy = stop
-              noteStop(result)
-            }
-          }
-          folderState.lastResult = {
-            noted: notedInFolder,
-            skipped: skippedInFolder,
-            failed: failedInFolder,
-            ...(assessedInFolder > 0 ? { assessed: assessedInFolder } : {}),
-          }
-          if (!dryRun) writeStateFile()
-          if (!stoppedBy) {
-            // 2-5s jitter between generations so a burst never looks synthetic.
-            const delay = 2000 + Math.floor(random() * 3000)
-            await sleepUnlessAborted(delay, signal)
-          }
+          if (!stoppedBy) noteRemainingSkips(cursor)
         }
         folderState.lastRunAt = isoOf(nowDate())
         folderState.lastResult = {

@@ -162,7 +162,7 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 | 工具 | 用途 |
 |---|---|
 | `bili_notes.status` | 在知库工作区内查看依赖、工作区、写闸、服务状态与最近任务；同时承载工作区说明的挂载 |
-| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成笔记；按当前规则手动跑一轮轮询（不受每夹勾选限制，不消费自动基线） |
+| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成笔记；按当前规则手动跑一轮轮询（不受每夹勾选限制，不消费自动基线）。`poll` 支持 `concurrency`（1–8，默认 3）同夹并发、`forceRetry`（立即重跑退避/死信项）、`maxDurationMs` 预算续跑；取消时 `signal` 直达模型流且取消不计失败 |
 | `bili_notes.kb_search` | 在本地知识库中检索笔记与证据 |
 | `bili_notes.transcript_lookup` | 按视频与时间段查原话与转写 |
 | `bili_notes.rule` / `bili_notes.conventions` / `bili_notes.skills` | 查看、预览或编辑轮询间隔（`intervalMinutes`）、单轮篇数（1–99）与每夹参与规则；查看或编辑约定与用户技能 |
@@ -184,6 +184,31 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 | 来源注册表 | `bilibili` 可用；`xhs` 目前只是占位，调用返回 `SOURCE_UNAVAILABLE` |
 | 可选依赖 | `sherpa-onnx-node@1.13.8` 用于本地语音转写；`yt-dlp` 与 `ffmpeg` 用于可选的原片备份、抽帧与转写，缺失不影响基础字幕笔记 |
 | 演示数据 | 随包的 `fixtures/demo-lajizi.json` 固定标记 `demo: true`，演示模式会显示「不是真实原片证据」的提示 |
+
+### 8.1 批处理并发与失败自愈
+
+轮询不再把「抓取 + 模型 + 快照」整篇串行化：同收藏夹内默认并发 3 跑流水线（`editorial.runtime.concurrency` 或 `poll.concurrency` 可调 1–8），只有写笔记、`kb.json`、评估记录和 `watch-state.json` 进短提交锁，共享轮询状态由主循环串行落盘，`limit` 按在途预留不超上限；同 BVID 并发共享同一执行，重试复用短期材料缓存。外层不必再写脆弱的 `while` 大循环去反复调 `poll`。
+
+模型与质量自愈内建在 `orchestrator` 中：
+- **分类重试**：超时、网络/5xx、空回复、max-tokens 截断、排队 406 默认额外重试 2 次并退避，超时/截断/空回复自动把本次重试的思考等级降一档（不改用户保存的设置）；单阶段超过 1.5 倍超时预算后不再发起新瞬时重试。
+- **两类 406 分开处理**：排队 406（`WaitingInLine`）退避；内容安全 406 不向原模型重发同一 prompt，也不触发模型熔断。
+- **模型熔断 + 运行期备用路由**：按阶段和模型统计连续故障（默认 3 次熔断 3 分钟，冷却后半开恢复）。配置 `editorial.runtime.fallbackModels` 后，主模型持续超时/限流/内容安全拒答时自动切换备用模型继续产出，**不修改全局保存的主模型配置、不触发插件重载**。返回结果里的 `provider/model` 与 `selfHeal` 如实反映实际使用的路由和重试次数。
+- **引文修复与失败草稿**：弹幕/评论引文被模型改写时自动对齐到对应 id 的真实原文（或反查正确 id），多余坏旁证只在不影响该主张仍有合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，产出引文全部来自原数据，`web` 档外部来源不放宽也不自动降档；失败草稿保存在 `local/drafts/<bvid>.json` 供抢救，成功生成后自动清理。
+- **死信与手动强制重跑**：硬失败（`retryable:false`）一次、软失败连续 4 次进入死信（`DEAD_LETTER`），不再每轮反复白耗模型时间；传 `forceRetry:true` 立即重跑。取消任务时 `AbortSignal` 一路传到模型流，返回 `stoppedBy:"ABORTED"`，取消的条目不会被记为失败退避。
+
+`editorial.runtime` 可用 `bili_notes.settings` 工具修改并持久化到 `local/settings.json`（即时生效、不重载插件）：
+
+| 字段 | 默认值 | 范围 | 作用 |
+|---|---|---|---|
+| `concurrency` | 3 | 1–8 | 轮询同夹默认并发数 |
+| `modelTimeoutRetries` | 2 | 0–4 | 瞬时模型失败额外重试次数 |
+| `validationRetries` | 2 | 0–3 | 输出校验失败额外重试次数 |
+| `retryBackoffMs` | 3000 | 0–60000 | 瞬时失败基础退避毫秒 |
+| `circuitBreakerThreshold` | 3 | 0–10 | 熔断阈值（0 关闭） |
+| `circuitBreakerCooldownMs` | 180000 | 1000–600000 | 熔断冷却毫秒 |
+| `fallbackModels` | `[]` | 最多 4 项 | 备用模型路由 `[{provider, model, reasoningEffort?}]`（默认空表示不换模型） |
+
+注意：并发针对模型与网络 IO，未使用多线程 worker；不支持多进程并发写同一数据根。`teamCollaboration` 开关仍为显式拒绝，不用它冒充并发。上述改动已通过离线单测与完整 verify（含 Chrome 浏览器回归），尚未在真实 500+ 篇任务上做小时级长跑验收。
 
 ## 9. 本次变更与验证
 

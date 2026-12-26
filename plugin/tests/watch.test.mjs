@@ -1072,7 +1072,7 @@ test('a rate limit behind reason.code stops the cycle after the first BVID', asy
   })
   env.saveFolder('3670210175', [NEW, OTHER])
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: true, concurrency: 1 })
   assert.equal(result.ok, true)
   assert.deepEqual(env.runCalls.map((call) => call.request), [NEW])
   assert.equal(result.stoppedBy, 'RATE_LIMITED')
@@ -1093,7 +1093,7 @@ test('a rate limit behind liveAttempt.nodes stops the cycle too', async (t) => {
   })
   env.saveFolder('3670210175', [NEW, OTHER])
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: true, concurrency: 1 })
   assert.deepEqual(env.runCalls.map((call) => call.request), [NEW])
   assert.equal(result.stoppedBy, 'RATE_LIMITED')
 })
@@ -1110,7 +1110,7 @@ test('a thrown 429 from the orchestrator stops the cycle', async (t) => {
   })
   env.saveFolder('3670210175', [NEW, OTHER])
 
-  const result = await env.watch.runCycle({ manual: true })
+  const result = await env.watch.runCycle({ manual: true, concurrency: 1 })
   assert.deepEqual(env.runCalls.map((call) => call.request), [NEW])
   assert.equal(result.stoppedBy, 'RATE_LIMITED')
   assert.equal(result.failed[0].code, 'HTTP_429')

@@ -1260,7 +1260,7 @@ export function registerTools(ctx, options = {}) {
     }
   }
 
-  async function executeRun(args) {
+  async function executeRun(args, exec) {
     const source = resolveToolSource(args)
     if (source.ok === false) return source
     const request = typeof args?.request === 'string' ? args.request.trim() : ''
@@ -1293,6 +1293,7 @@ export function registerTools(ctx, options = {}) {
           ? { overview: args.overview }
           : {}),
         ...(args?.claims !== undefined && args?.claims !== null ? { claims: args.claims } : {}),
+        ...(exec && exec.signal && typeof exec.signal === 'object' ? { signal: exec.signal } : {}),
       })
       if (!isPlainObject(result) || result.ok === false) {
         const extra = {}
@@ -1777,6 +1778,12 @@ export function registerTools(ctx, options = {}) {
     if (!limit.ok) return failure(limit.code, limit.message)
     const duration = normalizeToolDuration(args?.maxDurationMs)
     if (!duration.ok) return failure(duration.code, duration.message)
+    if (args?.concurrency !== undefined && (!Number.isInteger(args.concurrency) || args.concurrency < 1 || args.concurrency > 8)) {
+      return failure('INVALID_CONCURRENCY', 'concurrency 必须是 1 到 8 的整数')
+    }
+    if (args?.forceRetry !== undefined && typeof args.forceRetry !== 'boolean') {
+      return failure('INVALID_FORCE_RETRY', 'forceRetry 必须是布尔值')
+    }
     const maxDurationMs = duration.value === undefined ? AGENT_POLL_BUDGET_DEFAULT_MS : duration.value
     const signal = exec && exec.signal && typeof exec.signal === 'object' ? exec.signal : undefined
     try {
@@ -1788,6 +1795,8 @@ export function registerTools(ctx, options = {}) {
         ...(folderIds.value === undefined ? {} : { folderIds: folderIds.value }),
         ...(limit.value === undefined ? {} : { limit: limit.value }),
         maxDurationMs,
+        ...(args?.concurrency !== undefined ? { concurrency: args.concurrency } : {}),
+        ...(args?.forceRetry === true ? { forceRetry: true } : {}),
         ...(signal === undefined ? {} : { signal }),
       })
       if (!isPlainObject(result) || result.ok === false) {
@@ -2550,7 +2559,8 @@ export function registerTools(ctx, options = {}) {
         '手动运行不记录或消费自动轮询的基线，不改变下次自动运行时间。已有笔记、已做过和处于失败退避期的视频会跳过。返回本轮新增/跳过/失败清单。' +
         'dryRun:true 只预览计划，不生成笔记、不改状态；refresh:true 会先读一次收藏夹。' +
         '单次调用默认最多运行约 8 分钟（maxDurationMs 可调 1000–86400000）：到预算会先做完当前这条再返回 stoppedBy:"TIME_BUDGET" 与已完成进度，再次调用 poll 即继续余下队列；长批次请循环调用，不要只把 run_code 的 timeoutMs 拉长。' +
-        'limit 只计成功写成笔记或评估后不收的条目；失败不消耗 limit 但会花真实模型时间（可能每条数分钟）。调用方超时中止（stoppedBy:"ABORTED"）时已完成的进度已保存，重新 poll 会跳过已成功/已评估的条目。',
+        'limit 只计成功写成笔记或评估后不收的条目；失败不消耗 limit 但会花真实模型时间。调用方超时中止（stoppedBy:"ABORTED"）时已完成的进度已保存，重新 poll 会跳过已成功/已评估的条目。' +
+        '【并发与自愈】concurrency（1–8，默认读 editorial.runtime.concurrency=3）在同一收藏夹内并发跑多个视频：抓取、模型调用、快照并行，只有写笔记/kb.json/评估记录/状态文件进短提交锁串行，watch-state 由主循环统一落盘，绝不超 limit。模型瞬时超时/网络错误自动退避重试并降思考等级、连续失败熔断并按 editorial.runtime.fallbackModels 运行期切换备用模型（不改全局配置、不触发插件重载）；弹幕/评论引文写歪自动按原片 id 对齐真实原文并记 EVIDENCE_QUOTE_REPAIRED。失败退避 1h/6h/24h，硬失败或连续 4 次软失败进死信（skips reason DEAD_LETTER）不再自动空耗预算；传 forceRetry:true 可立即忽略退避期与死信重跑。',
       parameters: {
         type: 'object',
         properties: {
@@ -2584,6 +2594,16 @@ export function registerTools(ctx, options = {}) {
             minimum: AGENT_POLL_BUDGET_MIN_MS,
             maximum: AGENT_POLL_BUDGET_MAX_MS,
             description: '单次调用最多运行多少毫秒；默认 480000（8 分钟）。到点先完成当前这条再返回 stoppedBy:"TIME_BUDGET"，再次调用继续剩余队列。',
+          },
+          concurrency: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 8,
+            description: '同一收藏夹内并发处理视频数（1–8），默认取 editorial.runtime.concurrency（默认 3）。长批次推荐 concurrency:3–4 配合较大 maxDurationMs。',
+          },
+          forceRetry: {
+            type: 'boolean',
+            description: '为 true 时忽略失败退避（RETRY_PENDING）与死信（DEAD_LETTER）立即重跑这些视频；dryRun:true 下同样预览这些条目。默认 false。',
           },
           source: sourceParameter,
         },
@@ -2699,7 +2719,7 @@ export function registerTools(ctx, options = {}) {
       description:
         '在对话内读取或修改全部插件设置，是设置页的唯一 Agent 入口；不要用 CUA、截图或键鼠操作设置页，也不要直接改配置文件。' +
         'action:"get"（默认）返回 settings（当前插件配置）与 editorial：editorial.settings 是规范化后的评估/成文配置；editorial.catalog.providers[].models[] 列出宿主模型目录，reasoning.efforts 是该模型真实支持的推理等级、defaultEffort 是默认等级；editorial.capabilities.stages.assessment/synthesis 给出当前是否 available、实际 provider/model/reasoningEffort/effortSource 与失败时的 code/message（例如 EDITORIAL_EFFORT_UNSUPPORTED/EDITORIAL_MODEL_UNAVAILABLE）；跟随宿主时 effortSource:"host" 并继承宿主当前等级（宿主未选等级时 effortSource:"model-default" 且不传 reasoningEffort），自定义模型的显式等级 effortSource:"explicit"；editorial.templates 给出默认与生效提示词。' +
-        'action:"update" 需要 patch，只提交要改的字段，结构同 settings。支持 reading（receiptDefaultOpen/chatDefaultOpen）、reading 顶层收据/对话默认展开、snapshot（enabled/videoBackup/hotCommentsLimit 1–100/videoQuality/retentionDays 1–365）、collections（autoSyncMinutes 0 或 1–4320，或旧字段）、transcript、versions、visual、editorial（assessment/synthesis 的 enabled、threshold、model:{provider,model,reasoningEffort}、tier、teamCollaboration、prompt:{system,user} 等，null 表示恢复默认）。' +
+        'action:"update" 需要 patch，只提交要改的字段，结构同 settings。支持 reading（receiptDefaultOpen/chatDefaultOpen）、reading 顶层收据/对话默认展开、snapshot（enabled/videoBackup/hotCommentsLimit 1–100/videoQuality/retentionDays 1–365）、collections（autoSyncMinutes 0 或 1–4320，或旧字段）、transcript、versions、visual、editorial（assessment/synthesis 的 enabled、threshold、model:{provider,model,reasoningEffort}、tier、teamCollaboration、prompt:{system,user} 等，以及 editorial.runtime:{concurrency 1–8（轮询默认并发）, modelTimeoutRetries 0–4（瞬时失败额外重试，默认 2）, validationRetries 0–3（默认 2）, retryBackoffMs（默认 3000）, circuitBreakerThreshold 0–10（连续超时/5xx/排队406熔断阈值，默认 3，0 关闭）, circuitBreakerCooldownMs（默认 180000）, fallbackModels:[{provider,model,reasoningEffort?}]（最多 4 个备用模型路由，主路由重试/熔断/内容安全拒答时按序运行期切换，不写回全局主模型配置、不重载插件）}）。' +
         '模型解析规则：provider/model 为 null 即“跟随宿主”，评估与成文都直接沿用宿主当前模型与思考等级；此时保存的 reasoningEffort 会被忽略，历史默认 low 不会发送到宿主模型，也不会造成等级不兼容。选择自定义模型后 reasoningEffort 才作为显式等级按宿主目录校验，不支持会返回 INVALID_EDITORIAL_MODEL_PROFILE 及可用等级，不会悄悄降级。保存后返回持久化结果和重新计算的 editorial.capabilities，可据此重试原任务。改设置只在用户要求或修复已出现的兼容错误时做最小修改，并如实告知改了什么；模型服务/目录不可用或宿主不能保存时返回错误，不要假装成功。',
       parameters: {
         type: 'object',

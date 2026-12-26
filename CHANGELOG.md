@@ -2,6 +2,53 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [Unreleased] — 批处理并发提速与失败自愈（2026-12-26 源码改动，未发版）
+
+针对收藏夹批量转笔记长跑（实测串行约 5.5 分钟/篇、轮询超时/内容安全 406/引文校验失败白耗预算）做的并发与自愈改造。离线单测与完整 verify 通过；尚未在真实数百篇收藏夹任务上做小时级长跑实测。
+
+### 并发流水线（默认并发 3，无需多线程 worker_threads）
+
+- **整篇大锁缩为短提交锁**：`orchestrator.js` 的 `runSerialized` 原来把整篇（抓取+模型+快照）串行化，外部多开线程/`Promise.all` 也无法提速。现在只锁共享文件提交段（`kb.json` / `saveNote` / `saveTranscript` / `recordAssessment` / 快照挂载更新 / `tasks.json` 老路径）；元数据/字幕/弹幕/评论抓取、评估与成文模型调用、快照采集下载全部在锁外并行。非编辑老路径仍走整篇串行锁。
+- **轮询同夹并发池**：`watch.js` 在每个收藏夹内按 `concurrency`（默认取 `editorial.runtime.concurrency = 3`，可调 1–8）并发跑 `orchestrator.run`；外层收藏夹仍逐个处理，`plan.runnable` 派发顺序确定。所有 `folderState`/`knownBvids`/`failures`/计数器与 `watch-state.json` 写入只在主协调循环串行执行（协调器只消费完成队列，不并发改共享状态）。`limit` 与单夹 cap 按「在途预留」派发，成功数严格不超上限；失败释放额度后继续补派。并发 >1 时不做整队 2–5 秒阻塞 sleep，`concurrency:1` 保留原间隔。
+- **去重与缓存**：同 BVID（同模板）并发 `run` 共享同一 in-flight Promise，跨夹重复 BV 不会重复成文；模型路由解析（20 秒 TTL）与已成功抓取的转写/弹幕/评论材料（15 分钟 TTL，只缓存 `ok:true` 结果、防 412/限流被缓存）短期复用，重试不再重抓字幕弹幕。
+- **工具参数**：`bili_notes.poll` 新增 `concurrency`（1–8）与 `forceRetry`（布尔）；`bili_notes.run` 与 `bili_notes.poll` 均把调用方 `exec.signal` 贯通到模型流。
+
+### 模型与成文自愈（分类重试、熔断、备用路由、引文修复、草稿落盘）
+
+- **修复「3 次循环只在 JSON 校验失败时重试」漏洞**：原来 `askJson` 遇到超时/406/网络失败/空回复/max-tokens 截断第一次就 `return`。现在按错误分类处理（新模块 `plugin/src/editorial-selfheal.js`）：瞬时错误（超时、网络/5xx、空回复、截断、排队 406 `WaitingInLine`、429）退避重试（默认额外最多 2 次，`modelTimeoutRetries` 可调 0–4，指数退避可被取消），超时/截断/空回复重试时自动把思考等级降一档（如 `max→high`，仅本次运行内存路由，不改设置文件）。墙钟预算控制：阶段耗时超过 1.5 倍单次超时后不再发起新的瞬时重试，避免重试把单篇最坏时间放大数倍。
+- **严格区分两类 HTTP 406**：排队 406（`WaitingInLine` / high demand）按退避与限流处理、计入熔断；内容安全 406（`content safety` / `Session blocked`）绝不向同一上游重发同一 prompt、不触发模型熔断，优先切换 `fallbackModels` 备用路由。401/403 等非超时客户端错误不重发原路由，有备用路由则切换。
+- **模型熔断器 + `fallbackModels` 运行期备用模型链**：按 `阶段:provider/model` 维度统计（成文连续超时不会被同模型评估成功清零），默认连续 3 次上游故障熔断 180 秒；冷却结束后半开探测，失败立即重新熔断，成功清零恢复。配置了 `editorial.runtime.fallbackModels`（最多 4 项 `{provider, model, reasoningEffort?}`）时，主模型熔断/限流/内容安全拒答自动按序运行期切换备用路由继续产出，**不修改持久化主模型设置、不调用 `configEditor.edit`、不触发插件热重载**。成功结果的 `provider/model/profileFingerprint` 如实反映实际成文路由，并附 `selfHeal` 统计。保存 `fallbackModels` 时若宿主公开模型目录则预校验路由存在性与思考等级。
+- **弹幕/评论引文确定性抢救**：`resolveEditorialEvidence` 本就返回行原文 `row.text`。现在模型给的弹幕/评论引文写歪时（与对应 id 原文重叠度 ≥ 0.4），直接回退为该 id 的真实原文 `row.text`；quote 对但 id 写错时按引文反查真实弹幕/评论 id；完全无关的坏社区旁证只在该 claim 至少还剩 1 条通过严格校验的证据时剔除。`external` 与无法救回的唯一证据绝不静默丢弃。修复成功记录 warning `EVIDENCE_QUOTE_REPAIRED`，产出的引文 100% 来自抓取原文，不放宽 `tier:web` 外部来源要求、不自动降档。
+- **失败草稿落盘与抢救闭环**：模型最终失败或校验多次不过时，把草稿与校验错误写入 `local/drafts/<bvid>.json`（原子写），后续该 BV 成功生成笔记时自动清除旧草稿。
+- **`model-runner.js` 透传结构化线索**：失败结果附带解析出的 `httpStatus`、`providerErrorCode`、`retryAfterMs`（含秒转毫秒），供分类器精确区分故障类型。
+
+### 退避、死信与取消
+
+- **死信出口**：硬失败（`retryable:false`，如合成/模板硬错误）一次即标 `dead:true`；软失败保留原退避表 `[1h, 6h, 24h]` 但连续第 4 次失败也进入死信（`nextRetryAt:null`、`dead:true`），不再无限循环吃轮询预算。死信条目在普通轮询中跳过并返回 `reason:'DEAD_LETTER'`（区别于 `RETRY_PENDING`），`forceRetry:true` 可立即绕过退避期与死信重跑，`dryRun:true` 下同样预览。
+- **取消贯通**：`AbortSignal` 从工具层一路传到 `llm.stream` 与退避 sleep；`EDITORIAL_MODEL_ABORTED` 不写入 `failures`、不计入 `failed`、不扣 `limit`，轮询以 `stoppedBy:'ABORTED'` 收尾并保留已完成的笔记。时间预算契约保持「做完当前在跑项即停」，再次 `poll` 自动跳过已成功与已评估项续跑。
+
+### 顺手修复的轮询状态竞态
+
+- 原 `getStatus` / `listFolders` / `preview` 在未 `start()` 时执行 `state = readStateFile()`：轮询正在运行（`running===true`）时外部查一次状态就会把内存 `state` 换成磁盘旧快照，导致正在写入的 `folderState` 失联、进度丢失。现在改为 `if (!started && !running)` 才重读，运行期间只读状态查询绝不覆盖共享内存状态。
+
+### `editorial.runtime` 默认参数
+
+| 字段 | 默认 | 允许范围 | 含义 |
+|---|---|---|---|
+| `concurrency` | 3 | 1–8 整数 | 轮询同夹并发数（0 不在此列；`bili_notes.poll` 参数可单次覆盖） |
+| `modelTimeoutRetries` | 2 | 0–4 整数 | 模型瞬时失败（超时/网络/截断/空回复等）额外重试次数 |
+| `validationRetries` | 2 | 0–3 整数 | 输出 JSON/内容校验失败的额外重试次数 |
+| `retryBackoffMs` | 3000 | 0–60000 整数 | 模型瞬时失败基础退避毫秒（指数递增，上限 30 秒） |
+| `circuitBreakerThreshold` | 3 | 0–10 整数 | 连续上游失败熔断阈值；`0` 关闭熔断 |
+| `circuitBreakerCooldownMs` | 180000 | 1000–600000 整数 | 熔断冷却毫秒 |
+| `fallbackModels` | `[]` | 最多 4 项数组 | 运行期备用模型路由 `[{provider, model, reasoningEffort?}]`；默认为空时不自动换其它模型 |
+
+### 边界说明
+
+- 采用 Node 进程内异步并发而非 `worker_threads`（瓶颈是网络与模型流式 IO）；不支持多进程各自跑同一数据根（无跨进程锁，`kb.json` 等共享文件仍会冲突）。
+- `teamCollaboration` 开关维持原状硬拒绝（`EDITORIAL_TEAM_UNAVAILABLE`），不与普通模型直连混淆。
+- 若上游模型提供方本身限制并发/RPM，`concurrency` 调高仍可能触发更多限流；建议配合 `fallbackModels` 并先用 `concurrency:3` 跑长批次观察。
+
 ## [0.14.4] — 2026-12-26（判断与成文再校准、七套模板续写；本机构建，未推送、未发 Release）
 
 本轮接着 0.14.3 的模板重做，解决两件事：判断把玩笑、口味吐槽和社区小抱怨当成事实错误，导致大量本可收录的教程被压低；成文仍偏摘要拼接，做法与教程缺少最后的收束，读者看不到来源原文和原链接。0.14.4 的源码扩展了上一轮 0.14.3 工作区，已经包含该轮工作区改动；GitHub main 与公开 Release 不被本次本机构建改写。完整实测与截图见[本轮验证记录](./docs/verification/prompt-template-evidence-first-0.14.4-2026-12-26.json)。

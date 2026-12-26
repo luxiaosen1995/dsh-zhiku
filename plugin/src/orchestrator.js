@@ -115,6 +115,14 @@ import {
   listAssessments,
   recordAssessment,
 } from './editorial-store.js'
+import {
+  classifyModelFailure,
+  lowerEffortRoute,
+  repairDraftEvidence,
+  createModelCircuitBreaker,
+  saveEditorialDraft,
+  clearEditorialDraft,
+} from './editorial-selfheal.js'
 
 export const DEMO_WARNING =
   '演示模式：实时证据不可用，本次使用本地 fixture（标记 demo:true），不是真实原片证据；请以真实 run 结果为准。'
@@ -1683,9 +1691,10 @@ export function createOrchestrator(options = {}) {
     }
   }
 
-  // One pipeline run at a time: `local/tasks.json` and `kb.json` are read,
-  // merged and rewritten per node, so a poll cycle and a manual tool call must
-  // not interleave. Queued runs keep their original request and context.
+  // Short commit lock: `kb.json`, note files, assessments.json and task journal
+  // are read-merge-rewritten, so ONLY shared-file commits and legacy non-editorial
+  // runs are serialized here. Fetching, model calls and snapshot downloads run
+  // outside this lock so multiple videos can progress concurrently.
   let queue = Promise.resolve()
   async function runSerialized(task) {
     const previous = queue
@@ -1700,6 +1709,101 @@ export function createOrchestrator(options = {}) {
       release()
     }
   }
+
+  // In-flight dedupe for concurrent requests for the same BVID (and template).
+  const inFlightEditorial = new Map()
+  // Short-lived route resolution cache avoids repeated listProviders/listModels
+  // round trips on every video in a batch.
+  const routeResolveCache = new Map()
+  async function resolveStageRouteCached(ctx, rawModel, stage, signal) {
+    const hostSel = hostDefaultSelectionOf(ctx)
+    const key = stage + '|' + JSON.stringify(rawModel ?? null) + '|' + JSON.stringify(hostSel ?? null)
+    const hit = routeResolveCache.get(key)
+    if (hit && Date.now() - hit.at < 20000) return hit.value
+    const resolved = await resolveEditorialRoute(ctx, rawModel, { stage, ...(signal ? { signal } : {}) })
+    if (resolved.ok) {
+      routeResolveCache.set(key, { at: Date.now(), value: resolved })
+      if (routeResolveCache.size > 64) {
+        const firstKey = routeResolveCache.keys().next().value
+        routeResolveCache.delete(firstKey)
+      }
+    }
+    return resolved
+  }
+  function hostDefaultSelectionOf(ctx) {
+    try {
+      const sel = ctx?.agentDefaultModel?.currentSelection?.()
+      return sel && typeof sel === 'object' ? { provider: sel.provider, model: sel.model, reasoningEffort: sel.reasoningEffort ?? null } : null
+    } catch { return null }
+  }
+
+  // Per-orchestrator circuit breaker shared across runs in a batch so a model
+  // that times out repeatedly stops receiving new work.
+  const breakerInstances = new Map()
+  function getModelBreaker(runtime) {
+    const key = String(runtime.circuitBreakerThreshold) + ':' + String(runtime.circuitBreakerCooldownMs)
+    let breaker = breakerInstances.get(key)
+    if (!breaker) {
+      breaker = createModelCircuitBreaker({
+        threshold: runtime.circuitBreakerThreshold,
+        cooldownMs: runtime.circuitBreakerCooldownMs,
+        now: () => now().getTime(),
+      })
+      breakerInstances.set(key, breaker)
+      if (breakerInstances.size > 8) breakerInstances.delete(breakerInstances.keys().next().value)
+    }
+    return breaker
+  }
+  const effortListCache = new Map()
+
+  // Short-TTL cache for fetched source material so a retry of the same video
+  // re-uses already downloaded metadata, subtitles, danmaku and comments.
+  const MATERIAL_CACHE_TTL_MS = 15 * 60 * 1000
+  const materialCache = new Map()
+  async function cachedMaterial(key, produce, { shareInFlight = true } = {}) {
+    const nowMs = Date.now()
+    const hit = materialCache.get(key)
+    if (hit && nowMs - hit.at < MATERIAL_CACHE_TTL_MS) {
+      if (hit.promise) return hit.promise
+      return structuredClone(hit.value)
+    }
+    if (shareInFlight) {
+      const promise = (async () => {
+        const value = await produce()
+        if (value && value.ok === true) {
+          materialCache.set(key, { at: Date.now(), value: structuredClone(value) })
+          if (materialCache.size > 64) materialCache.delete(materialCache.keys().next().value)
+        }
+        return value
+      })()
+      materialCache.set(key, { at: nowMs, promise })
+      try { return await promise } finally {
+        const cur = materialCache.get(key)
+        if (cur?.promise === promise) materialCache.delete(key)
+      }
+    }
+    return produce()
+  }
+
+  function sleepWithSignal(ms, signal) {
+    if (ms <= 0) return Promise.resolve()
+    if (!signal || typeof signal.addEventListener !== 'function') return Promise.resolve(sleepImpl(ms))
+    if (signal.aborted) return Promise.resolve()
+    return new Promise((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        try { signal.removeEventListener('abort', finish) } catch { /* ignore */ }
+        resolve()
+      }
+      signal.addEventListener('abort', finish, { once: true })
+      Promise.resolve(sleepImpl(ms)).then(finish, finish)
+    })
+  }
+  const sleepImpl = typeof options.sleep === 'function'
+    ? options.sleep
+    : (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
   /**
    * Deterministic subtitle claims with a graceful fallback: try merged blocks
@@ -1846,8 +1950,9 @@ export function createOrchestrator(options = {}) {
     }
   }
 
-  async function executeEditorial({ request, intent, ctx, templateId = null }) {
+  async function executeEditorial({ request, intent, ctx, templateId = null, signal = null }) {
     const settings = editorialSettingsOf(config)
+    const runtime = settings.runtime
     const tier = editorialTierOf(settings)
     const threshold = settings.assessment.threshold
     const warnings = []
@@ -1867,7 +1972,7 @@ export function createOrchestrator(options = {}) {
           })
         }
       }
-      const resolved = await resolveEditorialRoute(ctx, settings[stage].model, { stage })
+      const resolved = await resolveStageRouteCached(ctx, settings[stage].model, stage, signal)
       if (!resolved.ok) {
         const notice = label + '模型当前不可用（不是视频不值得）：' + resolved.message + ' [提供方 ' + String(resolved.provider ?? '未配置') + ' / 模型 ' + String(resolved.model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”记录；请用 bili_notes.settings 查看可用模型/推理等级并调整这一阶段的配置（或由用户在设置页修改）。'
         return fail('EDITORIAL_MODEL_UNAVAILABLE', label + '模型当前不可用：' + resolved.message, {
@@ -1934,64 +2039,246 @@ export function createOrchestrator(options = {}) {
       return lead + '：' + detail + ' [提供方 ' + String(result?.provider ?? meta?.provider ?? '未配置') + ' / 模型 ' + String(result?.model ?? meta?.model ?? '未配置') + ' / 推理等级 ' + String(effort) + ' / ' + collaboration + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”负面记录；内容没有被判定为低价值。' + (isValidation ? '请查看下面的具体校验错误定位问题；' : '') + '可稍后直接重试。'
     }
 
-    async function askJson({ system, prompt, check, maxTokens = 4096, timeoutMs = 180000, stage = '编辑输出', modelStage = primaryStage }) {
+    async function askJson({
+      system, prompt, check, maxTokens = 4096, timeoutMs = 180000, stage = '编辑输出', modelStage = primaryStage,
+      repairDraft = null, bvid = null,
+    }) {
       const meta = stages[modelStage] ?? primaryMeta
+      const breaker = getModelBreaker(runtime)
+      const routeKey = (r) => [r.provider, r.model, r.reasoningEffort ?? ''].join('|')
+      const candidates = [{
+        route: { ...meta.route },
+        profileFingerprint: meta.profileFingerprint,
+      }]
+      for (const fb of runtime.fallbackModels ?? []) {
+        try {
+          const resolved = await resolveStageRouteCached(ctx, fb, modelStage, signal)
+          if (resolved.ok && !candidates.some((c) => routeKey(c.route) === routeKey(resolved.route))) {
+            candidates.push({
+              route: { ...resolved.route },
+              profileFingerprint: editorialStageProfileFingerprint(modelStage, settings, resolved),
+            })
+          }
+        } catch { /* ignore an unresolvable fallback candidate */ }
+      }
+
+      let activeIdx = 0
+      let currentRoute = { ...candidates[0].route }
+      const triedIdxs = new Set([0])
+      const safetyFailedIdxs = new Set()
+      let transportLeft = runtime.modelTimeoutRetries
+      let validationLeft = runtime.validationRetries
       let currentPrompt = prompt
       let lastErrors = []
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      let lastDraftRaw = null
+      const startedWallMs = Date.now()
+      // Never start another transport retry once the stage has already spent
+      // 1.5x its single-call timeout budget: keeps worst-case bounded.
+      const canStartRetry = () => !signal?.aborted && Date.now() - startedWallMs < timeoutMs * 1.5
+      const healStats = { retries: 0, routeSwitches: 0, effortSteps: 0, quoteRepairs: 0, quoteDrops: 0 }
+
+      function buildFailure(fields, retryableOverride) {
+        const failed = {
+          ...fields,
+          provider: fields.provider ?? currentRoute.provider ?? meta.provider,
+          model: fields.model ?? currentRoute.model ?? meta.model,
+          reasoningEffort: fields.reasoningEffort !== undefined ? fields.reasoningEffort : (currentRoute.reasoningEffort ?? null),
+          modelStage,
+          tier,
+          warnings,
+          selfHeal: { ...healStats },
+          retryable: retryableOverride ?? (fields.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && fields.code !== 'EDITORIAL_MODEL_ABORTED' && fields.code !== 'EDITORIAL_TEAM_UNAVAILABLE'),
+        }
+        return { ...failed, notice: failureNotice(failed) }
+      }
+
+      function findUsableCandidate(excludeCurrent = true) {
+        for (let i = 0; i < candidates.length; i += 1) {
+          if (excludeCurrent && i === activeIdx) continue
+          if (safetyFailedIdxs.has(i)) continue
+          if (triedIdxs.has(i)) continue
+          if (!breaker.canUse(candidates[i].route, modelStage)) continue
+          return i
+        }
+        return -1
+      }
+
+      function switchCandidate(idx) {
+        activeIdx = idx
+        currentRoute = { ...candidates[idx].route }
+        triedIdxs.add(idx)
+        healStats.routeSwitches += 1
+      }
+
+      async function persistDraft(code, message, errors) {
+        await runSerialized(() => saveEditorialDraft(store.paths, {
+          bvid: bvid ?? 'unknown',
+          modelStage,
+          code,
+          message: String(message ?? '').slice(0, 300),
+          errors: (Array.isArray(errors) ? errors : []).map((e) => String(e).slice(0, 300)).slice(0, 12),
+          draft: lastDraftRaw,
+        }))
+      }
+
+      while (true) {
+        if (signal?.aborted) {
+          return buildFailure({ code: 'EDITORIAL_MODEL_ABORTED', message: stage + '模型调用已取消。', requestSent: false }, false)
+        }
+        if (!breaker.canUse(currentRoute, modelStage)) {
+          const nextIdx = findUsableCandidate(true)
+          if (nextIdx >= 0) {
+            switchCandidate(nextIdx)
+          } else {
+            return buildFailure({
+              code: 'EDITORIAL_MODEL_CIRCUIT_OPEN',
+              message: stage + '模型连续超时或限流，已进入熔断冷却，本次不再继续向该模型派发请求。',
+              requestSent: false,
+            }, true)
+          }
+        }
+
         const called = await callEditorialModel(ctx, {
           system,
           prompt: currentPrompt,
           maxTokens,
           timeoutMs,
           stage: modelStage,
-          route: meta.route,
-          teamCollaboration: meta.teamCollaboration === true,
+          route: currentRoute,
+          teamCollaboration: false,
+          ...(signal ? { signal } : {}),
         })
+
         if (!called.ok) {
-          const failed = {
+          const cls = classifyModelFailure(called)
+          breaker.recordFailure(currentRoute, cls.breakerWorthy, modelStage)
+          const failureFields = {
             ...called,
-            provider: called.provider ?? meta.provider,
-            model: called.model ?? meta.model,
-            reasoningEffort: called.reasoningEffort ?? meta.reasoningEffort ?? null,
-            modelStage,
-            tier,
-            warnings,
-            retryable: called.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && called.code !== 'EDITORIAL_MODEL_ABORTED' && called.code !== 'EDITORIAL_TEAM_UNAVAILABLE',
+            provider: currentRoute.provider,
+            model: currentRoute.model,
+            reasoningEffort: currentRoute.reasoningEffort ?? null,
+            routeSource: meta.source,
           }
-          return { ...failed, notice: failureNotice(failed) }
+          if (cls.kind === 'aborted') {
+            return buildFailure(failureFields, false)
+          }
+          if (cls.kind === 'content_safety') {
+            // Never resend the same rejected prompt to the same upstream route.
+            safetyFailedIdxs.add(activeIdx)
+            const nextIdx = findUsableCandidate(true)
+            if (nextIdx >= 0) {
+              switchCandidate(nextIdx)
+              healStats.retries += 1
+              continue
+            }
+            await persistDraft(called.code, called.message, [called.message])
+            return buildFailure(failureFields, true)
+          }
+
+          // Transient same-route retry (with backoff, optional effort step-down,
+          // and switching to an untried fallback route when the current one keeps failing).
+          if (cls.retrySameRoute && transportLeft > 0 && canStartRetry()) {
+            transportLeft -= 1
+            healStats.retries += 1
+            const backoffBase = cls.retryAfterMs > 0 ? Math.min(cls.retryAfterMs, 30000) : runtime.retryBackoffMs
+            const attemptIndex = Math.max(0, runtime.modelTimeoutRetries - transportLeft - 1)
+            const waitMs = Math.min(30000, Math.round(backoffBase * Math.pow(2, Math.min(4, attemptIndex))) + Math.floor(Math.random() * 400))
+            const nextIdx = findUsableCandidate(true)
+            if (nextIdx >= 0 && (cls.kind === 'queue_busy' || !breaker.canUse(currentRoute, modelStage))) {
+              switchCandidate(nextIdx)
+            }
+            if (waitMs > 0) await sleepWithSignal(waitMs, signal)
+            if (cls.lowerEffort) {
+              if (cls.kind === 'effort_unsupported') {
+                currentRoute = { provider: currentRoute.provider, model: currentRoute.model }
+                healStats.effortSteps += 1
+              } else {
+                const lowered = await lowerEffortRoute(ctx, currentRoute, { signal, cache: effortListCache })
+                if (lowered) {
+                  currentRoute = lowered
+                  healStats.effortSteps += 1
+                }
+              }
+            }
+            continue
+          }
+
+          if (cls.switchRoute && !safetyFailedIdxs.has(activeIdx)) {
+            const nextIdx = findUsableCandidate(true)
+            if (nextIdx >= 0) {
+              switchCandidate(nextIdx)
+              healStats.retries += 1
+              continue
+            }
+          }
+
+          await persistDraft(called.code, called.message, [called.message])
+          return buildFailure(failureFields)
         }
+
+        breaker.recordSuccess(currentRoute, modelStage)
         const parsed = parseEditorialJson(called.text)
         if (!parsed.ok) {
           lastErrors = [parsed.message]
+          lastDraftRaw = null
           currentPrompt = prompt + '\n上次输出无法解析为 JSON：' + parsed.message + '。请只输出一个合法 JSON 对象。'
+        } else {
+          lastDraftRaw = parsed.value
+          const directCheck = check(parsed.value)
+          let checked = directCheck
+          if (!directCheck || !directCheck.ok) {
+            lastErrors = (Array.isArray(directCheck?.errors) ? directCheck.errors : [directCheck?.error ?? '输出未通过校验']).map(
+              (row) => (typeof row === 'string' ? row : String(row?.path ?? '') + ': ' + String(row?.message ?? '')),
+            )
+            if (typeof repairDraft === 'function') {
+              try {
+                const repaired = repairDraft(parsed.value)
+                if (repaired && (repaired.repairedCount > 0 || repaired.droppedCount > 0)) {
+                  const repairedCheck = check(repaired.draft)
+                  if (repairedCheck && repairedCheck.ok) {
+                    checked = repairedCheck
+                    healStats.quoteRepairs += repaired.repairedCount
+                    healStats.quoteDrops += repaired.droppedCount
+                    addWarning(warnings, 'EVIDENCE_QUOTE_REPAIRED')
+                    lastDraftRaw = repaired.draft
+                  }
+                }
+              } catch { /* fall through to normal validation retry */ }
+            }
+          }
+          if (checked && checked.ok) {
+            return {
+              ok: true,
+              value: checked.value,
+              provider: currentRoute.provider,
+              model: currentRoute.model,
+              reasoningEffort: currentRoute.reasoningEffort ?? null,
+              usage: called.usage,
+              modelStage,
+              profileFingerprint: activeIdx === 0 && healStats.effortSteps === 0
+                ? meta.profileFingerprint
+                : editorialStageProfileFingerprint(modelStage, settings, { route: currentRoute }),
+              templateHash: meta.templateHash,
+              selfHeal: { ...healStats },
+            }
+          }
+          currentPrompt = prompt + '\n上次输出未通过校验：' + lastErrors.join('；') + '。请修正后重新输出完整 JSON，确保弹幕/评论 quote 逐字摘自对应 id 的原文。'
+        }
+
+        if (validationLeft > 0 && canStartRetry()) {
+          validationLeft -= 1
+          healStats.retries += 1
           continue
         }
-        const checked = check(parsed.value)
-        if (checked && checked.ok) {
-          return {
-            ok: true,
-            value: checked.value,
-            provider: called.provider,
-            model: called.model,
-            reasoningEffort: called.reasoningEffort ?? null,
-            usage: called.usage,
-            modelStage,
-            profileFingerprint: meta.profileFingerprint,
-            templateHash: meta.templateHash,
-          }
-        }
-        lastErrors = (Array.isArray(checked?.errors) ? checked.errors : [checked?.error ?? '输出未通过校验']).map(
-          (row) => (typeof row === 'string' ? row : String(row?.path ?? '') + ': ' + String(row?.message ?? '')),
+
+        const invalid = fail(
+          'EDITORIAL_OUTPUT_INVALID',
+          '模型在' + stage + '阶段多次输出未通过校验：' + lastErrors.join('；'),
+          { errors: lastErrors, provider: currentRoute.provider, model: currentRoute.model, reasoningEffort: currentRoute.reasoningEffort ?? null, modelStage, tier, warnings, retryable: true, errorsStage: stage, selfHeal: { ...healStats } },
         )
-        currentPrompt = prompt + '\n上次输出未通过校验：' + lastErrors.join('；') + '。请修正后重新输出完整 JSON。'
+        await persistDraft('EDITORIAL_OUTPUT_INVALID', invalid.message, lastErrors)
+        return { ...invalid, notice: failureNotice(invalid) }
       }
-      const invalid = fail(
-        'EDITORIAL_OUTPUT_INVALID',
-        '模型在' + stage + '阶段连续三次输出未通过校验：' + lastErrors.join('；'),
-        { errors: lastErrors, provider: meta.provider, model: meta.model, reasoningEffort: meta.reasoningEffort ?? null, modelStage, tier, warnings, retryable: true, errorsStage: stage },
-      )
-      return { ...invalid, notice: failureNotice(invalid) }
     }
 
     let resolve
@@ -2022,11 +2309,11 @@ export function createOrchestrator(options = {}) {
 
     let subtitles
     try {
-      subtitles = await resolveTranscriptSource({
+      subtitles = await cachedMaterial('transcript:' + String(video.cid) + ':' + String(config.transcript?.language ?? ''), () => resolveTranscriptSource({
         video,
         ctx,
         fetchPlatform: () => fetchSubtitles(client, { bvid: video.bvid, cid: video.cid }),
-      })
+      }))
     } catch (cause) {
       subtitles = {
         ok: false,
@@ -2125,7 +2412,7 @@ export function createOrchestrator(options = {}) {
         }), cacheProfiles),
         reasonCode: subtitles?.code === 'NO_SUBTITLE' ? 'NO_SUBTITLE' : (subtitles?.code || 'MATERIAL_INSUFFICIENT'),
       }
-      const written = recordAssessment(store.paths, record, { now })
+      const written = await runSerialized(() => recordAssessment(store.paths, record, { now }))
       if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
       return skipResult(written.ok ? written.record : record, {
         transcriptAttempts: Array.isArray(subtitles?.transcriptAttempts) ? subtitles.transcriptAttempts : [],
@@ -2140,7 +2427,7 @@ export function createOrchestrator(options = {}) {
         const danmakuLimit = Number.isInteger(config.editorialDanmakuLimit) && config.editorialDanmakuLimit > 0
           ? config.editorialDanmakuLimit
           : 1000
-        danmakuResult = await fetchDanmaku(client, { cid: video.cid, limit: danmakuLimit })
+        danmakuResult = await cachedMaterial('danmaku:' + String(video.cid) + ':' + String(danmakuLimit), () => fetchDanmaku(client, { cid: video.cid, limit: danmakuLimit }))
       } catch (cause) {
         danmakuResult = { ok: false, code: typeof cause?.code === 'string' ? cause.code : 'DANMAKU_FETCH_FAILED' }
       }
@@ -2163,12 +2450,12 @@ export function createOrchestrator(options = {}) {
         const commentsLimit = Number.isInteger(config.editorialCommentsLimit) && config.editorialCommentsLimit > 0
           ? config.editorialCommentsLimit
           : 50
-        commentsResult = await fetchHotComments(client, {
+        commentsResult = await cachedMaterial('comments:' + String(video.aid) + ':' + String(commentsLimit), () => fetchHotComments(client, {
           aid: video.aid,
           limit: commentsLimit,
           includeReplies: true,
           maxRequests: 120,
-        })
+        }))
       } catch (cause) {
         commentsResult = { ok: false, code: typeof cause?.code === 'string' ? cause.code : 'COMMENTS_FETCH_FAILED' }
       }
@@ -2274,6 +2561,7 @@ export function createOrchestrator(options = {}) {
         prompt: prompt.prompt,
         stage: '收录判断',
         modelStage: 'assessment',
+        bvid: video.bvid,
           maxTokens: 8192,
         timeoutMs: 120000,
         check: (value) => {
@@ -2315,7 +2603,7 @@ export function createOrchestrator(options = {}) {
           fingerprint,
           reasonCode: 'MODEL_INSUFFICIENT_MATERIAL',
         }
-        const written = recordAssessment(store.paths, record, { now })
+        const written = await runSerialized(() => recordAssessment(store.paths, record, { now }))
         if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
         return skipResult(written.ok ? written.record : record, {
           usedModel: { provider, model },
@@ -2345,7 +2633,7 @@ export function createOrchestrator(options = {}) {
           fingerprint,
           reasonCode: 'BELOW_THRESHOLD',
         }
-        const written = recordAssessment(store.paths, record, { now })
+        const written = await runSerialized(() => recordAssessment(store.paths, record, { now }))
         if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
         return skipResult(written.ok ? written.record : record, {
           usedModel: { provider, model },
@@ -2420,6 +2708,20 @@ export function createOrchestrator(options = {}) {
       prompt: synthesisPrompt.prompt,
       stage: '成文写作',
       modelStage: 'synthesis',
+      bvid: video.bvid,
+      repairDraft: (rawDraft) => repairDraftEvidence(rawDraft, {
+        pack,
+        normalize: normalizeQuoteForMatch,
+        checkEvidence: (item) => {
+          if (!isPlainObject(item) || typeof item.channel !== 'string') return { ok: false }
+          if (item.channel === 'external') {
+            const u = validateModelExternalUrl(item.url)
+            return u.ok ? { ok: true } : { ok: false, error: u.error }
+          }
+          const r = resolveEditorialEvidence(item, pack, { tier, fetchedAt: isoOf(now) })
+          return r.ok ? { ok: true } : { ok: false, error: r.error }
+        },
+      }),
       // The stage profile decides the effort. A null effort uses the model's
       // default; the old hard-coded low override is gone.
       maxTokens: 65536,
@@ -2531,6 +2833,7 @@ export function createOrchestrator(options = {}) {
       })
     }
 
+    const noteCommit = await runSerialized(() => {
     let existingNote = null
     try {
       const summaries = store.listNotes()
@@ -2616,6 +2919,11 @@ export function createOrchestrator(options = {}) {
         addWarning(warnings, 'TRANSCRIPT_SIDECAR_FAILED')
       }
     }
+      clearEditorialDraft(store.paths, video.bvid)
+      return { committed: true, saved, persisted, transcriptSidecarSaved }
+    })
+    if (!noteCommit.committed) return noteCommit
+    const { saved, persisted, transcriptSidecarSaved } = noteCommit
 
     let finalNote = storeGetNote(store, persisted.id)?.note ?? persisted
     const snapshotSetting = snapshotSettingsOf(config)
@@ -2672,7 +2980,7 @@ export function createOrchestrator(options = {}) {
         }
         for (const warning of snapshotSummary.warnings) addWarning(warnings, warning)
         if (manifest && snapshotSummary.ok) {
-          const attached = attachSnapshotToPersistedNote(finalNote, manifest)
+            const attached = await runSerialized(() => attachSnapshotToPersistedNote(finalNote, manifest))
           if (attached.ok) {
             finalNote = attached.note
             snapshotSummary = { ...snapshotSummary, noteUpdated: true }
@@ -2707,7 +3015,7 @@ export function createOrchestrator(options = {}) {
       reasonCode: 'INCLUDED',
       noteId: finalNote.id,
     }
-    const writtenRecord = recordAssessment(store.paths, record, { now })
+    const writtenRecord = await runSerialized(() => recordAssessment(store.paths, record, { now }))
     if (!writtenRecord.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
     const assessmentRecord = writtenRecord.ok ? writtenRecord.record : record
 
@@ -2716,11 +3024,12 @@ export function createOrchestrator(options = {}) {
       mode: 'live',
       created: true,
       demo: false,
-      provider,
-      model,
-      reasoningEffort: primaryMeta.reasoningEffort ?? null,
+      provider: synthAnswer.provider ?? provider,
+      model: synthAnswer.model ?? model,
+      reasoningEffort: synthAnswer.reasoningEffort ?? primaryMeta.reasoningEffort ?? null,
       teamCollaboration: primaryMeta.teamCollaboration === true,
-      profileFingerprint: primaryMeta.profileFingerprint,
+      profileFingerprint: synthAnswer.profileFingerprint ?? primaryMeta.profileFingerprint,
+      ...(synthAnswer.selfHeal ? { selfHeal: synthAnswer.selfHeal } : {}),
       modelProfiles: profiles,
       noteId: finalNote.id,
       notePath: saved.jsonPath,
@@ -3917,6 +4226,7 @@ export function createOrchestrator(options = {}) {
       title,
       overview,
       claims,
+      signal = null,
     } = {}) {
       const ctx = { ...baseCtx, ...(isPlainObject(runCtx) ? runCtx : {}) }
       const normalized = normalizeRequest(request)
@@ -4001,16 +4311,34 @@ export function createOrchestrator(options = {}) {
       }
       const intent = parseIntent(normalized)
       const briefRequested = brief === true
-      return runSerialized(async () => {
-        try {
-          if (editorialActive) {
+      if (editorialActive) {
+        const runEditorial = async () => {
+          try {
             return await executeEditorial({
               request: normalized,
               intent,
               ctx,
               templateId: normalizedTemplateId,
+              signal,
             })
+          } catch (cause) {
+            return fail('PIPELINE_FAILED', String(cause?.message ?? cause))
           }
+        }
+        // Concurrent calls for the same BVID (and template) share one in-flight run.
+        const bvidMatch = /BV[0-9A-Za-z]{10}/.exec(normalized)
+        const dedupeKey = bvidMatch ? bvidMatch[0] + '|' + (normalizedTemplateId ?? '') : null
+        if (!dedupeKey) return runEditorial()
+        const inflight = inFlightEditorial.get(dedupeKey)
+        if (inflight) return inflight
+        const promise = runEditorial().finally(() => {
+          if (inFlightEditorial.get(dedupeKey) === promise) inFlightEditorial.delete(dedupeKey)
+        })
+        inFlightEditorial.set(dedupeKey, promise)
+        return promise
+      }
+      return runSerialized(async () => {
+        try {
           if (briefRequested) {
             return await executeBrief({ request: normalized, intent, ctx })
           }

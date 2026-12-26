@@ -21,6 +21,31 @@ function causeMessage(cause) {
   return redactSecrets(String(cause?.message ?? cause ?? '未知错误').replace(/\s+/g, ' ').slice(0, 300))
 }
 
+function numericHint(value) {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null
+}
+
+function statusFrom(cause) {
+  const direct = numericHint(cause?.httpStatus ?? cause?.status ?? cause?.statusCode ?? cause?.failure?.status)
+  if (direct && direct >= 100 && direct < 600) return direct
+  const m = /(?:HTTP\s*|^|\s)(\d{3})(?::|\s|$)/i.exec(String(cause?.message ?? cause ?? ''))
+  const n = m ? Number(m[1]) : null
+  return n && n >= 400 && n < 600 ? n : null
+}
+
+function transportHints(source) {
+  const out = {}
+  const status = statusFrom(source)
+  if (status) out.httpStatus = status
+  const code = source?.providerErrorCode ?? source?.failure?.code ?? source?.failure?.type
+  if (typeof code === 'string' && code.trim()) out.providerErrorCode = code.trim().slice(0, 80)
+  const retryAfterMs = numericHint(source?.retryAfterMs ?? source?.failure?.retryAfterMs)
+  if (retryAfterMs) out.retryAfterMs = retryAfterMs
+  else if (numericHint(source?.retryAfter ?? source?.failure?.retryAfter)) out.retryAfterMs = numericHint(source?.retryAfter ?? source?.failure?.retryAfter) * 1000
+  return out
+}
+
 /** A bounded, redacted copy of a structured model failure for caller diagnostics. */
 function safeFailure(value, depth = 0) {
   if (value === null || typeof value === 'boolean' || typeof value === 'number') return value
@@ -78,6 +103,7 @@ export async function streamEditorialModel(ctx, {
       code: timedOut ? 'EDITORIAL_MODEL_TIMEOUT' : signal?.aborted ? 'EDITORIAL_MODEL_ABORTED' : 'EDITORIAL_MODEL_FAILED',
       message: stageNoun(stage) + (timedOut ? '调用超时。' : signal?.aborted ? '调用已取消。' : '调用失败：' + causeMessage(cause)),
       ...base, requestSent: true, usage,
+      ...transportHints(cause),
     }
   } finally {
     clearTimeout(timer)
@@ -91,7 +117,7 @@ export async function streamEditorialModel(ctx, {
       detail = redactSecrets(String(failure.message || failure.code || failure.type || '').trim()).slice(0, 300)
       if (!detail) { try { detail = redactSecrets(JSON.stringify(failure).slice(0, 300)) } catch { detail = '' } }
     } else if (typeof failure === 'string') detail = redactSecrets(failure.slice(0, 300))
-    return { ok: false, code: 'EDITORIAL_MODEL_FAILED', message: stageNoun(stage) + '调用失败' + (detail ? '：' + detail : '。'), failure: safeFailure(failure), ...result }
+    return { ok: false, code: 'EDITORIAL_MODEL_FAILED', message: stageNoun(stage) + '调用失败' + (detail ? '：' + detail : '。'), failure: safeFailure(failure), ...result, ...transportHints({ ...failure, failure }) }
   }
   if (isPlainObject(finish) && finish.kind === 'aborted') {
     return {
