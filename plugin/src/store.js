@@ -45,6 +45,7 @@ import {
   noteMarkdownFile,
   findNoteFiles,
   favouriteNoteDirs,
+  mirrorCollectionIndex,
   resolvePaths,
   sourceFile,
 } from './paths.js'
@@ -812,6 +813,7 @@ export function createStore(options = {}) {
         }
       }
     }
+    syncCollectionNoteIds(next)
     return {
       ok: true,
       note: next,
@@ -1016,6 +1018,59 @@ export function createStore(options = {}) {
       return null
     }
     return null
+  }
+
+  /**
+   * Keep entries[].noteIds in sync when a note is saved with a derived or
+   * explicit collectionIds, so toCollectionSummary().counts.notes and the
+   * favourite sidebar count reflect real placements immediately instead of
+   * waiting for the next collection reconcile. Synchronous throughout.
+   */
+  function syncCollectionNoteIds(note) {
+    const noteId = note && typeof note.id === 'string' ? note.id : ''
+    if (!noteId) return
+    const bvid = isPlainObject(note.source) && typeof note.source.bvid === 'string' ? note.source.bvid : ''
+    const memberIds = new Set(
+      Array.isArray(note.collectionIds) ? note.collectionIds.filter((id) => typeof id === 'string' && id) : [],
+    )
+    let files = []
+    try {
+      files = fs.readdirSync(paths.collectionsDir).filter((name) => name.endsWith('.json')).sort()
+    } catch {
+      return
+    }
+    for (const name of files) {
+      let parsed = null
+      try {
+        parsed = parseCollectionFile(path.join(paths.collectionsDir, name))
+      } catch {
+        continue
+      }
+      if (!isPlainObject(parsed) || !Array.isArray(parsed.entries)) continue
+      const belongs = memberIds.has(parsed.id)
+      let changed = false
+      const entries = parsed.entries.map((entry) => {
+        if (!isPlainObject(entry)) return entry
+        const prior = Array.isArray(entry.noteIds) ? entry.noteIds.filter((id) => typeof id === 'string' && id) : []
+        const linked = prior.includes(noteId)
+        const shouldLink = belongs && bvid !== '' && entry.bvid === bvid
+        if ((shouldLink && linked) || (!shouldLink && !linked)) return entry
+        changed = true
+        const nextIds = shouldLink ? prior.concat(noteId) : prior.filter((id) => id !== noteId)
+        const nextEntry = { ...entry }
+        if (nextIds.length > 0) nextEntry.noteIds = nextIds
+        else delete nextEntry.noteIds
+        return nextEntry
+      })
+      if (!changed) continue
+      try {
+        const saved = saveCollection({ ...parsed, entries }).collection
+        mirrorCollectionIndex(paths, saved)
+      } catch {
+        // Index link update is best-effort after the note and kb.json commit;
+        // the next reconcile_collections will repair any missed link.
+      }
+    }
   }
 
   function saveCollection(collection) {

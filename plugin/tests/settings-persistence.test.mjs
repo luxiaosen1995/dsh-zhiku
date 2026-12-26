@@ -172,3 +172,38 @@ test('editorial.runtime (concurrency + fallbackModels) persists locally across c
   assert.equal(dryOk.ok, true, JSON.stringify(dryOk).slice(0, 300))
   assert.equal(dryOk.dryRun, true)
 })
+
+test('HTTP set_settings patch path (applySettingsPatch) stores and returns editorial.runtime without clobbering sibling fields', async (t) => {
+  const { applySettingsPatch } = await import('../src/settings-patch.js')
+  const { describeSettings } = await import('../src/http.js')
+  const workspacePath = tempDir(t)
+  const localDir = path.join(workspacePath, 'B站笔记', 'local')
+  fs.mkdirSync(localDir, { recursive: true })
+  let settings = { editorial: {} }
+  const saveSettings = async (patch) => {
+    if (patch.editorial) settings.editorial = { ...settings.editorial, ...patch.editorial, runtime: { ...(settings.editorial.runtime || {}), ...(patch.editorial.runtime || {}) } }
+    safeWrite(localDir, settings)
+    return { ok: true, persisted: true, settings }
+  }
+  function safeWrite(dir, obj) {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ schemaVersion: 1, sections: obj }, null, 2), 'utf8')
+  }
+  const fails = []
+  const fail = (code, message, status) => { fails.push({ code, message, status }); const e = new Error(message); e.code = code; throw e }
+
+  // Same payload the settings panel sends.
+  const r1 = await applySettingsPatch({ editorial: { runtime: { fallbackModels: [{ provider: 'p1', model: 'm1', reasoningEffort: 'low' }] } } }, { config: settings, saveSettings, fail, describeSettings })
+  assert.equal(r1.ok, true)
+  assert.equal(r1.settings.editorial.runtime.fallbackModels.length, 1)
+  assert.equal(r1.settings.editorial.runtime.concurrency, 3, 'describeSettings returns full normalized runtime for UI rehydration')
+
+  // Saving only concurrency afterwards must not wipe fallbackModels on disk or in response.
+  const r2 = await applySettingsPatch({ editorial: { runtime: { concurrency: 5 } } }, { config: settings, saveSettings, fail, describeSettings })
+  assert.equal(r2.settings.editorial.runtime.concurrency, 5)
+  assert.equal(r2.settings.editorial.runtime.fallbackModels.length, 1)
+  const disk = JSON.parse(fs.readFileSync(path.join(localDir, 'settings.json'), 'utf8'))
+  assert.equal(disk.sections.editorial.runtime.concurrency, 5)
+  assert.equal(disk.sections.editorial.runtime.fallbackModels[0].model, 'm1')
+  assert.equal(fails.length, 0)
+})
+

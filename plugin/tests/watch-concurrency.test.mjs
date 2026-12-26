@@ -264,3 +264,31 @@ test('getStatus during an unstarted active run never clobbers in-memory progress
   const st = env.readState()
   assert.equal(st.folders.fav_111.knownBvids.length, 2, 'getStatus mid-run must not wipe in-flight knownBvids state')
 })
+
+test('saving runtime.concurrency takes effect on the next runCycle immediately without restarting watch', async (t) => {
+  const list = bvids(8)
+  let nowActive = 0
+  let peakThisRound = 0
+  const config = { editorial: { runtime: { concurrency: 2 } } }
+  const env = makeEnv(t, {
+    list,
+    config,
+    run: async () => {
+      nowActive += 1
+      if (nowActive > peakThisRound) peakThisRound = nowActive
+      await new Promise((r) => setTimeout(r, 15))
+      nowActive -= 1
+      return okNote('ok')
+    }
+  })
+  const r1 = await env.watch.runCycle({ manual: true, limit: 3 })
+  assert.equal(r1.noted.length, 3)
+  assert.equal(peakThisRound, 2, 'first cycle uses initial concurrency 2')
+
+  // Simulate saveSettings merging into the live settings root in place:
+  config.editorial.runtime = { concurrency: 4 }
+  peakThisRound = 0
+  const r2 = await env.watch.runCycle({ manual: true, limit: 5 })
+  assert.equal(r2.noted.length, 5)
+  assert.equal(peakThisRound, 4, 'next cycle immediately picks up saved concurrency 4 without restarting')
+})

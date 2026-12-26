@@ -196,7 +196,7 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
 - **引文修复与失败草稿**：弹幕/评论引文被模型改写时自动对齐到对应 id 的真实原文（或反查正确 id），多余坏旁证只在不影响该主张仍有合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，产出引文全部来自原数据，`web` 档外部来源不放宽也不自动降档；失败草稿保存在 `local/drafts/<bvid>.json` 供抢救，成功生成后自动清理。
 - **死信与手动强制重跑**：硬失败（`retryable:false`）一次、软失败连续 4 次进入死信（`DEAD_LETTER`），不再每轮反复白耗模型时间；传 `forceRetry:true` 立即重跑。取消任务时 `AbortSignal` 一路传到模型流，返回 `stoppedBy:"ABORTED"`，取消的条目不会被记为失败退避。
 
-`editorial.runtime` 可用 `bili_notes.settings` 工具修改并持久化到 `local/settings.json`（即时生效、不重载插件）：
+`editorial.runtime` 可用设置页界面或 `bili_notes.settings` 工具修改并持久化到 `local/settings.json`（即时生效、不重载插件）。设置页入口在「设置 → 笔记操作 → 判断与信源 → 批处理并发与备用模型」折叠卡：支持直接改默认并发数和增删最多 4 条兜底备用模型（提供方/模型/思考等级下拉选择），保存结果与后端 `local/settings.json` 和运行期路由实时一致。笔记保存时也会即时写入对应收藏夹的 `entries[].noteIds` 与文件夹 `index.json` 镜像并同步侧边栏计数，不必等收藏夹对账；打开笔记时的面包屑同样显示真实所属收藏夹。
 
 | 字段 | 默认值 | 范围 | 作用 |
 |---|---|---|---|

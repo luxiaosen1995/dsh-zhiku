@@ -102,7 +102,9 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 - **死信与强制重试**：硬失败（`retryable:false`）或连续 4 次软失败进入死信（`skips` 返回 `DEAD_LETTER`），普通轮询不再反复空耗预算；传 `forceRetry:true` 立即重跑，`dryRun:true` 同样可预览。
 - **取消即停且不记过**：`signal` 贯通到模型流和退避 sleep，`EDITORIAL_MODEL_ABORTED` 不写失败退避、不消耗 `limit`。
 
-`editorial.runtime` 通过 `bili_notes.settings({action:'update', patch:{editorial:{runtime:{...}}}})` 修改并持久化到 `local/settings.json`（不重载插件）：
+`editorial.runtime` 既可使用设置页界面，也可用工具修改，二者均持久化到 `local/settings.json` 并即时生效（不重载插件）。设置页路径：「设置 → 笔记操作 → 判断与信源 → 批处理并发与备用模型」折叠卡：可直接修改默认并发数（1–8），或添加最多 4 条兜底备用模型（下拉选提供方/模型/思考等级，点保存后写盘并回读服务端结果）；保存失败时保留草稿并显示具体原因。
+
+工具修改示例：`bili_notes.settings({action:'update', patch:{editorial:{runtime:{...}}}})`：
 
 | 字段 | 默认 | 范围 | 说明 |
 |---|---|---|---|

@@ -1871,6 +1871,15 @@ return out;`)
     probe: PROBE_EDITORIAL_AI
   },
   {
+    name: 'settings-runtime',
+    label: '设置页批处理并发与备用模型：展开并发输入与两行备用模型下拉，窄屏不横向溢出',
+    theme: 'light',
+    viewports: ['1440x900', '900x800', '390x800'],
+    steps: ['openSettings', 'expandEditorial', 'openRuntimeCard', 'addRuntimeFallback', 'addRuntimeFallback'],
+    expect: ['data-editorial-runtime="true"', 'data-fallback-row="0"', 'data-fallback-row="1"', 'data-setting="runtimeConcurrency"'],
+    probe: P("var out=[];" + 'var d=document.querySelector(\'[data-editorial-runtime]\');out.push(ok(!!d&&d.hasAttribute(\'open\'),\'runtime details card is expanded\'));' + 'var ci=d?d.querySelector(\'input[data-setting]\'):null;out.push(ok(!!ci,\'concurrency input rendered\'));' + 'var rows=d?d.querySelectorAll(\'[data-fallback-row]\'):[];out.push(ok(rows.length===2,\'two fallback rows rendered, got \'+rows.length));' + 'var fits=true;var heightsOk=true;for(var i=0;i<rows.length;i++){var rr=rows[i].getBoundingClientRect();var sels=rows[i].querySelectorAll(\'select\');if(sels.length!==3)fits=false;for(var j=0;j<sels.length;j++){var sr=sels[j].getBoundingClientRect();if(sr.width<20||sr.right>rr.right+2||sr.left<rr.left-2)fits=false;if(sr.height<24)heightsOk=false;}}' + 'out.push(ok(fits,\'three selects per row fit inside card width without overflow\'));out.push(ok(heightsOk,\'all fallback selects are at least 24px tall\'));' + 'return out;')
+  },
+  {
     name: 'settings-note-making-gate',
     label: '设置页：做笔记许可开关位于「笔记操作 → 判断与信源」内层子组顶部',
     theme: 'light',
@@ -2737,6 +2746,11 @@ const STEPS = {
   expandAccountTools: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'account.write')) },
   expandAccountWatch: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'account.watch')) },
   expandEditorial: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'editorial')) },
+  openRuntimeCard: function (runtime) {
+    const handled = runtime.callHandler(function (el) { return el.tag === 'details' && el.props && el.props['data-editorial-runtime'] === 'true' }, 'onToggle', { currentTarget: { open: true } })
+    return handled
+  },
+  addRuntimeFallback: function (runtime) { return runtime.click(byProp('data-setting', 'runtimeFallbackAdd')) },
   expandSnapshotGroup: function (runtime) { return runtime.click(byProp('data-settings-toggle', 'snapshot')) },
   openAccountLogin: function (runtime, ctx) { return runtime.click(byButtonLabel(ctx.t('accountSwitch'))) },
   chooseCookieLogin: function (runtime, ctx) { return runtime.click(byButtonLabel(ctx.t('accountLoginUseCookie'))) },

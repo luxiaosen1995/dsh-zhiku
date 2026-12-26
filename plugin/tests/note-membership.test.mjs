@@ -166,3 +166,33 @@ test('a store without note writes still receives the pending membership updates'
   assert.deepEqual(applied.updatedNotes, [])
   assert.deepEqual(applied.pendingNoteUpdates, plan.noteUpdates)
 })
+
+test('saving a note immediately updates entry noteIds, counts.notes and folder index mirror without reconcile', (t) => {
+  const store = makeStore(t)
+  store.saveCollection(makeCollection('fav_110', '美食', [BVID, 'BV1xx411c7aB']))
+  store.saveCollection(makeCollection('fav_120', 'NAS', ['BV1xx411c7aC']))
+  assert.equal(store.listCollections().find((c) => c.id === 'fav_110').counts.notes, 0)
+
+  const n1 = makeNote('note_link_sync_01', { source: Object.assign({}, FIXTURE.source, { bvid: BVID }) })
+  store.saveNote(n1)
+  const c1 = store.readCollection('fav_110')
+  assert.deepEqual(c1.entries.find((e) => e.bvid === BVID).noteIds, ['note_link_sync_01'])
+  assert.equal(store.listCollections().find((c) => c.id === 'fav_110').counts.notes, 1, 'sidebar count reflects saved note immediately')
+  const mirror = JSON.parse(fs.readFileSync(path.join(store.paths.favoritesDir, 'fav_110', 'index.json'), 'utf8'))
+  assert.deepEqual(mirror.entries.find((e) => e.bvid === BVID).noteIds, ['note_link_sync_01'], 'folder index.json mirror updated')
+
+  // Explicit collectionIds move links the new collection and unlinks the old one.
+  store.saveNote(Object.assign({}, n1, { collectionIds: ['fav_110', 'fav_120'] }))
+  assert.deepEqual(store.readCollection('fav_120').entries[0].noteIds, undefined, 'fav_120 does not contain this bvid so no unrelated entry is polluted')
+  store.saveCollection(makeCollection('fav_120', 'NAS', ['BV1xx411c7aC', BVID]))
+  store.saveNote(Object.assign({}, n1, { collectionIds: ['fav_120'] }))
+  assert.equal(store.readCollection('fav_110').entries[0].noteIds, undefined, 'unlinked from previous collection')
+  assert.deepEqual(store.readCollection('fav_120').entries.find((e) => e.bvid === BVID).noteIds, ['note_link_sync_01'])
+  assert.equal(store.listCollections().find((c) => c.id === 'fav_110').counts.notes, 0)
+  assert.equal(store.listCollections().find((c) => c.id === 'fav_120').counts.notes, 1)
+
+  // Explicit [] (unfiled) removes it from all collections.
+  store.saveNote(Object.assign({}, n1, { collectionIds: [] }))
+  assert.equal(store.listCollections().find((c) => c.id === 'fav_120').counts.notes, 0)
+  assert.equal(fs.existsSync(path.join(store.paths.notesDir, n1.id + '.json')), true)
+})

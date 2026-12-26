@@ -1865,6 +1865,7 @@ window.__ModuleLoader__.load({
       aiEffortFollowHostCurrent: '跟随宿主当前等级', aiEffortFollowHostNamed: '跟随宿主当前等级（{effort}）',
       aiReasoningHelp: '跟随宿主时，判断与成文都沿用宿主当前选择的思考等级；只有选择自定义模型后才能指定思考强度。',
       aiSaveModel: '保存模型设置', aiSaving: '正在保存…', aiModelSaved: '模型设置已保存', aiModelSaveFailed: '保存模型设置失败，原设置未变。', aiChooseModel: '请先选择有可用模型的提供方和模型。',
+      rtSetTitle: '批处理并发与备用模型', rtSetConcurrencyName: '默认并发数', rtSetConcurrencyDesc: '同一收藏夹内同时生成笔记的数量（1–8），保存后立即生效，不修改模型。', rtSetConcurrencyInvalid: '并发数需为 1–8 的整数。', rtSetFallbackName: '兜底备用模型', rtSetFallbackDesc: '主模型持续超时、限流或内容安全拒答时，按顺序切换备用模型继续生成；不修改保存的主模型。最多 4 个，留空则不切换其它模型。', rtSetAddFallback: '添加备用模型', rtSetRemoveFallback: '移除', rtSetEffortFollow: '模型默认思考', rtSetProviderLabel: '备用模型提供方', rtSetModelLabel: '备用模型', rtSetEffortLabel: '备用模型思考等级', rtSetSave: '保存', rtSetSaving: '正在保存…', rtSetSaved: '已保存', rtSetSaveFailed: '保存失败，请重试', rtSetNeedModel: '请为每条备用模型选择提供方和模型。',
       aiTeamHeading: '团队协作（由宿主运行）', aiTeamToggle: '允许该功能使用团队协作', aiTeamAvailableNote: '当前宿主报告团队协作可用；开启后由宿主在任务工作区内运行子任务。',
       aiTeamUnavailable: '当前宿主不可用：{reason}。开关已禁用，不能在这里开启。', aiTeamReasonFallback: '未报告可用的团队运行入口',
       aiTeamSavedInactive: '配置里仍保留开启值，但当前宿主不会运行团队协作，界面不将其显示为已启用。',
@@ -3387,6 +3388,7 @@ window.__ModuleLoader__.load({
       aiEffortFollowHostCurrent: 'Inherit host’s current effort', aiEffortFollowHostNamed: 'Inherit host’s current effort ({effort})',
       aiReasoningHelp: 'On host default, both assessment and synthesis inherit the host’s current reasoning effort. An explicit effort can be chosen only with a custom model.',
       aiSaveModel: 'Save model settings', aiSaving: 'Saving…', aiModelSaved: 'Model settings saved', aiModelSaveFailed: 'Could not save model settings; the previous settings are unchanged.', aiChooseModel: 'Choose a provider and a model it offers first.',
+      rtSetTitle: 'Batch concurrency & fallback models', rtSetConcurrencyName: 'Default concurrency', rtSetConcurrencyDesc: 'How many videos in one folder are turned into notes at once (1–8). Takes effect immediately without changing model settings.', rtSetConcurrencyInvalid: 'Concurrency must be a whole number from 1 to 8.', rtSetFallbackName: 'Fallback models', rtSetFallbackDesc: 'When the primary model keeps timing out, is rate-limited, or refuses for content safety, switch to these models in order. Saved main model settings stay unchanged. Up to 4; empty means no model switch.', rtSetAddFallback: 'Add fallback model', rtSetRemoveFallback: 'Remove', rtSetEffortFollow: 'Model default effort', rtSetProviderLabel: 'Fallback provider', rtSetModelLabel: 'Fallback model', rtSetEffortLabel: 'Fallback effort', rtSetSave: 'Save', rtSetSaving: 'Saving…', rtSetSaved: 'Saved', rtSetSaveFailed: 'Save failed, please retry', rtSetNeedModel: 'Choose a provider and model for every fallback row.',
       aiTeamHeading: 'Team collaboration (run by the host)', aiTeamToggle: 'Allow team collaboration for this feature', aiTeamAvailableNote: 'This host reports team collaboration as available. When enabled, the host runs subtasks inside the task workspace.',
       aiTeamUnavailable: 'Unavailable on this host: {reason}. The switch is disabled and cannot be turned on here.', aiTeamReasonFallback: 'no safe team runner was reported',
       aiTeamSavedInactive: 'The stored configuration still says on, but this host cannot run team collaboration; the UI does not show it as enabled.',
@@ -20957,6 +20959,152 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
     }
 
 
+    function EditorialRuntimeSettings(props) {
+      const t = props.t
+      const api = props.api
+      const initRt = isObject(props.runtime) ? props.runtime : {}
+      const initConc = Number.isInteger(initRt.concurrency) ? initRt.concurrency : 3
+      const [open, setOpen] = useState(false)
+      const [loaded, setLoaded] = useState(false)
+      const [providers, setProviders] = useState([])
+      const [concDraft, setConcDraft] = useState(String(initConc))
+      const [rows, setRows] = useState(() => Array.isArray(initRt.fallbackModels) ? initRt.fallbackModels.map((r) => ({ provider: toText(r.provider, ''), model: toText(r.model, ''), effort: toText(r.reasoningEffort, '') })) : [])
+      const [concBusy, setConcBusy] = useState(false)
+      const [fbBusy, setFbBusy] = useState(false)
+      const [concError, setConcError] = useState('')
+      const [fbError, setFbError] = useState('')
+      const [concOk, setConcOk] = useState(false)
+      const [fbOk, setFbOk] = useState(false)
+      function toggleCard(event) {
+        const nextOpen = Boolean(event && event.currentTarget && event.currentTarget.open)
+        setOpen(nextOpen)
+        if (!nextOpen || loaded || typeof api !== 'function') return
+        setLoaded(true)
+        Promise.resolve(api('get_ai_settings', {})).then((res) => {
+          if (!isObject(res) || res.ok === false) { setLoaded(false); return }
+          const rt = isObject(res.settings) && isObject(res.settings.runtime) ? res.settings.runtime : null
+          if (rt) {
+            if (Number.isInteger(rt.concurrency)) setConcDraft(String(rt.concurrency))
+            if (Array.isArray(rt.fallbackModels)) setRows(rt.fallbackModels.map((r) => ({ provider: toText(r.provider, ''), model: toText(r.model, ''), effort: toText(r.reasoningEffort, '') })))
+          }
+          setProviders(aiProvidersOf(res))
+        }).catch(() => { setLoaded(false) })
+      }
+      function rtOf(res) {
+        return isObject(res) && isObject(res.settings) && isObject(res.settings.editorial) && isObject(res.settings.editorial.runtime) ? res.settings.editorial.runtime : null
+      }
+      function errText(res, fallback) {
+        const e = isObject(res) && isObject(res.error) ? res.error : res
+        return toText(e && e.message, '') || toText(isObject(res) ? res.message : '', '') || fallback
+      }
+      function modelsFor(pid) {
+        const found = providers.filter((x) => x.id === pid)[0]
+        return found && Array.isArray(found.models) ? found.models : []
+      }
+      function effortsFor(pid, mid) {
+        const found = modelsFor(pid).filter((x) => x.id === mid)[0]
+        return found && found.reasoning && Array.isArray(found.reasoning.efforts) ? found.reasoning.efforts : []
+      }
+      async function saveConcurrency() {
+        if (concBusy) return
+        const raw = String(concDraft).trim()
+        if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 8) { setConcError(t('rtSetConcurrencyInvalid')); return }
+        setConcBusy(true); setConcError(''); setConcOk(false)
+        try {
+          const res = await Promise.resolve(api('set_settings', { editorial: { runtime: { concurrency: Number(raw) } } }))
+          const rt = rtOf(res)
+          if (!rt || res.ok === false) { setConcError(errText(res, t('rtSetSaveFailed'))); return }
+          const savedVal = Number.isInteger(rt.concurrency) ? rt.concurrency : Number(raw)
+          setConcDraft(String(savedVal))
+          setConcOk(true)
+        } catch (err) { setConcError(aiErrorText(err, t, t('rtSetSaveFailed'))) } finally { setConcBusy(false) }
+      }
+      function updateRow(index, patch) {
+        setRows(rows.map((r, i) => (i === index ? Object.assign({}, r, patch) : r)))
+        setFbOk(false)
+        setFbError('')
+      }
+      function addRow() {
+        if (fbBusy || rows.length >= 4) return
+        const first = providers.filter((p) => Array.isArray(p.models) && p.models.length > 0)[0]
+        setRows(rows.concat(first ? { provider: first.id, model: first.models[0].id, effort: '' } : { provider: '', model: '', effort: '' }))
+        setFbOk(false); setFbError('')
+      }
+      function removeRow(index) {
+        if (fbBusy) return
+        setRows(rows.filter((_, i) => i !== index))
+        setFbOk(false); setFbError('')
+      }
+      async function saveFallback() {
+        if (fbBusy) return
+        if (rows.some((r) => !r.provider || !r.model)) { setFbError(t('rtSetNeedModel')); return }
+        const payloadRows = rows.map((r) => (r.effort ? { provider: r.provider, model: r.model, reasoningEffort: r.effort } : { provider: r.provider, model: r.model }))
+        setFbBusy(true); setFbError(''); setFbOk(false)
+        try {
+          const res = await Promise.resolve(api('set_settings', { editorial: { runtime: { fallbackModels: payloadRows } } }))
+          const rt = rtOf(res)
+          if (!rt || res.ok === false) { setFbError(errText(res, t('rtSetSaveFailed'))); return }
+          if (Array.isArray(rt.fallbackModels)) setRows(rt.fallbackModels.map((r) => ({ provider: toText(r.provider, ''), model: toText(r.model, ''), effort: toText(r.reasoningEffort, '') })))
+          setFbOk(true)
+        } catch (err) { setFbError(aiErrorText(err, t, t('rtSetSaveFailed'))) } finally { setFbBusy(false) }
+      }
+      function renderRow(r, index) {
+        const pModels = modelsFor(r.provider)
+        const pEfforts = effortsFor(r.provider, r.model)
+        return h('div', { key: 'rt-fb-' + index, 'data-fallback-row': String(index), style: { marginTop: 8, minWidth: 0 } },
+          h('div', { className: 'bn-ai-grid' },
+            h('label', { className: 'bn-ai-field' },
+              h('span', null, t('rtSetProviderLabel')),
+              h('select', { value: r.provider, 'aria-label': t('rtSetProviderLabel') + ' ' + (index + 1), 'data-fallback-provider': String(index), disabled: fbBusy, onChange: (e) => { const v = e.target.value; const m = modelsFor(v)[0]; updateRow(index, { provider: v, model: m ? m.id : '', effort: '' }) } },
+                r.provider && !providers.some((p) => p.id === r.provider) ? h('option', { value: r.provider }, r.provider) : null,
+                providers.map((p) => h('option', { key: p.id, value: p.id }, p.name || p.id))
+              )
+            ),
+            h('label', { className: 'bn-ai-field' },
+              h('span', null, t('rtSetModelLabel')),
+              h('select', { value: r.model, 'aria-label': t('rtSetModelLabel') + ' ' + (index + 1), 'data-fallback-model': String(index), disabled: fbBusy, onChange: (e) => updateRow(index, { model: e.target.value, effort: '' }) },
+                !r.model ? h('option', { value: '' }, t('aiChooseModel')) : null,
+                r.model && !pModels.some((m) => m.id === r.model) ? h('option', { value: r.model }, r.model) : null,
+                pModels.map((m) => h('option', { key: m.id, value: m.id }, m.name || m.id))
+              )
+            ),
+            h('label', { className: 'bn-ai-field' },
+              h('span', null, t('rtSetEffortLabel')),
+              h('select', { value: r.effort, 'aria-label': t('rtSetEffortLabel') + ' ' + (index + 1), 'data-fallback-effort': String(index), disabled: fbBusy, onChange: (e) => updateRow(index, { effort: e.target.value }) },
+                h('option', { value: '' }, t('rtSetEffortFollow')),
+                pEfforts.map((ef) => h('option', { key: ef.id, value: ef.id }, ef.name || ef.id))
+              )
+            ),
+            h('button', { type: 'button', className: 'bn-pg-btn', style: { justifySelf: 'start', whiteSpace: 'nowrap' }, 'data-fallback-remove': String(index), disabled: fbBusy, onClick: () => removeRow(index) }, t('rtSetRemoveFallback'))
+          )
+        )
+      }
+      return h('details', { className: 'bn-set-ai', 'data-editorial-runtime': 'true', open, onToggle: toggleCard },
+        h('summary', null, h('span', null, t('rtSetTitle'))),
+        !open ? null : h('div', { className: 'bn-ai-body' },
+          h('div', { className: 'bn-ai-head' }, h('span', null, t('rtSetConcurrencyName'))),
+          h('p', { className: 'bn-ai-note' }, t('rtSetConcurrencyDesc')),
+          h('div', { className: 'bn-set-threshold-row', style: { flexWrap: 'wrap', marginTop: 6 } },
+            h('span', { className: 'bn-set-num' },
+              h('input', { type: 'number', min: 1, max: 8, step: 1, value: concDraft, 'data-setting': 'runtimeConcurrency', 'aria-label': t('rtSetConcurrencyName'), disabled: concBusy, onChange: (e) => { setConcDraft(toText(e.target.value, '')); setConcError(''); setConcOk(false) } })
+            ),
+            h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'runtimeConcurrencySave', disabled: concBusy, onClick: () => { void saveConcurrency() } }, concBusy ? t('rtSetSaving') : t('rtSetSave')),
+            concOk ? h('span', { className: 'bn-set-saved', role: 'status', 'data-saved': 'runtimeConcurrency' }, t('rtSetSaved')) : null
+          ),
+          concError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-runtime-concurrency-error': 'true' }, concError) : null,
+          h('div', { className: 'bn-ai-head', style: { marginTop: 10 } }, h('span', null, t('rtSetFallbackName'))),
+          h('p', { className: 'bn-ai-note' }, t('rtSetFallbackDesc')),
+          rows.map((r, i) => renderRow(r, i)),
+          h('div', { className: 'bn-ai-actions', style: { marginTop: 8 } },
+            h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'runtimeFallbackAdd', disabled: fbBusy || rows.length >= 4, onClick: addRow }, t('rtSetAddFallback')),
+            h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'runtimeFallbackSave', disabled: fbBusy, onClick: () => { void saveFallback() } }, fbBusy ? t('rtSetSaving') : t('rtSetSave')),
+            fbOk ? h('span', { className: 'bn-set-saved', role: 'status', 'data-saved': 'runtimeFallback' }, t('rtSetSaved')) : null
+          ),
+          fbError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-runtime-fallback-error': 'true' }, fbError) : null
+        )
+      )
+    }
+
     function EditorialSettings(props) {
       const t = props.t
       const settings = isObject(props.settings) ? props.settings : {}
@@ -21107,6 +21255,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
           }, h('span', { 'aria-hidden': true }))
         ),
         h(AiFeatureProfile, { t, api: props.api, feature: 'synthesis', onSave: props.onSave }),
+        h(EditorialRuntimeSettings, { t, api: props.api, runtime: settings.runtime }),
         h('div', { className: 'bn-set-editorial-block', 'data-tier-disabled': synthesisEnabled ? 'false' : 'true' },
           h('div', { className: 'bn-set-tier-head' },
             h('b', null, t('pbiEditorialTierLabel')),
@@ -22878,7 +23027,7 @@ function pbiState(props) {
         return found ? (found.title || id) : id
       }
       const readOrigin = normalizeReadOrigin(ui.readOrigin)
-      const readCollectionId = ui.page === 'read' ? readOrigin.libraryCollectionId : null
+      const readCollectionId = ui.page === 'read' ? (readOrigin.libraryCollectionId || (note && Array.isArray(note.collectionIds) ? note.collectionIds[0] : null) || null) : null
       const kbRootCrumb = { key: 'kb', label: t('pbiNavKb'), go: 'kb', crumb: 'kb' }
       const sourceCrumb = { key: 'source', label: primarySourceTitle, go: 'library', crumb: 'library', sourceId: primarySource.id }
       const libraryCrumb = { key: 'library', label: t('pbiNavLibrary'), go: 'library', crumb: 'library', scope: 'all' }

@@ -4375,6 +4375,95 @@ await test('设置 · 判断与信源: 阈值失焦不提交，非法值拦截�
   eq(x.runtime.errors.length, 0, 'no runtime errors during threshold save sequence')
 })
 
+await test('设置 · 批处理并发与备用模型: 懒加载目录、并发校验保存、备用模型增删改、失败保留草稿与错误就地显示', async () => {
+  let serverRt = { concurrency: 3, modelTimeoutRetries: 2, validationRetries: 2, retryBackoffMs: 3000, circuitBreakerThreshold: 3, circuitBreakerCooldownMs: 180000, fallbackModels: [] }
+  let rejectNextFallback = false
+  let aiCalls = 0
+  const providers = [
+    { id: 'magpie', name: 'magpie', models: [{ id: 'qwenwork/deepseek-flash', name: 'DS Flash', reasoning: { efforts: [{ id: 'low' }, { id: 'max' }] } }] },
+    { id: 'qwen-token-plan-cn', name: 'Qwen Plan', models: [{ id: 'deepseek-v4.1-flash-1214', name: 'Flash 1214', reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }] }
+  ]
+  const x = await fresh({
+    ui: { page: 'settings' },
+    api: async (action, payload) => {
+      if (action === 'get_ai_settings') {
+        aiCalls += 1
+        return { __handled: true, value: { ok: true, settings: { runtime: serverRt }, providers, hostDefault: { provider: 'magpie', model: 'qwenwork/deepseek-flash' } } }
+      }
+      if (action === 'set_settings' && payload && payload.editorial && payload.editorial.runtime) {
+        const rp = payload.editorial.runtime
+        if (rejectNextFallback && Array.isArray(rp.fallbackModels)) {
+          rejectNextFallback = false
+          return { __handled: true, value: { ok: false, error: { code: 'INVALID_EFFORT', message: '备用模型思考等级不被支持' } } }
+        }
+        serverRt = Object.assign({}, serverRt, rp)
+        return { __handled: true, value: { ok: true, persisted: true, settings: { editorial: { runtime: serverRt } } } }
+      }
+      return null
+    }
+  })
+  await x.runtime.settle(x.root)
+  await click(x, by('data-settings-toggle', 'editorial'), 'expand editorial')
+  await x.runtime.settle(x.root)
+  eq(aiCalls, 0, 'runtime card does not fetch catalog before expanding')
+  const cardPred = (el) => el.tag === 'details' && el.props['data-editorial-runtime'] === 'true'
+  const handledToggle = x.runtime.callHandler(cardPred, 'onToggle', { currentTarget: { open: true }, target: { open: true } })
+  assert(handledToggle, 'runtime card toggle handler exists')
+  await x.runtime.settle(x.root)
+  await pause(15)
+  await x.runtime.settle(x.root)
+  eq(aiCalls, 1, 'expanding runtime card loads catalog once')
+
+  const concPred = (el) => el.tag === 'input' && el.props['data-setting'] === 'runtimeConcurrency'
+  await change(x, concPred, '99', 'invalid concurrency')
+  await click(x, by('data-setting', 'runtimeConcurrencySave'), 'save invalid concurrency')
+  await x.runtime.settle(x.root)
+  eq(callsOf(x, 'set_settings').filter((c) => c.payload.editorial && c.payload.editorial.runtime).length, 0, 'invalid concurrency sends no request')
+  assert(x.runtime.elements().some((el) => el.props && el.props['data-runtime-concurrency-error'] === 'true'), 'concurrency error shown inline')
+
+  await change(x, concPred, '5', 'valid concurrency')
+  await click(x, by('data-setting', 'runtimeConcurrencySave'), 'save concurrency 5')
+  await pause(10)
+  await x.runtime.settle(x.root)
+  eq(serverRt.concurrency, 5, 'server runtime concurrency persisted as 5')
+  assert(x.runtime.elements().some((el) => el.props && el.props['data-saved'] === 'runtimeConcurrency'), 'concurrency saved indicator shown')
+
+  await click(x, by('data-setting', 'runtimeFallbackAdd'), 'add fallback row')
+  await x.runtime.settle(x.root)
+  assert(x.runtime.elements().some((el) => el.props && el.props['data-fallback-row'] === '0'), 'fallback row 0 rendered')
+  const selAttr = (name, val) => (el) => el.tag === 'select' && el.props[name] === val
+  await change(x, selAttr('data-fallback-provider', '0'), 'qwen-token-plan-cn', 'choose fallback provider')
+  await change(x, selAttr('data-fallback-effort', '0'), 'low', 'choose fallback effort')
+  await x.runtime.settle(x.root)
+
+  // Trigger server rejection once and verify draft preserved + error visible.
+  rejectNextFallback = true
+  await click(x, by('data-setting', 'runtimeFallbackSave'), 'save fallback rejected')
+  await pause(10)
+  await x.runtime.settle(x.root)
+  eq(serverRt.fallbackModels.length, 0, 'rejected fallback did not overwrite server value')
+  const fbErr = x.runtime.elements().find((el) => el.props && el.props['data-runtime-fallback-error'] === 'true')
+  assert(fbErr && textOf(fbErr.children).indexOf('备用模型思考等级不被支持') >= 0, 'server rejection reason shown inline')
+  const effortSel = x.runtime.elements().find(selAttr('data-fallback-effort', '0'))
+  eq(effortSel.props.value, 'low', 'draft fallback effort preserved after failure')
+
+  await click(x, by('data-setting', 'runtimeFallbackSave'), 'retry save fallback')
+  await pause(10)
+  await x.runtime.settle(x.root)
+  eq(JSON.stringify(serverRt.fallbackModels), JSON.stringify([{ provider: 'qwen-token-plan-cn', model: 'deepseek-v4.1-flash-1214', reasoningEffort: 'low' }]), 'fallback route persisted exactly')
+  assert(x.runtime.elements().some((el) => el.props && el.props['data-saved'] === 'runtimeFallback'), 'fallback saved indicator shown')
+
+  // Remove row and save empty list (clears fallback back to off).
+  await click(x, by('data-fallback-remove', '0'), 'remove fallback row')
+  await x.runtime.settle(x.root)
+  await click(x, by('data-setting', 'runtimeFallbackSave'), 'save empty fallback list')
+  await pause(10)
+  await x.runtime.settle(x.root)
+  eq(JSON.stringify(serverRt.fallbackModels), JSON.stringify([]), 'empty fallback list saved')
+  eq(serverRt.concurrency, 5, 'saving fallback list preserves concurrency setting')
+  eq(x.runtime.errors.length, 0, 'no runtime errors in concurrency/fallback flow')
+})
+
 await test('Toast · 关闭: 新提示带可点关闭按钮与无障碍名称；关闭后消失，下一次提示仍正常工作', async () => {
   const x = await fresh({ ui: { page: 'settings' } })
   await x.runtime.settle(x.root)
