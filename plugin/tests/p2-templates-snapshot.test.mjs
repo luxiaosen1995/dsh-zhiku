@@ -319,7 +319,7 @@ test('P2 bootstrap exposes templates, snapshots and settings; set_settings valid
   assert.equal(boot.body.ok, true)
   const data = boot.body.data
   assert.equal(Array.isArray(data.templates), true)
-  assert.equal(data.templates.length, 5)
+  assert.equal(data.templates.length, DEFAULT_TEMPLATE_IDS.length)
   assert.equal(typeof data.settings, 'object')
   assert.equal(data.settings.receiptDefaultOpen, true)
   assert.equal(data.settings.chatDefaultOpen, true)
@@ -498,7 +498,7 @@ test('P2 bili_notes.templates tool lists, reads, writes and refuses invalid inpu
 
   const listed = await tool.execute({ action: 'list' })
   assert.equal(listed.ok, true, JSON.stringify(listed))
-  assert.equal(listed.templates.length, 5)
+  assert.equal(listed.templates.length, DEFAULT_TEMPLATE_IDS.length)
 
   const read = await tool.execute({ action: 'read', id: 'cornell' })
   assert.equal(read.ok, true)

@@ -1192,6 +1192,24 @@ export function createWatch(options = {}) {
         ? () => new Date()
         : () => nowOption
   const sleep = options.sleep ?? defaultSleep
+  // Between-item pacing must not delay cancellation: when the caller's tool
+  // signal aborts, resolve the pause immediately so the cycle can release its
+  // run lock and persist partial progress instead of lingering as an orphan.
+  function sleepUnlessAborted(ms, signal) {
+    if (!signal || typeof signal.addEventListener !== 'function') return sleep(ms)
+    if (signal.aborted) return Promise.resolve()
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        try { signal.removeEventListener('abort', finish) } catch { /* ignore */ }
+        resolve()
+      }
+      signal.addEventListener('abort', finish, { once: true })
+      Promise.resolve(sleep(ms)).then(finish, finish)
+    })
+  }
   const random = typeof options.random === 'function' ? options.random : Math.random
   const logger = isPlainObject(options.logger) ? options.logger : null
   // Timer injection keeps scheduled-grid tests deterministic without waiting
@@ -2061,6 +2079,14 @@ export function createWatch(options = {}) {
     // caller explicitly passes refresh:true, and even then it writes nothing.
     const refresh = options.refresh === true
     const { folderIds, mode, limit } = options
+    // Optional cooperative limits for long agent-driven batches. A time budget
+    // stops before starting another video (never mid-request) and returns the
+    // partial result with stoppedBy:'TIME_BUDGET'; an aborted caller signal
+    // releases the run lock with stoppedBy:'ABORTED'. Both leave completed
+    // progress persisted, so calling poll again resumes the remaining videos.
+    const maxDurationMs = Number.isFinite(options.maxDurationMs) && options.maxDurationMs > 0 ? Math.floor(options.maxDurationMs) : null
+    const signal = options.signal && typeof options.signal === 'object' ? options.signal : null
+    const abortRequested = () => signal?.aborted === true
     if (running) {
       return {
         ok: false,
@@ -2090,6 +2116,8 @@ export function createWatch(options = {}) {
 
     const startedDate = nowDate()
     const startedAt = startedDate.toISOString()
+    const deadlineAt = maxDurationMs === null ? null : startedDate.getTime() + maxDurationMs
+    const budgetExhausted = () => deadlineAt !== null && nowMs() >= deadlineAt
     running = true
     activeKind = manual ? 'manual' : 'auto'
     const noted = []
@@ -2119,6 +2147,8 @@ export function createWatch(options = {}) {
     try {
       for (const folder of selection.folders) {
         if (stoppedBy) break
+        if (abortRequested()) { stoppedBy = 'ABORTED'; break }
+        if (budgetExhausted()) { stoppedBy = 'TIME_BUDGET'; break }
         // Only an explicit refresh request reads the account here. Scheduled
         // and default manual cycles use the already-synced local indexes;
         // there is no hidden TTL reconcile inside polling any more.
@@ -2254,6 +2284,8 @@ export function createWatch(options = {}) {
         let folderRemaining = plan.cap
         for (const entry of plan.runnable) {
           if (stoppedBy) break
+          if (abortRequested()) { stoppedBy = 'ABORTED'; break }
+          if (budgetExhausted()) { stoppedBy = 'TIME_BUDGET'; break }
           const bvid = entry.bvid
           if (succeeded.has(bvid)) {
             skipped.push({ bvid, reason: 'DUPLICATE_IN_CYCLE', sourceId: folder.sourceId })
@@ -2383,7 +2415,7 @@ export function createWatch(options = {}) {
           if (!stoppedBy) {
             // 2-5s jitter between generations so a burst never looks synthetic.
             const delay = 2000 + Math.floor(random() * 3000)
-            await sleep(delay)
+            await sleepUnlessAborted(delay, signal)
           }
         }
         folderState.lastRunAt = isoOf(nowDate())

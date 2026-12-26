@@ -532,7 +532,7 @@ test('template defaults are complete editable plain text and render with a singl
   assert.equal(built.ok, true, JSON.stringify(built))
   assert.equal(built.prompt.startsWith('当前档位：basic（视频信息与字幕/转写）\n<evidence>\n'), true)
   assert.equal(built.prompt.endsWith('\n</evidence>'), true)
-  assert.equal(built.system.includes('≥75 分才算值得'), true)
+  assert.equal(built.system.includes('≥75 分为值得'), true)
   assert.equal(built.system.includes('联网档'), false)
   const marker = '<evidence>\n'
   const json = built.prompt.slice(built.prompt.indexOf(marker) + marker.length, -'\n</evidence>'.length)
@@ -554,7 +554,7 @@ test('custom templates interpolate allowed variables once and keep literal user 
   const a = renderEditorialPrompt('assessment', settings, SAMPLE_PACK, { tier: 'web', threshold: 0, retryErrors: ['score: 超范围', 'reasons: 空'] })
   assert.equal(a.ok, true, JSON.stringify(a))
   assert.equal(a.system.startsWith('系统 0 / web / '), true)
-  assert.equal(a.system.includes('联网档评分时，请把搜索到的外部资料纳入论据质量'), true)
+  assert.equal(a.system.includes('联网档评分时，把本次实际搜到并读过的外部资料作为事实核查参考'), true)
   assert.equal(a.prompt.includes('重试=上次输出未通过校验，请修正：score: 超范围；reasons: 空'), true)
   assert.equal(a.prompt.includes('证据={"video":'), true, 'the outer evidence placeholder is replaced by raw JSON')
   assert.equal(a.prompt.split('{{evidenceJson}}').length - 1, 1, 'the only remaining literal comes from the quoted video title, proving single-pass interpolation')

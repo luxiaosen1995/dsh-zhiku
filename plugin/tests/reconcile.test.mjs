@@ -119,14 +119,22 @@ test('planReconcile maps multi-membership and note moves deterministically', () 
     [NOTE_B]: ['fav_100', 'fav_200'],
     [NOTE_C]: ['fav_400'],
   })
+  // None of the fixture notes records collectionIds: legacy notes count as
+  // unplaced (they physically live in shared notes/), never as already placed
+  // merely because a local folder contains their bvid.
   assert.deepEqual(plan.moves, [
-    { noteId: NOTE_B, from: 'fav_200', to: 'fav_100' },
+    { noteId: NOTE_A, from: null, to: 'fav_100' },
+    { noteId: NOTE_B, from: null, to: 'fav_100' },
     { noteId: NOTE_C, from: null, to: 'fav_400' },
   ])
   const changeA = plan.membershipChanges.find((row) => row.noteId === NOTE_A)
-  assert.deepEqual(changeA.from, ['fav_100', 'fav_300'])
+  assert.deepEqual(changeA.from, [])
   assert.deepEqual(changeA.to, ['fav_100'])
-  assert.deepEqual(plan.noteUpdates, plan.membershipChanges.map((row) => ({ noteId: row.noteId, collectionIds: row.to })))
+  assert.deepEqual(plan.noteUpdates, [
+    { noteId: NOTE_A, collectionIds: ['fav_100'] },
+    { noteId: NOTE_B, collectionIds: ['fav_100', 'fav_200'] },
+    { noteId: NOTE_C, collectionIds: ['fav_400'] },
+  ])
 
   // Explicit prior collectionIds on the note take precedence.
   const explicit = planReconcile({
@@ -157,11 +165,16 @@ test('archive is idempotent and unarchive clears archivedAt', () => {
   const first = planReconcile({ ...fixtureInput(), snapshotComplete: true })
   assert.deepEqual(first.archived, ['fav_300'])
 
-  // Feeding the archived plan back in does not re-archive or bump the stamp.
+  // Feeding the archived plan back in (with the note updates applied) does not
+  // re-archive or bump the stamp.
+  const persistedNotes = fixtureInput().notes.map((note) => ({
+    ...note,
+    collectionIds: first.noteMemberships[note.id] ?? [],
+  }))
   const again = planReconcile({
     collections: first.collections,
     incoming: fixtureInput().incoming,
-    notes: fixtureInput().notes,
+    notes: persistedNotes,
     snapshotComplete: true,
     now: '2026-12-17T00:00:00.000Z',
   })
@@ -169,6 +182,7 @@ test('archive is idempotent and unarchive clears archivedAt', () => {
   assert.deepEqual(again.created, [])
   assert.deepEqual(again.renamed, [])
   assert.deepEqual(again.moves, [])
+  assert.deepEqual(again.noteUpdates, [])
   assert.equal(again.collections.find((row) => row.id === 'fav_300').local.archivedAt, NOW)
   assert.deepEqual(again.noteMemberships, first.noteMemberships)
 
@@ -224,11 +238,16 @@ test('planReconcile is deterministic, pure and tolerant of bad input', () => {
   assert.deepEqual(first, second)
   assert.deepEqual(input, before)
 
-  // Applying the plan and reconciling again is stable (no further changes).
+  // Applying the plan and reconciling again is stable (no further changes);
+  // applying means persisting the planned note membership back onto the notes.
+  const persistedNotes = input.notes.map((note) => ({
+    ...note,
+    collectionIds: first.noteMemberships[note.id] ?? [],
+  }))
   const next = planReconcile({
     collections: first.collections,
     incoming: input.incoming,
-    notes: input.notes,
+    notes: persistedNotes,
     snapshotComplete: true,
     now: '2026-12-18T00:00:00.000Z',
   })
@@ -237,6 +256,7 @@ test('planReconcile is deterministic, pure and tolerant of bad input', () => {
   assert.deepEqual(next.archived, [])
   assert.deepEqual(next.unarchived, [])
   assert.deepEqual(next.moves, [])
+  assert.deepEqual(next.noteUpdates, [])
   assert.deepEqual(next.noteMemberships, first.noteMemberships)
   assert.deepEqual(next.entriesToIndex, first.entriesToIndex)
 

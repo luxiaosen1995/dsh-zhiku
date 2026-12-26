@@ -108,19 +108,6 @@ function collectionContentKey(collection) {
   })
 }
 
-function originalCollectionIdsFor(bvid, localList) {
-  if (!bvid) return []
-  const ids = []
-  for (const collection of localList) {
-    if (typeof collection.id !== 'string' || !collection.id) continue
-    if (!Array.isArray(collection.entries)) continue
-    if (collection.entries.some((entry) => isPlainObject(entry) && entry.bvid === bvid)) {
-      ids.push(collection.id)
-    }
-  }
-  return ids
-}
-
 /**
  * Compute a reconciliation plan. Pure: no disk access, no mutation of inputs.
  *
@@ -287,9 +274,16 @@ export function planReconcile(input = {}) {
       }
     }
     noteMemberships[note.id] = ids
+    // Only a recorded membership is a prior. Legacy notes written before the
+    // field existed live in the shared notes/ directory (the store only
+    // relocates a note from its collectionIds), so inferring a prior from the
+    // local favourite entries hid the missing placement from reconciliation:
+    // the move and the note update were never planned. Treat a missing field
+    // as "not placed yet" so the first reconcile writes collectionIds and the
+    // store moves the note into its folder.
     const priorRaw = Array.isArray(note.collectionIds)
       ? note.collectionIds.filter((id) => typeof id === 'string' && id)
-      : originalCollectionIdsFor(bvid, localList)
+      : []
     const before = [...new Set(priorRaw)]
     if (before.join('|') !== ids.join('|')) {
       membershipChanges.push({ noteId: note.id, from: before, to: ids })
@@ -322,11 +316,13 @@ export function planReconcile(input = {}) {
 }
 
 /**
- * Apply the collection part of a plan through an existing store
- * (`getCollection` / `saveCollection`). Only created/renamed/updated/archived/
- * unarchived collections are written. Note file relocation is intentionally
- * left for the P6 store integration (it needs full note documents); the
- * per-note plan is returned as `pendingNoteUpdates`.
+ * Apply a reconcile plan through an existing store. Only created/renamed/
+ * updated/archived/unarchived collections are written. Each `plan.noteUpdates`
+ * entry is saved back to the note (`store.saveNote(..., { version: false })`),
+ * which writes the note's collectionIds and relocates its JSON/Markdown into
+ * the owning favourite folder (or back to shared notes/). Entries whose note
+ * cannot be read yet stay in `pendingNoteUpdates`; failed writes are reported
+ * in `errors` and stay pending for a retry.
  */
 export function applyReconcile(store, plan, { now } = {}) {
   if (!store || typeof store.saveCollection !== 'function') {
@@ -359,11 +355,52 @@ export function applyReconcile(store, plan, { now } = {}) {
       })
     }
   }
+  // Membership follows the reconciled collections: write the note's new
+  // collectionIds through the store, which also relocates its JSON/Markdown to
+  // the owning favourite folder (or back to the shared notes directory).
+  // Stores that cannot save notes still receive the untouched plan as pending
+  // updates; a failed note write is reported and stays pending for retry.
+  const updatedNotes = []
+  const pendingNoteUpdates = []
+  const noteUpdates = Array.isArray(plan.noteUpdates) ? plan.noteUpdates : []
+  if (noteUpdates.length > 0) {
+    if (typeof store.getNote !== 'function' || typeof store.saveNote !== 'function') {
+      pendingNoteUpdates.push(...noteUpdates)
+    } else {
+      for (const update of noteUpdates) {
+        if (!isPlainObject(update) || typeof update.noteId !== 'string' || !Array.isArray(update.collectionIds)) {
+          errors.push({
+            noteId: update?.noteId ?? null,
+            code: 'INVALID_NOTE_MEMBERSHIP_UPDATE',
+            message: 'note membership update needs noteId and a collectionIds array',
+          })
+          continue
+        }
+        const collectionIds = update.collectionIds.filter((id) => typeof id === 'string' && id)
+        try {
+          const note = store.getNote(update.noteId)
+          if (!note || !isPlainObject(note)) {
+            pendingNoteUpdates.push(update)
+            continue
+          }
+          store.saveNote({ ...note, collectionIds }, { version: false })
+          updatedNotes.push({ noteId: update.noteId, collectionIds })
+        } catch (cause) {
+          errors.push({
+            noteId: update.noteId,
+            code: cause && typeof cause.code === 'string' ? cause.code : 'NOTE_MEMBERSHIP_UPDATE_FAILED',
+            message: cause instanceof Error ? cause.message : String(cause),
+          })
+          pendingNoteUpdates.push(update)
+        }
+      }
+    }
+  }
   return {
     ok: errors.length === 0,
     savedCollections,
-    updatedNotes: [],
-    pendingNoteUpdates: Array.isArray(plan.noteUpdates) ? plan.noteUpdates : [],
+    updatedNotes,
+    pendingNoteUpdates,
     errors,
     at: resolveNowIso(now),
   }

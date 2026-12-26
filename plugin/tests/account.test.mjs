@@ -26,7 +26,7 @@ import {
 } from '../src/bili-account.js'
 import { COLLECTION_SCHEMA_VERSION } from '../src/collections.js'
 import { createStore } from '../src/store.js'
-import { resolvePaths } from '../src/paths.js'
+import { collectionDirFor, resolvePaths } from '../src/paths.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FIXED_NOW = () => new Date('2026-12-10T06:00:00.000Z')
@@ -1585,8 +1585,16 @@ test('syncFavorites merges into the temp store and preserves noteIds and local f
 
   assert.equal(store.readCollection('fav_999').title, '本地独有收藏夹')
 
-  // Canonical note and media bytes are untouched; the note still lists.
-  assert.equal(fs.existsSync(path.join(store.paths.notesDir, `${note.id}.json`)), true)
+  // Reconciliation now writes the missing note membership and relocates the
+  // one canonical note into its first favourite folder (fav_111); no copy is
+  // left in shared notes/. Media bytes are untouched and the note still lists.
+  const relocatedDir = path.join(collectionDirFor(store.paths, store.readCollection('fav_111')), 'notes')
+  assert.equal(path.resolve(store.noteLocation(note.id).dir), path.resolve(relocatedDir))
+  assert.equal(fs.existsSync(path.join(relocatedDir, `${note.id}.json`)), true)
+  assert.equal(fs.existsSync(path.join(relocatedDir, `${note.id}.md`)), true)
+  assert.equal(fs.existsSync(path.join(store.paths.notesDir, `${note.id}.json`)), false)
+  assert.deepEqual(store.getNote(note.id).collectionIds, ['fav_111', 'fav_222'])
+  assert.deepEqual(store.readCollection('fav_222').entries[0].noteIds, [note.id])
   assert.equal(fs.readFileSync(mediaFile, 'utf8'), 'cached-media-bytes')
   assert.deepEqual(store.listNotes().map((entry) => entry.id), [note.id])
   assert.equal(

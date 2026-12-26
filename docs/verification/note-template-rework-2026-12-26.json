@@ -1,0 +1,231 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.0",
+  "evidenceKind": "note-template-rework-verification-and-local-install",
+  "recordedOn": "2026-12-26",
+  "recordedAt": "2026-12-26T01:55:00+08:00",
+  "status": "templates reworked, verify 6/6 + typecheck green, user data upgraded, local unreleased tarball installed in desktop profile and byte-verified; no GitHub push or Release",
+  "userRequest": "知库笔记太精简、太照搬原话，教程类视频漏掉了大量步骤和细节。要求调研多种类型笔记和别人的模板，重做模板；烹饪做法型（recipe）暂时保持原样；交付代码、测试验证、打包安装与汇报。",
+  "diagnosis": {
+    "collectionVideos": 1208,
+    "noteTemplatesBefore": 5,
+    "installedTemplatesMatchedOldDefaults": true,
+    "existingNote": "note_my389xtx_q37dpb: template:'tutorial' (legacy alias) + templateId:'opinion'; templateData had only thesis/arguments(5)/counter/pending/questions; the Cloudflare Pages tutorial lost its actionable steps",
+    "rootCauses": [
+      "旧提示词把条数上限写死：拆解型论证 3–5 条、时间轴 3–5 个时刻、评测优缺点各至多 3 条、康奈尔线索最多 6 条，把简略当成纪律",
+      "教程/实操内容没有可承载步骤、预期结果、失败信号的字段，只能套用为菜谱写的做法型",
+      "客户端只认识 5 个硬编码模板；review 的 {pros,cons} 被按 .left/.right 读取导致优缺点丢失；opinion 的 background/boundaries/questions、timeline 的 takeaways/links 无渲染位置",
+      "旧 seedDefaultTemplates 只升级 recipe，未改动的内置模板改版不会下发"
+    ],
+    "research": "公开笔记法（康奈尔、Zettelkasten、渐进式总结、费曼、SQ3R、Q/E/C、Diátaxis 等）与 19 个收藏夹的标题分布；调研结论已吸收到模板字段：教程写到能照做，论证写到能复述，评测写到能决策，复盘写到能迁移。"
+  },
+  "code": {
+    "newFiles": [
+      "plugin/src/template-prompts.js",
+      "plugin/tests/fixtures/legacy-builtins-v1/"
+    ],
+    "changedFiles": [
+      "plugin/src/templates.js",
+      "plugin/src/compose.js",
+      "plugin/src/editorial-prompts.js",
+      "plugin/src/orchestrator.js",
+      "plugin/src/note-export.js",
+      "plugin/client.js",
+      "plugin/tests/templates.test.mjs",
+      "plugin/tests/pipeline.test.mjs",
+      "plugin/tests/editorial.test.mjs",
+      "plugin/tests/export.test.mjs",
+      "plugin/tests/client-smoke.mjs",
+      "plugin/tests/interaction-smoke.mjs",
+      "plugin/tests/browser-smoke/pages.mjs",
+      "plugin/tests/p2-templates-snapshot.test.mjs",
+      "README.md",
+      "plugin/README.md",
+      "CHANGELOG.md"
+    ],
+    "builtInTemplates": [
+      {
+        "id": "recipe",
+        "name": "做法型",
+        "status": "frozen byte-identical; version sha256:61888f3d8dd00846c126605e5f327beab3da625fff59ecbe2a934ce12729ecee; promptDigest sha256:133261e0f4a6a0d56122897778e5e72893f4d99a9262f54263967d65e4ec7406"
+      },
+      {
+        "id": "tutorial",
+        "name": "教程型",
+        "status": "new; no small step cap; steps have title/text/detail"
+      },
+      {
+        "id": "opinion",
+        "name": "拆解型",
+        "status": "reworked; background/boundaries added; argument cap removed"
+      },
+      {
+        "id": "review",
+        "name": "评测型",
+        "status": "reworked; alternatives added; proscons {pros,cons} rendered in dedicated groups"
+      },
+      {
+        "id": "cornell",
+        "name": "康奈尔式",
+        "status": "reworked; required notes, cues/excerpts/terms/doubts"
+      },
+      {
+        "id": "timeline",
+        "name": "时间轴型",
+        "status": "reworked; takeaways/links added; moment cap removed"
+      },
+      {
+        "id": "experience",
+        "name": "复盘型",
+        "status": "new; background/approach/decisions/results/pitfalls/lessons/questions"
+      }
+    ],
+    "templateSelection": "未显式指定 templateId 时，成文提示词列出全部内置模板填写说明并由模型选择体裁；关键词只给推荐值；显式指定或自定义模板仍强制单一模板。orchestrator 在 askJson 重试循环里按模型所选模板 validateTemplateData，字段错误/不存在 claimId/缺必填会带错重试（最多 3 次）。",
+    "upgradePolicy": "旧未改动内置 opinion/review/cornell/timeline（旧 version + promptDigest 同时匹配）原地升级并先备份到 templates/.history；改过的模板保持原样；tutorial/experience 自动新建；recipe 保持原样。",
+    "reapplyBoundary": "模板页「套用到当前笔记」仍只对 recipe 生成确定性内容；其他模板需要模型撰写 thesis/outcome/summary 等，不允许用 claims 伪造，保持后端拒绝（既有契约未改）。"
+  },
+  "verification": {
+    "command": "npm run verify (node plugin/scripts/verify.mjs && npm run typecheck)",
+    "exitCode": 0,
+    "verifyGate": "6/6 全绿",
+    "unitContracts": {
+      "pass": 754,
+      "fail": 0,
+      "skipped": 0
+    },
+    "clientSmoke": "PASS (i18n keys 1630)",
+    "interactionSmoke": "129 pass / 0 fail",
+    "browserSmoke": {
+      "chrome": "157.0.8103.38",
+      "pass": 134,
+      "fail": 0,
+      "pageSkip": 0,
+      "keyboardOnlySkipped": 9,
+      "note": "browser probes updated from 5 to 7 editable/applicable template cards; keyboard-only static items skipped and not counted as passes"
+    },
+    "typecheck": "tsc -p tsconfig.json exit 0 (no diagnostics)",
+    "clientSize": {
+      "bytes": 1535749,
+      "budgetBytes": 1572864,
+      "remainingBytes": 37115,
+      "mib": 1.465,
+      "sha256": "66d22c9dacd158615d5145283fe8902eb21c55ffac06fc21b6bb4d926fcef150",
+      "note": "budget unchanged at 1.5 MiB; no CSS added, existing classes reused"
+    },
+    "newTestCoverage": [
+      "recipe JSON/prompt fingerprints frozen; tutorial/experience present; small caps removed; depth guidance present",
+      "old untouched built-ins auto-upgrade with .history backups; user-modified pairs stay; idempotent second seed",
+      "detectTemplateId routing incl. Cloudflare tutorial, explainer, review, business recap, recipe, no-match",
+      "editorial: model sees every built-in guide, picks tutorial and its templateData validates and saves; model overrides keyword recommendation; invalid claimId triggers corrective retry (3 model calls)",
+      "client: 7-template buildTemplateModel shape; sections/blocks/reminders/pros-cons; real reader renders each template headings in order; legacy cornell and {left,right} compatibility",
+      "export: tutorial/opinion/review/cornell/timeline/experience list detail and two-column detail are preserved"
+    ],
+    "notVerified": [
+      "未真实调用计费模型；模型选模板与成文质量由注入的假模型流与人工模拟样例验证，不证明某个模型此刻可用或输出质量",
+      "真实桌面界面未重新截图；新模板阅读/模板页由 Chrome 合成夹具 browser-smoke 与 Node 渲染断言覆盖",
+      "模板页重新套用到非 recipe 模板仍按既有契约拒绝，未新增该功能"
+    ]
+  },
+  "simulatedTutorialSample": {
+    "disclaimer": "人工模拟样例：按新教程型提示词与真实 Cloudflare Pages 视频字幕人工整理，用于验证字段、校验、渲染与导出；不是真实模型输出，不是真实生成记录。",
+    "sampleFile": "docs/verification/template-samples/simulated-tutorial-cloudflare.sample.json",
+    "noteFile": "docs/verification/template-samples/simulated-tutorial-cloudflare.note.json",
+    "exportedMarkdown": "docs/verification/template-samples/simulated-tutorial-cloudflare.md",
+    "exportedHtml": "docs/verification/template-samples/simulated-tutorial-cloudflare.html",
+    "screenshotTop": "docs/verification/template-samples/simulated-tutorial-cloudflare-top.png",
+    "validation": {
+      "validateTemplateData": "ok: true, errors: []",
+      "claims": 16,
+      "claimTextChars": "44–89",
+      "steps": 14,
+      "prerequisites": 5,
+      "principles": 9,
+      "params": 15,
+      "pitfalls": 8,
+      "practiceTodo": 10,
+      "cautionsPending": 8,
+      "questions": 10
+    },
+    "example": "旧笔记只有 thesis + 5 条 arguments；模拟样例按新教程模板给出 14 个可照做步骤（含 npm install / npm run dev / npm run build、Pages 创建项目、上传 dist、绑定自定义域、AdSense 验证与重新部署），每步带预期结果/易错提醒，并单列准备、原理、参数、避坑、自检与待核问题。"
+  },
+  "realDataUpgrade": {
+    "target": "~/.dsh/plugin-data/dsh-zhiku/知库/B站笔记/templates",
+    "backupBeforeChange": "~/.dsh/backups/zhiku-templates-before-note-template-rework-20261226/",
+    "seededBy": "tmp/seed-real.mjs: seedDefaultTemplates(resolvePaths({workspacePath:'~/.dsh/plugin-data/dsh-zhiku', dataDirName:'知库'})) — same function host calls",
+    "before": [
+      "cornell.json",
+      "opinion.json",
+      "recipe.json",
+      "review.json",
+      "timeline.json"
+    ],
+    "after": [
+      "cornell.json",
+      "experience.json",
+      "opinion.json",
+      "recipe.json",
+      "review.json",
+      "timeline.json",
+      "tutorial.json"
+    ],
+    "result": {
+      "ok": true,
+      "created": [
+        "tutorial",
+        "experience"
+      ],
+      "updated": [
+        "opinion",
+        "review",
+        "cornell",
+        "timeline"
+      ],
+      "skipped": [
+        "recipe"
+      ]
+    },
+    "historyBackups": [
+      "cornell-20261225-174336.json",
+      "cornell-20261225-174336.md",
+      "opinion-20261225-174336.json",
+      "opinion-20261225-174336.md",
+      "review-20261225-174336.json",
+      "review-20261225-174336.md",
+      "timeline-20261225-174336.json",
+      "timeline-20261225-174336.md"
+    ],
+    "recipeUnchanged": {
+      "comparedWithBackup": "recipe.json and recipe.prompt.md byte-identical (cmp exit 0)",
+      "recipeJsonSha256": "32264164bd970044a27a6cc7af29f7fa6b4d045f60015839b40eabd368c91396",
+      "recipePromptSha256": "133261e0f4a6a0d56122897778e5e72893f4d99a9262f54263967d65e4ec7406"
+    },
+    "notesUntouched": true,
+    "historyCountAfterInstall": 8
+  },
+  "packagingAndInstall": {
+    "buildCommand": "cd plugin && npm pack --ignore-scripts",
+    "repoBuildFile": "plugin/dsh-zhiku-0.14.0.tgz (gitignored build artifact, 853793 bytes)",
+    "archive": "~/.dsh/local-plugins/dsh-zhiku-0.14.0-note-templates-20261226.tgz",
+    "archiveBytes": 853793,
+    "archiveSha256": "f70cf644706a7f83338920963b05ace31e3c446e38171cadb43da48773d65ff6",
+    "files": 66,
+    "unpackedBytes": 3548981,
+    "contents": "includes new src/template-prompts.js, updated src/*, client.js, README; excludes tests/docs/evidence/screenshots/credentials",
+    "installedCopy": "~/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedCopyIdentity": "all 66 packaged files byte-identical to extracted archive (0 mismatches); installed client.js sha256 66d22c9dacd158615d5145283fe8902eb21c55ffac06fc21b6bb4d926fcef150; node --check passes",
+    "profileDependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-note-templates-20261226.tgz",
+    "pluginList": "dsh plugin --profile desktop list exit 0, shows dsh-zhiku@0.14.0",
+    "backupPreviousInstalled": "~/.dsh/backups/zhiku-desktop-before-note-template-rework-20261226/",
+    "cli": "%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd (dsh on PATH)",
+    "unrelatedWarning": "CLI continues to warn about pre-existing @eduwork/dsh-literature@0.1.8 vs DSH 0.3.0-rc.5; unchanged and outside this task.",
+    "oldReleaseArchiveUntouched": "GitHub v0.14.0 Release tgz, tags and published evidence remain historical and are not claimed to contain this rework; no push/publish done.",
+    "reloadBoundary": "未强杀或手动重启宿主；若当前已打开页面仍缓存旧 client，需要刷新页面/重载 DSH Desktop 或新开知库会话后使用新副本。"
+  },
+  "boundaries": [
+    "未真实调用计费模型，未验证真实模型输出质量；样例为人工模拟且界面与文件均标注非真实生成记录。",
+    "不涉及任何 B站线上写操作或账号凭据；未读取或修改凭据。",
+    "未使用 CUA/桌面自动化进入设置页或插件页；截图仅针对静态导出 HTML。",
+    "recipe 模板与提示词字节级未改；模板页重新套用非 recipe 模板仍未开放（既有契约）。"
+  ],
+  "redaction": "本机用户目录归一化为 ~ 或 %LOCALAPPDATA%；不记录真实账号、Cookie、会话标识、进程号或原始截图含账号内容的部分。样例源自公开视频的本地字幕，由人工整理，不含账号信息。"
+}

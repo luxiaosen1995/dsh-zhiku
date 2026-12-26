@@ -1,0 +1,54 @@
+{
+  "id": "review",
+  "name": "评测型",
+  "kind": "评测 / 选型",
+  "when": [
+    "评测",
+    "测评",
+    "对比",
+    "选购",
+    "值不值"
+  ],
+  "fields": [
+    {
+      "key": "verdict",
+      "label": "结论 · 适合谁 / 跳过谁",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "setup",
+      "label": "测试背景",
+      "type": "kv",
+      "max": 4
+    },
+    {
+      "key": "results",
+      "label": "分项表现",
+      "type": "table",
+      "dimensions": true
+    },
+    {
+      "key": "proscons",
+      "label": "优点 · 缺点",
+      "type": "two_col"
+    },
+    {
+      "key": "scores",
+      "label": "分维度评分",
+      "type": "scores",
+      "max": 5
+    },
+    {
+      "key": "disclosure",
+      "label": "来源披露",
+      "type": "notice",
+      "required": true
+    }
+  ],
+  "evidence": {
+    "anchor": "required",
+    "disclosure": "mandatory"
+  },
+  "prompt": "review.prompt.md"
+}

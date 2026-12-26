@@ -1,0 +1,74 @@
+{
+  "id": "review",
+  "name": "评测型",
+  "kind": "评测 / 选型",
+  "when": [
+    "评测",
+    "测评",
+    "开箱",
+    "对比",
+    "横评",
+    "选购",
+    "值不值",
+    "推荐",
+    "值得买"
+  ],
+  "fields": [
+    {
+      "key": "verdict",
+      "label": "结论 · 适合谁 / 跳过谁",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "setup",
+      "label": "测试背景与方法",
+      "type": "kv",
+      "max": 60
+    },
+    {
+      "key": "results",
+      "label": "分项表现",
+      "type": "table",
+      "dimensions": true,
+      "max": 60
+    },
+    {
+      "key": "proscons",
+      "label": "优点 · 缺点",
+      "type": "two_col"
+    },
+    {
+      "key": "scores",
+      "label": "分维度评分",
+      "type": "scores",
+      "max": 30
+    },
+    {
+      "key": "alternatives",
+      "label": "备选与替代",
+      "type": "list",
+      "max": 40
+    },
+    {
+      "key": "cautions",
+      "label": "冲突与待核",
+      "type": "cautions",
+      "status": [
+        "conflict",
+        "pending"
+      ]
+    },
+    {
+      "key": "disclosure",
+      "label": "来源披露",
+      "type": "notice",
+      "required": true
+    }
+  ],
+  "evidence": {
+    "anchor": "required",
+    "disclosure": "mandatory"
+  },
+  "prompt": "review.prompt.md"
+}

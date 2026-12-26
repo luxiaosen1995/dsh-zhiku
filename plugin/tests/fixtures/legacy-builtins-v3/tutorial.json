@@ -1,0 +1,94 @@
+{
+  "id": "tutorial",
+  "name": "教程型",
+  "kind": "教程 / 实操",
+  "when": [
+    "教程",
+    "教你",
+    "入门",
+    "保姆级",
+    "实操",
+    "手把手",
+    "步骤",
+    "指南",
+    "攻略",
+    "怎么",
+    "如何",
+    "安装",
+    "部署",
+    "配置",
+    "搭建"
+  ],
+  "fields": [
+    {
+      "key": "outcome",
+      "label": "一句话要点",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "prerequisites",
+      "label": "开始前的准备",
+      "type": "list",
+      "max": 60
+    },
+    {
+      "key": "principles",
+      "label": "原理与关键判断",
+      "type": "list",
+      "max": 60
+    },
+    {
+      "key": "params",
+      "label": "关键参数与规格",
+      "type": "kv",
+      "max": 80
+    },
+    {
+      "key": "steps",
+      "label": "操作步骤",
+      "type": "steps",
+      "ordered": true,
+      "max": 150,
+      "anchor": "timecode",
+      "required": true
+    },
+    {
+      "key": "pitfalls",
+      "label": "避坑与提醒",
+      "type": "list",
+      "max": 60
+    },
+    {
+      "key": "practice",
+      "label": "学完自检 · 动手清单",
+      "type": "checklist",
+      "extra": "reviewDate"
+    },
+    {
+      "key": "cautions",
+      "label": "冲突与待核",
+      "type": "cautions",
+      "status": [
+        "conflict",
+        "pending"
+      ]
+    },
+    {
+      "key": "questions",
+      "label": "延伸问题",
+      "type": "list",
+      "max": 30
+    }
+  ],
+  "evidence": {
+    "anchor": "required",
+    "status": [
+      "verified",
+      "pending",
+      "conflict"
+    ],
+    "noAnchor": "warn"
+  },
+  "prompt": "tutorial.prompt.md"
+}

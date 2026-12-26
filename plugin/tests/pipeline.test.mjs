@@ -71,9 +71,12 @@ import {
   claimRiskSignals,
   composeNote,
   detectTemplate,
+  detectTemplateId,
   isHighRiskClaim,
+  legacyTemplateForId,
   markUnresolved,
   mergeSubtitleRows,
+  templateIdForLegacyTemplate,
 } from '../src/compose.js'
 import {
   DEMO_BODY_PREFIX,
@@ -1413,6 +1416,29 @@ test('compose_note produces a valid note for each of the five templates', () => 
   assert.equal(detectTemplate({ title: '一次普通的分享' }), 'generic')
 })
 
+test('video-type routing sends how-to videos to the tutorial template and explainers to opinion', () => {
+  assert.equal(detectTemplateId({ title: '【零成本副业】用Cloudflare搭建博客网站，集成AdSense变现 | 新手小白教程' }), 'tutorial')
+  assert.equal(detectTemplateId({ title: '七分钟会修波轮洗衣机' }), 'tutorial')
+  assert.equal(detectTemplateId({ title: 'Git + GitHub 10分钟完全入门' }), 'tutorial')
+  assert.equal(detectTemplateId({ title: '酸汤肥牛保姆级教程' }), 'recipe', 'food how-to videos stay on the frozen recipe template')
+  assert.equal(detectTemplateId({ title: '手机开箱评测' }), 'review')
+  assert.equal(detectTemplateId({ title: '2026 年初顶级编程工具深度对比' }), 'review')
+  assert.equal(detectTemplateId({ title: '为什么 AI 会有缓存命中？' }), 'opinion')
+  assert.equal(detectTemplateId({ title: 'Google AI Agent 白皮书拆解' }), 'opinion')
+  assert.equal(detectTemplateId({ title: '大哥投70万开烤肉店月亏6000，三招月赚10万' }), 'experience')
+  assert.equal(detectTemplateId({ title: '收入公开！我在出租房做副业赚了2万多' }), 'experience')
+  assert.equal(detectTemplateId({ title: '一次普通的分享' }), null, 'unmatched videos keep the cornell fallback')
+  assert.equal(detectTemplateId({ title: '随便聊聊', request: '按教程整理' }), 'tutorial', 'the user request can steer the template')
+  // Legacy enum bridge: tutorial now maps to the new tutorial template, and
+  // explainer/knowledge defaults move from cornell to the breakdown template.
+  assert.equal(templateIdForLegacyTemplate('tutorial'), 'tutorial')
+  assert.equal(templateIdForLegacyTemplate('knowledge'), 'opinion')
+  assert.equal(templateIdForLegacyTemplate('cooking'), 'recipe')
+  assert.equal(legacyTemplateForId('tutorial'), 'tutorial')
+  assert.equal(legacyTemplateForId('opinion'), 'knowledge')
+  assert.equal(legacyTemplateForId('cornell'), 'knowledge')
+  assert.equal(legacyTemplateForId('experience'), 'generic')
+})
 test('compose_note honours an injected clock instead of reading the system time', () => {
   const composed = composeNote({
     ...makeComposeInput('cooking'),
@@ -2170,7 +2196,7 @@ test('model claims accept a multi-row newline quote and anchor it to the matched
 
 test('invalid model title or overview is rejected with warnings without blocking the note', async (t) => {
   const { orchestrator } = liveSetup(t)
-  const badTitles = ['辣'.repeat(61), '看看 https://example.com 的辣子鸡做法', '短']
+  const badTitles = ['辣'.repeat(121), '看看 https://example.com 的辣子鸡做法', '   ']
   for (const badTitle of badTitles) {
     const result = await orchestrator.run({
       request: `${PRIMARY_BVID} 做成证据笔记`,
@@ -2184,7 +2210,7 @@ test('invalid model title or overview is rejected with warnings without blocking
   }
   for (const badOverview of [
     '这期内容看 https://example.com 就明白',
-    '辣'.repeat(241),
+    '   ',
   ]) {
     const result = await orchestrator.run({
       request: `${PRIMARY_BVID} 做成证据笔记`,
@@ -2207,6 +2233,17 @@ test('invalid model title or overview is rejected with warnings without blocking
   assert.equal(spaced.note.overview, '这一期讲辣子鸡的选材与预处理。')
   assert.equal(spaced.note.body.startsWith('这一期讲辣子鸡的选材与预处理。\n\n'), true)
   assert.equal(validateNote(spaced.note).ok, true)
+  const longerTitle = '辣'.repeat(61)
+  const longerOverview = '辣'.repeat(400)
+  const roomy = await orchestrator.run({
+    request: PRIMARY_BVID + ' 长标题与长导语不再被小上限拒绝',
+    title: longerTitle,
+    overview: longerOverview,
+  })
+  assert.equal(roomy.ok, true, JSON.stringify(roomy))
+  assert.equal(roomy.note.title, longerTitle, 'a 61-character title is no longer rejected')
+  assert.equal(roomy.note.overview, longerOverview, 'a 400-character overview is no longer rejected')
+  assert.equal(validateNote(roomy.note).ok, true)
 })
 
 // ---------------------------------------------------------------------------

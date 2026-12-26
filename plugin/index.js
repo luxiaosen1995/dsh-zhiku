@@ -35,6 +35,7 @@ import { registerTools } from './src/tools.js'
 import { registerHttpRoute, API_PATH, VIDEO_PATH, VIDEO_DIRECT_PATH } from './src/http.js'
 import { mergeEditorialConfig } from './src/editorial.js'
 import { versionsSettingsOf } from './src/versions.js'
+import { safeJsonRead, safeJsonWrite } from './src/contracts.js'
 import { createLocalSpeechEngine, ensureSystemCertificateTrust } from './src/asr-models.js'
 import { createSpeechHub } from './src/speech-hub.js'
 
@@ -535,6 +536,23 @@ export async function apply(ctx, config = {}) {
   // is never reorganised here (migration is `plugin/scripts/migrate-to-zhiku.mjs`).
   const layoutSetup = ensureZhikuLayout(paths)
   if (layoutSetup.created) paths = resolvePaths(settings)
+  // Editable reading/snapshot/editorial settings live with the data instead of
+  // the host config row. Saving the host row makes Cordis re-apply the whole
+  // plugin, which disposes every registered tool for several seconds and turns
+  // the next call into `unknown tool "bili_notes.settings"`. local/settings.json
+  // is written atomically by saveSettings and layered over the host config at
+  // activation, so a save is visible immediately and after a restart without a
+  // reload (and in-flight polling is not interrupted by a settings change).
+  const SETTINGS_SECTIONS = ['reading', 'snapshot', 'collections', 'transcript', 'versions', 'visual', 'editorial']
+  const storedSettingsRead = safeJsonRead(path.join(paths.localDir, 'settings.json'))
+  if (storedSettingsRead.ok && isPlainConfig(storedSettingsRead.data) && isPlainConfig(storedSettingsRead.data.sections)) {
+    for (const section of SETTINGS_SECTIONS) {
+      if (!isPlainConfig(storedSettingsRead.data.sections[section])) continue
+      settings[section] = section === 'editorial'
+        ? mergeEditorialConfig(settings[section], storedSettingsRead.data.sections[section])
+        : { ...(isPlainConfig(settings[section]) ? settings[section] : {}), ...storedSettingsRead.data.sections[section] }
+    }
+  }
   const workspaceTitle =
     typeof settings.workspaceTitle === 'string' && settings.workspaceTitle.trim()
       ? settings.workspaceTitle.trim()
@@ -1057,67 +1075,49 @@ export async function apply(ctx, config = {}) {
   }
 
   /**
-   * Persist reading/snapshot settings through the host config editor, keeping
-   * every unknown field of the existing config untouched. When the host offers
-   * no config editor this throws SETTINGS_UNAVAILABLE instead of pretending
-   * the change was stored.
+   * Persist editable reading/snapshot/editorial settings to local/settings.json
+   * inside the data root. The host config row is intentionally not edited: a
+   * configEditor.edit re-applies the plugin and disposes all registered tools
+   * for several seconds, which surfaced as `unknown tool "bili_notes.settings"`
+   * right after a successful update. The file is atomic and layered over the
+   * host config on every activation; a failed write surfaces as an error and
+   * leaves the in-memory settings unchanged.
    */
+  let settingsSaveQueue = Promise.resolve()
   async function saveSettings(patch = {}) {
-    const configEditor = getService(ctx, 'configEditor')
-    if (
-      !configEditor ||
-      typeof configEditor.entries !== 'function' ||
-      typeof configEditor.edit !== 'function'
-    ) {
-      const error = new Error('当前宿主没有提供配置编辑能力')
-      error.code = 'SETTINGS_UNAVAILABLE'
-      throw error
-    }
-    const entry = configEditor.entries().find(isOwnConfigEntry)
-    if (!entry) {
-      const error = new Error('找不到插件配置项')
-      error.code = 'CONFIG_ENTRY_NOT_FOUND'
-      throw error
-    }
-    let merged = null
-    const SECTIONS = ['reading', 'snapshot', 'collections', 'transcript', 'versions', 'visual', 'editorial']
-    await configEditor.edit(entry, (current) => {
-      const base = isPlainConfig(current) ? current : {}
-      merged = { ...base }
-      for (const section of SECTIONS) {
-        if (isPlainConfig(patch?.[section])) {
-          merged[section] = section === 'editorial'
-            ? mergeEditorialConfig(base[section], patch[section])
-            : {
-                ...(isPlainConfig(base[section]) ? base[section] : {}),
-                ...patch[section],
-              }
-        }
+    const run = async () => {
+      let merged = { ...settings }
+      for (const section of SETTINGS_SECTIONS) {
+        if (!isPlainConfig(patch?.[section])) continue
+        merged[section] = section === 'editorial'
+          ? mergeEditorialConfig(settings[section], patch[section])
+          : {
+              ...(isPlainConfig(settings[section]) ? settings[section] : {}),
+              ...patch[section],
+            }
       }
-      return merged
-    })
-    if (isPlainConfig(merged)) {
-      for (const section of SECTIONS) {
-        if (isPlainConfig(merged[section])) settings[section] = merged[section]
+      const sections = {}
+      for (const section of SETTINGS_SECTIONS) {
+        if (isPlainConfig(merged[section])) sections[section] = merged[section]
       }
-    } else {
-      for (const section of SECTIONS) {
-        if (isPlainConfig(patch?.[section])) {
-          settings[section] = section === 'editorial'
-            ? mergeEditorialConfig(settings[section], patch[section])
-            : {
-                ...(isPlainConfig(settings[section]) ? settings[section] : {}),
-                ...patch[section],
-              }
-        }
+      safeJsonWrite(path.join(paths.localDir, 'settings.json'), {
+        schemaVersion: 1,
+        updatedAt: now().toISOString(),
+        sections,
+      })
+      for (const section of SETTINGS_SECTIONS) {
+        if (isPlainConfig(sections[section])) settings[section] = sections[section]
       }
+      merged = { ...settings }
+      if (isPlainConfig(patch?.versions) && typeof store.pruneAllVersions === 'function') {
+        try { store.pruneAllVersions() } catch { /* retention is best-effort; explicit counts still apply on next save */ }
+      }
+      return { ok: true, persisted: true, settings: merged }
     }
-    if (isPlainConfig(patch?.versions) && typeof store.pruneAllVersions === 'function') {
-      try { store.pruneAllVersions() } catch { /* retention is best-effort; explicit counts still apply on next save */ }
-    }
-    return { ok: true, persisted: true, settings: merged ?? settings }
+    const result = settingsSaveQueue.then(run, run)
+    settingsSaveQueue = result.catch(() => {})
+    return result
   }
-
   // The audited bundled bili-notes skill was retired from the package. Nothing
   // is registered in its place; tools report that runtime skill composition is
   // unavailable instead of claiming a stale built-in is still effective.

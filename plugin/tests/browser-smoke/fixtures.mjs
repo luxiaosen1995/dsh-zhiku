@@ -129,6 +129,13 @@ export function createFixtures(T, H, pluginDir) {
 export function createApi(fixtures, scenario) {
   const mode = scenario || {}
   const calls = []
+  // Durable reading defaults live in the backend. Scenarios that render a
+  // stored UI preference (receipt/chat off) must pair it with the same server
+  // value, exactly as the real Settings switches save both.
+  const readingDefaults = {
+    receiptDefaultOpen: mode.receiptDefaultOpen !== false,
+    chatDefaultOpen: mode.chatDefaultOpen !== false
+  }
   const videoRetryState = { ok: false }
   function clone(value) { return JSON.parse(JSON.stringify(value)) }
   const grantActions = ['fav-add', 'fav-move', 'folder-create', 'folder-rename', 'folder-delete', 'follow', 'unfollow', 'group-create', 'group-rename', 'group-delete', 'group-move', 'toview-add', 'toview-remove']
@@ -254,7 +261,10 @@ export function createApi(fixtures, scenario) {
     data.gates = clone(gates)
     data.autoSync = clone(autoSync)
     data.settings = Object.assign({}, data.settings || {}, {
-      reading: { receiptDefaultOpen: true },
+      receiptDefaultOpen: readingDefaults.receiptDefaultOpen,
+      chatDefaultOpen: readingDefaults.chatDefaultOpen,
+      // Older hosts/fixtures used a nested reading object; keep it in sync.
+      reading: { receiptDefaultOpen: readingDefaults.receiptDefaultOpen, chatDefaultOpen: readingDefaults.chatDefaultOpen },
       snapshot: { enabled: true, videoBackup: true, hotCommentsLimit: 100 },
       editorial: clone(editorial)
     })
@@ -544,6 +554,8 @@ export function createApi(fixtures, scenario) {
     if (action === 'set_settings') {
       const snapPatch = payload && payload.snapshot && typeof payload.snapshot === 'object' ? payload.snapshot : {}
       const snapshot = Object.assign({ enabled: true, videoBackup: true, hotCommentsLimit: 100 }, snapPatch)
+      if (payload && typeof payload.receiptDefaultOpen === 'boolean') readingDefaults.receiptDefaultOpen = payload.receiptDefaultOpen
+      if (payload && typeof payload.chatDefaultOpen === 'boolean') readingDefaults.chatDefaultOpen = payload.chatDefaultOpen
       if (payload && payload.collections && typeof payload.collections === 'object') {
         const minutes = Number(payload.collections.autoSyncMinutes)
         if (Number.isInteger(minutes) && minutes >= 0 && minutes <= 4320) {
@@ -577,7 +589,9 @@ export function createApi(fixtures, scenario) {
         ok: true,
         persisted: true,
         settings: {
-          reading: { receiptDefaultOpen: payload && payload.receiptDefaultOpen === false ? false : true },
+          receiptDefaultOpen: readingDefaults.receiptDefaultOpen,
+          chatDefaultOpen: readingDefaults.chatDefaultOpen,
+          reading: { receiptDefaultOpen: readingDefaults.receiptDefaultOpen, chatDefaultOpen: readingDefaults.chatDefaultOpen },
           snapshot: snapshot,
           editorial: clone(editorial)
         },

@@ -1,0 +1,86 @@
+{
+  "id": "experience",
+  "name": "复盘型",
+  "kind": "经验 / 复盘",
+  "when": [
+    "复盘",
+    "经验",
+    "踩坑",
+    "创业",
+    "经营",
+    "副业",
+    "摆摊",
+    "开店",
+    "案例",
+    "赚钱"
+  ],
+  "fields": [
+    {
+      "key": "outcome",
+      "label": "一句话要点",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "background",
+      "label": "背景与目标",
+      "type": "text"
+    },
+    {
+      "key": "approach",
+      "label": "做法与经过",
+      "type": "list",
+      "required": true,
+      "max": 80
+    },
+    {
+      "key": "decisions",
+      "label": "关键决策与理由",
+      "type": "list",
+      "max": 50
+    },
+    {
+      "key": "results",
+      "label": "结果与数据",
+      "type": "list",
+      "max": 50
+    },
+    {
+      "key": "pitfalls",
+      "label": "踩过的坑",
+      "type": "list",
+      "max": 50
+    },
+    {
+      "key": "lessons",
+      "label": "可迁移的经验",
+      "type": "list",
+      "max": 50
+    },
+    {
+      "key": "cautions",
+      "label": "冲突与待核",
+      "type": "cautions",
+      "status": [
+        "conflict",
+        "pending"
+      ]
+    },
+    {
+      "key": "questions",
+      "label": "延伸问题",
+      "type": "list",
+      "max": 30
+    }
+  ],
+  "evidence": {
+    "anchor": "required",
+    "status": [
+      "verified",
+      "pending",
+      "conflict"
+    ],
+    "noAnchor": "warn"
+  },
+  "prompt": "experience.prompt.md"
+}

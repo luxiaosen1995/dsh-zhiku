@@ -129,15 +129,18 @@ export function templateProfile(template) {
 
 /**
  * Legacy `NoteDocument.template` enum written next to the new `templateId`.
- * recipe→cooking, review→review, cornell/knowledge→knowledge,
- * opinion/timeline→tutorial; anything unknown falls back to `generic`.
+ * recipe→cooking, review→review, opinion/cornell→knowledge,
+ * tutorial/timeline→tutorial, experience→generic; anything unknown falls
+ * back to `generic`. `templateId` stays authoritative for every new note.
  */
 export const LEGACY_TEMPLATE_BY_ID = Object.freeze({
   recipe: 'cooking',
   review: 'review',
   cornell: 'knowledge',
-  opinion: 'tutorial',
+  opinion: 'knowledge',
   timeline: 'tutorial',
+  tutorial: 'tutorial',
+  experience: 'generic',
   knowledge: 'knowledge',
 })
 
@@ -145,9 +148,31 @@ export const LEGACY_TEMPLATE_BY_ID = Object.freeze({
 export const TEMPLATE_ID_BY_LEGACY = Object.freeze({
   cooking: 'recipe',
   review: 'review',
-  knowledge: 'cornell',
-  tutorial: 'opinion',
+  knowledge: 'opinion',
+  tutorial: 'tutorial',
 })
+
+/**
+ * Video-type rules that pick a concrete built-in template id. Order matters:
+ * food recipes stay on the frozen recipe template, reviews before explainers,
+ * and tutorial keywords only win when no explainer keyword matched.
+ */
+export const TEMPLATE_ID_RULES = Object.freeze([
+  ['recipe', /(菜谱|家常做法|做法大全|美食|烹饪|做菜|下厨|厨房|厨师|大厨|火候|香料|调味|酱料|辣椒油|红油|卤味|卤|凉拌|烘焙|甜点|甜品|奶茶|饮品|咖啡|炒菜|小炒|爆炒|红烧|清蒸|油炸|焖|炖|煲汤|面条|面包|面食|米饭|炒饭|饺子|包子|馄饨|汤圆|食材|肥牛|五花|排骨|鸡腿|鸡翅|鸡爪|鸡肉|牛肉|猪肉|羊肉|羊排|鱼肉|鱼汤|鲜虾|大虾|虾仁|小龙虾|蟹|花甲|田螺|鱿鱼|腰花|牛蛙|大肠|肥肠|猪脚|猪蹄|牛腩|豆腐|鸡蛋|鸭蛋|皮蛋|凉皮|酸辣粉|煲仔饭|粥|辣子鸡|红烧肉)/],
+  ['review', /(评测|测评|开箱|横评|对比|选购|值不值|值得买|推荐|排行|榜单|哪个好|选哪个|平替|避雷|红黑榜)/],
+  ['experience', /(复盘|踩过的坑|踩坑|亲历|经验分享|创业|开店|摆摊|做生意|月亏|月赚|月入|收入公开|赚了|赚到|经营|连麦|案例|项目拆解|失败教训)/],
+  ['opinion', /(为什么|原理|科普|揭秘|真相|解读|分析|白皮书|论文|精读|观点|评论|区别|本质|逻辑|底层|冷知识|是什么|叫什么|怎么理解|历史|趋势|行业|格局|现象)/],
+  ['tutorial', /(教程|教你|手把手|保姆级|入门|从零|零基础|实战|实操|步骤|攻略|指南|搭建|部署|安装|配置|设置|上手|精通|全流程|学会|怎么|如何|手搓|维修|修理|改造|迁移|训练|养狗|训狗|饲养|种植|修)/],
+])
+
+/** Pick a built-in template id from the title and the user request. */
+export function detectTemplateId({ title = '', request = '' } = {}) {
+  const text = `${title} ${request}`
+  for (const [templateId, pattern] of TEMPLATE_ID_RULES) {
+    if (pattern.test(text)) return templateId
+  }
+  return null
+}
 
 /** New template id chosen for a legacy template when the model gave none. */
 export function templateIdForLegacyTemplate(legacyTemplate) {

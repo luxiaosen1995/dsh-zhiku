@@ -1,0 +1,67 @@
+{
+  "id": "opinion",
+  "name": "拆解型",
+  "kind": "观点 / 拆解",
+  "when": [
+    "观点",
+    "分析",
+    "科普",
+    "为什么",
+    "揭秘",
+    "原理",
+    "解读",
+    "论文",
+    "白皮书"
+  ],
+  "fields": [
+    {
+      "key": "thesis",
+      "label": "核心观点",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "background",
+      "label": "背景与问题",
+      "type": "text"
+    },
+    {
+      "key": "arguments",
+      "label": "论证链",
+      "type": "list",
+      "anchor": "timecode"
+    },
+    {
+      "key": "boundaries",
+      "label": "前提与边界",
+      "type": "list",
+      "max": 40
+    },
+    {
+      "key": "counter",
+      "label": "反方与冲突",
+      "type": "cautions",
+      "status": [
+        "conflict"
+      ]
+    },
+    {
+      "key": "pending",
+      "label": "待核疑点",
+      "type": "cautions",
+      "status": [
+        "pending"
+      ]
+    },
+    {
+      "key": "questions",
+      "label": "延伸问题",
+      "type": "list",
+      "max": 30
+    }
+  ],
+  "evidence": {
+    "anchor": "required"
+  },
+  "prompt": "opinion.prompt.md"
+}

@@ -51,6 +51,13 @@ import { WRITE_ACTIONS } from './gates.js'
 import { editorialRuntimeInfo } from './editorial.js'
 import { applySettingsPatch } from './settings-patch.js'
 
+// A single agent poll call is bounded so it returns before the caller's PTC
+// deadline instead of surfacing as `tool call aborted` with the result thrown
+// away. Completed work is persisted after every video; the next poll resumes.
+const AGENT_POLL_BUDGET_DEFAULT_MS = 8 * 60 * 1000
+const AGENT_POLL_BUDGET_MIN_MS = 1000
+const AGENT_POLL_BUDGET_MAX_MS = 24 * 60 * 60 * 1000
+
 const TOOL_NAMES = Object.freeze([
   'bili_notes.run',
   'bili_notes.kb_search',
@@ -1518,6 +1525,18 @@ export function registerTools(ctx, options = {}) {
     return { ok: true, value }
   }
 
+  function normalizeToolDuration(value) {
+    if (value === undefined) return { ok: true, value: undefined }
+    if (!Number.isInteger(value) || value < AGENT_POLL_BUDGET_MIN_MS || value > AGENT_POLL_BUDGET_MAX_MS) {
+      return {
+        ok: false,
+        code: 'INVALID_MAX_DURATION',
+        message: `maxDurationMs 必须是 ${AGENT_POLL_BUDGET_MIN_MS} 到 ${AGENT_POLL_BUDGET_MAX_MS} 之间的整数。`,
+      }
+    }
+    return { ok: true, value }
+  }
+
   function enrichWatchResult(result) {
     if (!isPlainObject(result)) return result
     const noted = Array.isArray(result.noted) ? result.noted : []
@@ -1737,7 +1756,7 @@ export function registerTools(ctx, options = {}) {
     }
   }
 
-  async function executePoll(args) {
+  async function executePoll(args, exec) {
     const source = resolveToolSource(args)
     if (source.ok === false) return source
     const unavailable = requireWatch(watch)
@@ -1756,6 +1775,10 @@ export function registerTools(ctx, options = {}) {
     if (!folderIds.ok) return failure(folderIds.code, folderIds.message)
     const limit = normalizeToolLimit(args?.limit)
     if (!limit.ok) return failure(limit.code, limit.message)
+    const duration = normalizeToolDuration(args?.maxDurationMs)
+    if (!duration.ok) return failure(duration.code, duration.message)
+    const maxDurationMs = duration.value === undefined ? AGENT_POLL_BUDGET_DEFAULT_MS : duration.value
+    const signal = exec && exec.signal && typeof exec.signal === 'object' ? exec.signal : undefined
     try {
       const result = await watch.runCycle({
         dryRun: args?.dryRun === true,
@@ -1764,6 +1787,8 @@ export function registerTools(ctx, options = {}) {
         ...(args?.refresh === true ? { refresh: true } : {}),
         ...(folderIds.value === undefined ? {} : { folderIds: folderIds.value }),
         ...(limit.value === undefined ? {} : { limit: limit.value }),
+        maxDurationMs,
+        ...(signal === undefined ? {} : { signal }),
       })
       if (!isPlainObject(result) || result.ok === false) {
         return failure(result?.code ?? 'POLL_FAILED', result?.message ?? '轮询没有完成')
@@ -2326,8 +2351,8 @@ export function registerTools(ctx, options = {}) {
         '把一句中文请求（例如「关于辣子鸡的教程」）跑成一篇可校勘的 B站笔记。' +
         '【重要】默认“成文前先判断”和“多信源”都开启（默认阈值 60 分、多信源 basic）。任一开关打开时直接调用 run({request})，由服务端后台按当前插件配置的评估/写作模型、思考强度与提示词按档位取证、判断是否值得并写作（用 bili_notes.settings action:"get" 查实际配置和支持的推理等级，不要打开设置页）；未单独配置模型时两阶段都跟随宿主当前模型和当前思考等级（保存的旧默认 low 不会发送；宿主选择未带等级时不传该字段，让模型使用自己的默认等级）。不要先 brief，也不要传 title/overview/claims/templateData（会被 EDITORIAL_CALLER_CONTENT_REJECTED 拒绝），templateId 可作模板建议。阈值可用 bili_notes.settings action:"update" 调整，以本次返回的 threshold 为准。web 档由模型自带网络搜索（提示词注入），模型返回的 external 引用标 provenance:"ai" 且只是模型报告、未逐页核验；插件不调用宿主 web.search/fetchPage，没有合法外部引用会以 EDITORIAL_WEB_SOURCES_MISSING 失败。若返回 mode:"skipped"、created:false、assessment、notice，说明评分低于当前阈值或材料不足，没有生成笔记/快照/原片：必须把 notice 中的分数、当前阈值、差值、理由、提供方/模型/档位与零落盘说明告诉用户，不要当成功成文，也不要自行补写。模型、引文校验或联网档无来源失败返回 ok:false（通常可重试）并带 notice/errors，不是“不值得”，也没有写负面缓存；把具体错误告诉用户。' +
         '【仅当两个新开关都关闭时】仍是旧两步：先 run({request, brief:true}) 只读取字幕原文与候选要点（不写笔记、不抓快照、不写任务日志），再 run({request, title?, overview?, claims?, templateId?, templateData?}) 写作。' +
-        'title 4–60 字、overview ≤240 字，均不得含时间码/URL/BV；claims 至少 3 条、按内容写足（不设硬上限，安全上限 200 条），每条 {text, quote}，quote 必须是字幕原文，任一条对不上/重复/不纯会整批回退到确定性要点并给 warnings（WRITING_FALLBACK）；标题不合法 TITLE_REJECTED、导语不合法 OVERVIEW_REJECTED。' +
-        '可先调用 bili_notes.templates({action:"list"|"read"}) 查看可用模板，再传 templateId 与 templateData；不传或校验失败会回退（TEMPLATE_FALLBACK），高风险要点没有第二来源仍保留为待核。' +
+        'title 与 overview 均由内容决定长短（只保留超大输入安全护栏），均不得含时间码/URL/BV；claims 按整理出的关键信息写足，不设字数、步数、条数上限，每条 {text, quote}，quote 必须是字幕原文，任一条对不上/重复/不纯会整批回退到确定性要点并给 warnings（WRITING_FALLBACK）；标题不合法 TITLE_REJECTED、导语不合法 OVERVIEW_REJECTED。' +
+        '可先调用 bili_notes.templates({action:"list"|"read"}) 查看可用模板，再传 templateId 与 templateData；不传或校验失败会回退（TEMPLATE_FALLBACK）。原片人工字幕是主来源，原片直接给出的数字与步骤不一概标成待核；只有依据薄弱、有意夸大/混淆或来源冲突时才降级为待核。' +
         '生成成功后会在后台抓网页存档快照并尝试备份原片（清晰度受设置控制，失败只记入 snapshot/warnings，不影响笔记；本地单次内嵌播放上限 64 MB，1080p/2160p 长视频可能只保存、不内嵌，要在线看请把清晰度设为 480p 后重新抓取）。' +
         '返回 noteId、notePath、card、pending、quality、titleSource、templateId、snapshot 摘要、warnings 与 snapshotErrors；brief:true 返回 mode:"brief" 与 brief（video/candidates/transcript）；失败时返回 {ok:false,error}。',
       parameters: {
@@ -2343,17 +2368,17 @@ export function registerTools(ctx, options = {}) {
           },
           title: {
             type: 'string',
-            description: '可选：模型拟定的笔记标题（4–60 字，不含时间码/URL/BV；不合法会被忽略并给 TITLE_REJECTED）。',
+            description: '可选：模型拟定的笔记标题（短而准，长短由内容决定；不含时间码/URL/BV；不合法会被忽略并给 TITLE_REJECTED）。',
           },
           overview: {
             type: 'string',
-            description: '可选：模型拟定的导语（≤240 字，不含时间码/URL/BV；不合法会被忽略并给 OVERVIEW_REJECTED）。',
+            description: '可选：模型拟定的导语（按内容需要写清价值，不设小字数上限；不含时间码/URL/BV；不合法会被忽略并给 OVERVIEW_REJECTED）。',
           },
           claims: {
             type: 'array',
-            minItems: 3,
-            maxItems: 200,
-            description: '可选：至少 3 条模型写的要点，按内容需要写足（安全上限 200 条），每条 {text, quote}；text 为 6–90 字自己的话，quote 必须是字幕原文。做法型等详细笔记可为每个步骤写一条；任一条不合法会整批回退到确定性要点并给 WRITING_FALLBACK。',
+            minItems: 1,
+            maxItems: 500,
+            description: '可选：整理后的关键信息要点，按内容需要写足，不设字数、步骤、条数上限（仅保留防超大输入的安全护栏），每条 {text, quote}；text 用自己的话写清理解，quote 必须是字幕原文。做法型等详细笔记可为每个步骤写一条；任一条不合法会整批回退到确定性要点并给 WRITING_FALLBACK。',
             items: {
               type: 'object',
               properties: {
@@ -2523,7 +2548,9 @@ export function registerTools(ctx, options = {}) {
       description:
         '按当前规则手动跑一轮收藏夹轮询：默认处理所有收藏夹（显式 autoNote:false 也包含），传 folderIds 可只跑指定收藏夹；遵守单轮与单夹上限（1–99）。' +
         '手动运行不记录或消费自动轮询的基线，不改变下次自动运行时间。已有笔记、已做过和处于失败退避期的视频会跳过。返回本轮新增/跳过/失败清单。' +
-        'dryRun:true 只预览计划，不生成笔记、不改状态；refresh:true 会先读一次收藏夹。',
+        'dryRun:true 只预览计划，不生成笔记、不改状态；refresh:true 会先读一次收藏夹。' +
+        '单次调用默认最多运行约 8 分钟（maxDurationMs 可调 1000–86400000）：到预算会先做完当前这条再返回 stoppedBy:"TIME_BUDGET" 与已完成进度，再次调用 poll 即继续余下队列；长批次请循环调用，不要只把 run_code 的 timeoutMs 拉长。' +
+        'limit 只计成功写成笔记或评估后不收的条目；失败不消耗 limit 但会花真实模型时间（可能每条数分钟）。调用方超时中止（stoppedBy:"ABORTED"）时已完成的进度已保存，重新 poll 会跳过已成功/已评估的条目。',
       parameters: {
         type: 'object',
         properties: {
@@ -2550,7 +2577,13 @@ export function registerTools(ctx, options = {}) {
             type: 'integer',
             minimum: 1,
             maximum: WATCH_MAX_PER_RUN,
-            description: '本轮最多生成几篇，默认取规则上限；上限为 1–99。',
+            description: '本轮最多成功写成笔记或评估后不收的条数（失败不消耗），默认取规则上限；上限为 1–99。',
+          },
+          maxDurationMs: {
+            type: 'integer',
+            minimum: AGENT_POLL_BUDGET_MIN_MS,
+            maximum: AGENT_POLL_BUDGET_MAX_MS,
+            description: '单次调用最多运行多少毫秒；默认 480000（8 分钟）。到点先完成当前这条再返回 stoppedBy:"TIME_BUDGET"，再次调用继续剩余队列。',
           },
           source: sourceParameter,
         },

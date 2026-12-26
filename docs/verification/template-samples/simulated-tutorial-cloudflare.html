@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用 Cloudflare Pages 搭 VitePress 博客并接入 AdSense</title>
+<style>:root{color-scheme:light}
+body{max-width:860px;margin:40px auto;padding:0 24px;font-family:"Noto Serif SC","Songti SC","SimSun",Georgia,serif;font-size:17px;line-height:1.8;color:#1f1c19;background:#fbf8f2}
+h1{font-size:32px;line-height:1.25;margin:0 0 12px}h2{font-size:22px;margin:34px 0 10px;border-bottom:1px solid #ded5c8;padding-bottom:6px}h3{font-size:18px;margin:24px 0 8px}
+blockquote{margin:14px 0;padding:8px 16px;border-left:3px solid #9c3d2f;background:#f4eee4;color:#4a433c}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:15px}th,td{border-bottom:1px solid #d8cfc1;padding:7px 8px;text-align:left;vertical-align:top}th{font-weight:700;background:#f3ece1}
+code{font-family:Consolas,"Courier New",monospace;font-size:14px;background:#f0e9dd;padding:1px 4px;border-radius:3px}pre{background:#f0e9dd;padding:12px;overflow:auto}pre code{padding:0}
+ol,ul{padding-left:26px}li{margin:5px 0}.sub{margin:2px 0 8px 26px;color:#62594f;font-size:15px}
+a{color:#9c3d2f}
+@media print{body{background:#fff;margin:0 auto;max-width:none}}</style>
+</head>
+<body>
+<article><h1>用 Cloudflare Pages 搭 VitePress 博客并接入 AdSense</h1>
+<blockquote><p>模拟样例（非真实生成记录） · UP 主 公开教程视频 · 演示数据，非真实原片证据</p></blockquote>
+<p>教程把搭建并变现一个 VitePress 静态博客拆成四段：备齐账号、源码和域名；本地跑通并打包上传 Cloudflare Pages；换绑自有域名；接入 Google AdSense 并提交审核。每步写明在哪操作、做完该看到什么、哪里容易踩坑；作者已操作过的环节只作转述，细节仍需核实。</p>
+<h2>一句话要点</h2>
+<p>用 VitePress 写好博客源码，先在本地装依赖、预览并打包出 dist，再把 dist 上传到 Cloudflare Pages、绑定自有域名，最后把 AdSense 验证内容放进站点重新部署并提交审核，让博客上线并有机会展示广告赚钱。</p>
+<h2>开始前的准备</h2>
+<ul>
+<li>一个可用的 Google AdSense 账号，用于最后接入广告并提交审核：作者自己的账号已经用了很多年，所以片中直接登录演示，没有讲新账号如何注册、需要满足哪些资格。缺少可用账号，第四步接入广告就无法进行。（见结论 03）</li>
+<li>一个 Cloudflare 账号，只需要一个邮箱就能注册：创建 Pages 项目、绑定自定义域、把域名 DNS 交给 Cloudflare 都在这个后台完成；作者没有演示注册界面，也没提是否需要额外验证。（见结论 03）</li>
+<li>一份 VitePress 博客源码，作者已提前准备好：作者说 VitePress 官网本身就是用它搭的左右栏博客，他这套源码“非常 easy”。源码要先在本地配好、装依赖并构建出 dist 才能上传，不能直接把源码目录交给 Pages。（见结论 04）</li>
+<li>一个自己购买的自有域名，作者的域名购自腾讯云：Pages 默认只给平台自己的二级域名，作者认为不符合要求。要用自有域名，必须先把域名的 DNS 服务器解析到 Cloudflare，否则后面在 Pages 里无法绑定。原片未提域名价格与续费。（见结论 10）</li>
+<li>本地安装 Node 环境，并有一个能打开源码的编辑器（作者用 VS Code）：装好 Node 才能在本地执行 npm install、npm run dev、npm run build。作者只强调需要本地 Node 环境，没有给出 Node 或 npm 的版本要求，也没演示安装过程。（见结论 05）</li>
+</ul>
+<h2>原理与关键判断</h2>
+<ul>
+<li>四步路线有先后依赖：先备齐资料并本地跑通，再部署、绑域名，最后接入 AdSense。 作者把流程拆成准备资料、源码配置与 Pages 部署、绑定自有域名、接入 AdSense 获利四步。先有能访问的站点，换域名和做广告验证才有对象；顺序颠倒，前面就没有可绑定或可验证的站点。（见结论 01）</li>
+<li>Pages 托管的是已经构建好的静态站点，所以上传的是 dist 构建产物，不是源码本身。 VitePress 源码要先经 npm run build 打包，输出到 docs 下的 dist 文件夹，这个文件夹才是打包后的项目文件。作者演示的是在 Pages 上手动上传文件夹，不是连代码仓库自动构建，因此漏掉构建就没有东西可传。（见结论 07）</li>
+<li>Cloudflare Pages 的免费静态托管是这套路线能低成本运转的前提，但能赚多少没有保证。 作者看中的是 Pages 提供免费的静态网站托管，可以放 VitePress 生成的静态博客，再叠加自购域名和广告。他称自己站点每天有几块钱收入，这是个人自述，没有账单、流量或点击数据支撑，不能当成你的预期收益。（见结论 02）</li>
+<li>站点呈现成什么样由源码配置决定：顶部菜单、单栏或左右栏布局都能在配置里改。 作者照着 VitePress 官网的配置说明改好 config.js 等文件，把顶部菜单设成首页、程序设计、教程；演示时默认是左右栏结构，他说想单栏或左右栏都行，按喜好配置即可。原片展示的是配好的结果，没有逐行讲每个配置项怎么写。（见结论 04）</li>
+<li>先在本地预览确认满意，再打包上传，顺序更稳妥。 npm run dev 让你先在 localhost:8080 检查菜单、栏目和页面是否合意，确认后再执行 npm run build 产出 dist。本地预览和线上访问是两套地址：本地是 localhost:8080，线上是 Pages 分配的二级域名或你绑定的自有域名。（见结论 06）</li>
+<li>换绑自有域名的前提，是域名的 DNS 已经由 Cloudflare 接管。 作者在腾讯云买完域名后，已提前把 DNS 服务器解析到 Cloudflare，所以才能在 Pages 项目里添加自定义域。后台输入域名点继续后，还要在域名一侧填好 Cloudflare 的 DNS 地址并提交，回 Cloudflare 点转移生效后，域名才真正能访问站点。（见结论 10）</li>
+<li>AdSense 验证所有权，靠的是验证内容真的能在已上线的站点里被访问到。 验证代码要放进站点根目录对应的 dist 文件夹，保存后重新上传并再次部署，作者还专门访问确认文件已经在服务器上，才回后台点验证。只改本地不重新部署，线上就没有这份内容，验证自然过不了。（见结论 13）</li>
+<li>提交审核前内容要够多：作者建议文章最好 20 篇以上，太少可能过不了审。 他拿自己的站点举例，里面放的是自己开发的 Java、Python 等项目文章，用真实项目内容撑起站点。这是作者的经验提醒，原片没有给出审核通过率，也没有说 20 篇是官方硬门槛。（见结论 15）</li>
+<li>广告生效后不能点自己的广告，这是违规行为，容易招来 AdSense 惩罚。 作者在结尾专门提醒：通过审核并集成广告后，不要点击自己的广告，因为这样属于违规，容易被 AdSense 惩罚。原片没有展开处罚的具体形式，也没讲申诉办法。（见结论 16）</li>
+</ul>
+<h2>关键参数与规格</h2>
+<ul>
+<li><strong>npm install</strong>：在本地源码目录执行的安装依赖命令；依赖装好才能运行源码和构建</li>
+<li><strong>npm run dev</strong>：启动本地预览的命令；在源码目录执行并回车，终端会给出访问地址</li>
+<li><strong>localhost:8080</strong>：本地预览地址（作者环境）；浏览器打开即可查看博客效果、顶部菜单和左右栏布局</li>
+<li><strong>npm run build</strong>：打包构建命令；作者说耗时较长、约一分钟，成功后 docs 下生成 dist</li>
+<li><strong>docs/.vitepress</strong>：VitePress 源码中最核心的配置目录，位于 docs 文件夹下</li>
+<li><strong>config.js</strong>：站点基本配置文件，位于 .vitepress 配置中；转写原文如此，实际扩展名以源码为准</li>
+<li><strong>sitemap.xml</strong>：作者说除 config.js 外还要配置的一项；转写原文如此，具体写法原片未展示</li>
+<li><strong>dist（docs 下）</strong>：npm run build 生成的打包产物文件夹；上传 Pages 时必须选它</li>
+<li><strong>Pages 项目名举例：web blog</strong>：在 Cloudflare 创建 Pages 项目时给网站起的名字，随后点创建项目</li>
+<li><strong>Workers &amp; Pages</strong>：Cloudflare 后台左侧入口；创建项目、再次部署、进入自定义域都从这里进</li>
+<li><strong>AdSense 后台地址</strong>：adsense.google.com；从左侧“网站”进入新增网站与验证审核流程</li>
+<li><strong>ads.txt（转写推测，待核）</strong>：作者在 dist 根目录新建并粘贴验证代码的文件；转写含混，也可能是脚本文件，以 AdSense 后台实际提示为准</li>
+<li><strong>单文件上传上限</strong>：25 MB（原文“25 兆”）；作者再次上传 dist 时在界面看到，提醒每次上传留意</li>
+<li><strong>审核等待时长</strong>：据作者称约两到四周；提交审核后需等待，审核通过站点才能展示广告</li>
+<li><strong>文章数量建议</strong>：最好 20 篇以上；提交审核前作者建议文章不要太少，否则可能审核不通过</li>
+</ul>
+<h2>操作步骤</h2>
+<ol>
+<li><strong>准备｜点齐四样资料</strong> — 动手前先清点四样：可用的 Google AdSense 账号、Cloudflare 账号、一份 VitePress 博客源码、一个自有域名。作者说 Cloudflare 只要一个邮箱就能注册；他的 AdSense 账号已用了多年，源码和域名也都提前备好，因此片中没有演示注册和买域名。（见结论 03）</li>
+<p class="sub">提醒：缺任何一样都会在后面卡住：没源码无法构建部署，没域名换不掉平台二级域名，没 AdSense 账号到第四步无法接入广告。原片没有交代域名花费、注册耗时，也没讲 AdSense 新账号的资格门槛。</p>
+<li><strong>配置｜打开源码认目录</strong> — 用 VS Code 打开本地的博客源码，先看目录结构。作者强调 VitePress 项目里最重要的是 docs 文件夹下的 .vitepress 目录，里面放着站点配置。他用的是一套 VitePress 博客源码，并说 VitePress 官网本身也是用它搭出的左右栏博客。（见结论 04）</li>
+<p class="sub">提醒：先认准 docs/.vitepress 这个配置入口，再动手改文件。原片展示的是作者已经配好的项目，没有逐行介绍每个目录的用途，也没讲源码从哪里获取，只说他提前准备好了。</p>
+<li><strong>配置｜改站点配置与菜单</strong> — 在 .vitepress 的配置里做两件事：一是按 VitePress 官网的配置说明写好 config.js，二是配置 sitemap.xml。作者还演示了顶部菜单的改法，他配成首页、程序设计、教程三项，你也可以换成自己的栏目。（见结论 04）</li>
+<p class="sub">提醒：判断标准：配置完成后站点可以运行，顶部菜单显示成你设置的内容，页面是左右栏或单栏都可调。易错提醒：转写里这两处文件名读得含混，config.js、sitemap.xml 的准确扩展名和具体写法原片没有展开，请以实际源码和官方文档为准。</p>
+<li><strong>配置｜安装Node与依赖</strong> — 本地运行前先安装 Node 环境。装好后在源码目录执行 npm install 安装依赖；作者说本地装好 Node 后，先用 npm install 把依赖装好，源码才能运行起来。（见结论 05）</li>
+<p class="sub">提醒：预期结果：依赖安装完成，终端可以继续执行 npm run dev 和 npm run build。原片只说要装 Node，没有给版本号、安装方法或依赖安装失败的排查办法。</p>
+<li><strong>配置｜本地预览博客</strong> — 在源码目录执行 npm run dev 并回车，终端会给出一个访问地址；作者的环境是 localhost:8080，把它填进浏览器就能打开博客。演示中页面有顶部菜单和左右栏结构，单栏或左右栏都可以按自己的喜好在配置里调整。（见结论 06）</li>
+<p class="sub">提醒：预期结果：浏览器里出现博客首页、顶部菜单和栏目布局，说明本地跑通了。作者说菜单可自定义、布局可配置，满意后再去构建。原片未演示改端口的方法，8080 是作者环境实际给出的地址。</p>
+<li><strong>构建｜打包生成dist</strong> — 本地预览没问题后，在源码目录执行 npm run build 打包源码。作者说打包时间会比较长，大约一分钟；等它跑完，docs 文件夹下会多出一个 dist 文件夹，这就是打包后的项目文件夹，也就是待上传的内容。（见结论 07）</li>
+<p class="sub">提醒：判断标准：构建命令执行完毕，docs 下确实出现 dist 目录。作者是在上传前才回头补讲这一步的，并强调一定要选 dist；如果只拿源码去传，就不是构建好的站点。原片未给出构建报错时的处理办法。</p>
+<li><strong>部署｜创建Pages项目</strong> — 登录 Cloudflare 后台，点左侧的 Workers &amp; Pages，在这里点创建应用程序，接着选 Pages，再点开始使用。然后给你的网站起一个名字，比如作者举例的 web blog，点创建项目，进入上传源码的页面。（见结论 08）</li>
+<p class="sub">提醒：界面路径可记成：Workers &amp; Pages → 创建应用程序 → Pages → 开始使用 → 填名字 → 创建项目。作者没有演示注册 Cloudflare 账号；按钮文字照片中的中文界面转写，若页面更新措辞可能略有不同。</p>
+<li><strong>部署｜上传dist并部署</strong> — 在创建项目的上传页面直接选择本地源码的 dist 文件夹上传，不要选外层源码目录。作者说这里支持上传文件夹，直接选 dist 就行；传完点部署站点，等页面提示项目部署成功。（见结论 09）</li>
+<p class="sub">提醒：预期结果：出现部署成功的提示，并能通过 Pages 给出的网址访问博客。作者当场打开这个网址验证，能正常看到博客，说明部署成功。注意此时地址是平台分配的二级域名，作者说它不符合自己的要求，下一步才换自有域名。</p>
+<li><strong>绑定｜添加自定义域</strong> — 回到 Cloudflare，点左侧 Workers &amp; Pages，点进你刚部署的博客项目（作者示例里叫 blog），找到并点击自定义域，在设置里输入你自己的域名，然后点继续。前提是域名已买好，并且之前的 DNS 已经交给 Cloudflare 解析。（见结论 10）</li>
+<p class="sub">提醒：作者说这个项目此前已经绑过一次自定义域，所以他只展示入口和输入步骤，没有演示二次绑定。域名是作者在腾讯云买的，买完已把 DNS 解析到 Cloudflare，因此这里才能直接绑定。原片未提域名价格。</p>
+<li><strong>绑定｜完成DNS转移</strong> — 在自定义域流程里按提示做 DNS 转移：到域名所在的后台（转写称“QCD”，具体界面未演示）填上 Cloudflare 给的 DNS 地址并提交，再回到 Cloudflare 点转移；生效后就能用自己的域名访问博客。（见结论 10）</li>
+<p class="sub">提醒：预期结果：自有域名能打开刚部署的站点。作者以前操作过一次，片中不再重演，所以转写里的“QCD”到底指哪个后台、要等多久生效都没讲清。找不到填 DNS 地址的地方时，以 Cloudflare 自定义域页面给出的实际提示为准。</p>
+<li><strong>接入｜新增广告网站</strong> — 域名绑好后进入第四步获利。打开 AdSense 官网 adsense.google.com，点左侧的网站，再点新增网站，把你的网站网址填进去并点保存，下面列表里就会出现这个网址。作者自己的站点早已提交成功，这里只拿一个以前的域名作演示。（见结论 11）</li>
+<p class="sub">提醒：作者没有重新提交自己的主站，也没有演示填表以外的界面。这里应填已经部署并可访问的站点地址，原片没有逐字说明这一点；若站点还不能访问，后面的所有权验证也无从谈起。</p>
+<li><strong>验证｜放置所有权代码</strong> — 新增网站后点验证网站所有权，在验证方式里选择代码段（转写音近“S点JS代码段”），把给出的代码复制下来。然后到本地 dist 目录根下新建一个文件，把这段代码粘贴进去并保存，保存后准备重新上传。（见结论 12）</li>
+<p class="sub">提醒：为什么放在 dist：dist 才是上传到 Pages 的站点根目录，验证文件只有随 dist 一起上线，AdSense 才能在网上看到它。易错提醒：转写对这个新建文件的名称读作“as s点TST”，疑为 ads.txt，也可能是别的文件名或脚本，片中没有给出清晰拼写，照做前请以 AdSense 后台当时的提示为准。</p>
+<li><strong>验证｜再部署并确认上线</strong> — 回到 Cloudflare 的 Workers &amp; Pages，点进项目，再次创建部署，重新选择 dist 文件夹上传，完成后点保存并部署。作者再次上传时注意到每次上传文件最大 25 兆，提醒留意。部署完在浏览器访问那个验证文件，确认它已经放到服务器上。（见结论 13）</li>
+<p class="sub">提醒：预期结果：能在线访问到刚创建的验证文件，作者就是这样确认它已上线。若线上看不到文件，先核对是否保存进了 dist 根目录、是否重新上传部署成功；作者的原做法是再传一遍 dist 文件夹。</p>
+<li><strong>审核｜点验证并提交审核</strong> — 确认验证文件在线后，回到 AdSense 点验证，通过后点提交审核。据作者说，平台会花一段时间审核，大约要等两到四周；通过之后网站就能展示广告。他刷新自己已集成的站点，看到悬停广告加载出来，点击广告可带来收入。（见结论 14）</li>
+<p class="sub">提醒：预期结果：后台验证通过并成功提交审核，等待期后广告位出现。作者这一步只口述、没有重新点验证和提交，因为他的账号早已完成；两到四周和站点收益都是他个人说法，不代表官方时限或收益保证。</p>
+</ol>
+<h2>避坑与提醒</h2>
+<ul>
+<li>别上传源码根目录或 docs 整包，Pages 要的是构建后的 dist 文件夹。 源码要先 npm run build 才会生成 dist；作者上传前特意回头补讲构建，并反复强调选 dist。传错目录时页面不会是你预览好的博客，补救办法是改用 dist 重新上传部署。（见结论 07）</li>
+<li>构建完没看到 dist，先回头确认 npm run build 是否真的执行成功。 预期产物是 docs 下的 dist 文件夹；作者说打包约需一分钟，要等它跑完。若跳过了构建，上传页面就没有 dist 可选。原片没讲构建报错怎么处理，若失败需先解决报错再重跑。（见结论 07）</li>
+<li>DNS 没交给 Cloudflare、也没完成转移，自定义域就绑不成、域名打不开。 作者买完域名先改了 DNS 服务器解析到 Cloudflare，才在后台绑定；输入域名点继续后还要提交 DNS 并让 Cloudflare 转移生效。遇到域名不可用，先查 DNS 这一步是否做完。（见结论 10）</li>
+<li>放完验证文件不重新部署，线上不会有这份文件，点验证也不会通过。 只把文件存进本地 dist 不算上线，要再次创建部署、重新上传 dist 并保存部署。失败信号是浏览器访问该文件失败；补救是确认它在 dist 根目录后重新部署。（见结论 13）</li>
+<li>重新上传时别忽略单个文件最大 25 兆的限制。 作者在再次上传 dist 时看到界面写明每次上传文件最大 25 兆，并提醒注意。原片没说超限会怎样，但从这条限制看，dist 里不宜放超过 25 MB 的单个文件，可在构建后先检查。（见结论 13）</li>
+<li>提交审核前文章太少可能过不了审，作者建议至少准备 20 篇以上。 他拿自己的站点当正面例子，里面写的是自己开发的 Java、Python 项目文章。内容太单薄审核可能不通过，补救思路是先把文章补足再提交。20 篇是作者建议，不是原片给出的官方硬标准。（见结论 15）</li>
+<li>审核通过并挂上广告后，千万不要点击自己的广告。 作者明确说点击自己的广告属于违规，容易被 AdSense 惩罚。所以集成广告后要管住自己不去点；这是原片给出的明确禁忌，不是可选项。（见结论 16）</li>
+<li>不要把作者的“每天几块钱”当作你自己的收益预期。 作者称自己博客集成广告后每天有几块钱收入，但没有展示账单、流量或点击数据，这只是个人自述；收益受哪些因素影响，原片也没有分析。（见结论 02）</li>
+</ul>
+<h2>学完自检 · 动手清单</h2>
+<ul>
+<li>☐ 能列全开始前的四样资料：AdSense 账号、Cloudflare 账号、VitePress 源码、自有域名，并确认域名 DNS 已由 Cloudflare 接管。</li>
+<li>☐ 打开源码能找到 docs/.vitepress 目录，并指出 config.js 与 sitemap.xml 分别在哪里配置。</li>
+<li>☐ 本地安装好 Node 后执行 npm install，依赖安装完成且终端没有报错。</li>
+<li>☐ 执行 npm run dev，在浏览器打开 localhost:8080，能看到博客首页、顶部菜单和栏目布局。</li>
+<li>☐ 执行 npm run build，约一分钟后确认 docs 下生成了 dist 文件夹。</li>
+<li>☐ 在 Cloudflare 的 Workers &amp; Pages 创建 Pages 项目，只上传 dist 并部署成功，能用平台给的二级域名打开博客。</li>
+<li>☐ 在项目里添加自定义域并完成 DNS 转移，能用自己的域名打开同一个博客。</li>
+<li>☐ 在 AdSense 新增网站后选代码段验证，把验证文件放进 dist 根目录并重新部署，访问线上确认文件已在服务器上。</li>
+<li>☐ AdSense 点验证通过后提交审核，并对照作者建议检查站内文章是否达到 20 篇以上。</li>
+<li>☐ 能说出两到四周审核期与每天几块钱收入都只是作者单方说法，并记住不点击自己的广告。</li>
+</ul>
+<h2>冲突与待核</h2>
+<ul>
+<li>? <strong>待核 · AdSense 所有权验证要新建的文件名与内容形式：转写含混（音近 ads.txt，也可能是脚本文件），需以 AdSense 后台实际提示核实</strong>（见结论 12）</li>
+<li>? <strong>待核 · 审核等待“两到四周”只是作者单方说法，原片未给出官方依据，实际时长可能不同</strong>（见结论 14）</li>
+<li>? <strong>待核 · “每天几块钱收入”是作者自述，未展示账单、流量或点击数据，不能视为普遍收益</strong>（见结论 02）</li>
+<li>? <strong>待核 · 域名绑定与 DNS 转移作者此前已操作过，片中未从头演示；转写中的“QCD”具体指哪个后台需核实</strong>（见结论 10）</li>
+<li>? <strong>待核 · config.js 与 sitemap.xml 的准确文件名、扩展名和写法在转写中含混，需对照源码与 VitePress 官方文档确认</strong>（见结论 04）</li>
+<li>? <strong>待核 · “文章最好 20 篇以上”是作者经验，是否官方硬性审核门槛、还有哪些审核条件，原片未说明</strong>（见结论 15）</li>
+<li>? <strong>待核 · 单次上传单文件最大 25 兆是作者界面所见，超限的后果以及 Pages 免费托管的额度上限原片未说明</strong>（见结论 13）</li>
+<li>? <strong>待核 · AdSense 新账号如何注册、有哪些资格要求，以及“悬停广告”具体是哪种广告格式，原片均未讲解</strong>（见结论 11）</li>
+</ul>
+<h2>延伸问题</h2>
+<ul>
+<li>本地 Node 环境需要哪个版本？npm install 或 npm run build 失败时该怎么排查？（见结论 05）</li>
+<li>VitePress 的 config.js 里具体怎么写，才能把布局改成单栏或调整配色、导航与栏目？（见结论 04）</li>
+<li>作者提到的 sitemap.xml 是怎么生成或配置的，为什么运行前需要配置它？（见结论 04）</li>
+<li>在 dist 根目录手动放入验证文件后，下次重新执行 npm run build 会不会把它清掉？能否把验证代码写进源码配置来长期保留？（见结论 12）</li>
+<li>域名 DNS 转到 Cloudflare 的具体入口在哪里、要等多久生效，自有域名是否还需额外处理 HTTPS 或 www 解析？（见结论 10）</li>
+<li>AdSense 所有权验证到底有哪几种方式，新建的文件应该叫什么、代码应粘贴到文件里的什么位置？（见结论 12）</li>
+<li>AdSense 审核除文章数量外还看哪些条件？20 篇以上和两到四周等待期是官方要求还是作者个人经验？（见结论 15）</li>
+<li>博客要有多少访问量或广告点击才能产生收入？作者每天几块钱的收益能否稳定复现？（见结论 02）</li>
+<li>Cloudflare Pages 的免费托管有没有带宽、流量或构建次数限制？单个文件超过 25 MB 上传会怎样？（见结论 13）</li>
+<li>作者说的“悬停广告”对应 AdSense 后台的哪种广告格式，需要怎样开启和配置？（见结论 14）</li>
+</ul>
+<h2>结论</h2>
+<ol>
+<li>这套教程分四步：准备资料，配置源码并部署到 Cloudflare Pages，绑定自有域名，接入 AdSense 获利。</li>
+<li>作者用 Cloudflare Pages 的免费静态托管放自己的博客并接入 AdSense，他称每天有几块钱收入；这只是自述，未展示账单依据。</li>
+<li>开工前备齐四样：AdSense 账号（作者已用多年）、Cloudflare 账号（一个邮箱即可注册）、VitePress 博客源码和一个域名。</li>
+<li>源码用 VS Code 打开，docs 下的 .vitepress 是核心配置目录；照官网配好 config.js 和 sitemap.xml，顶部菜单设为首页、程序设计、教程。</li>
+<li>运行源码前要在本地安装 Node 环境；装好后先执行 npm install 安装依赖，依赖就绪才能运行。</li>
+<li>在源码目录执行 npm run dev，作者的环境给出 localhost:8080，浏览器打开就能看到博客；左右栏或单栏结构都能按喜好配置。</li>
+<li>改好配置后执行 npm run build 打包，作者说耗时较长、大约一分钟；完成后 docs 下会生成 dist 文件夹，它才是要上传的打包产物。</li>
+<li>在 Cloudflare 左侧点 Workers &amp; Pages，依次点创建应用程序、Pages、开始使用，给网站起名（作者举例 web blog）后点创建项目。</li>
+<li>上传时直接选择 dist 文件夹，传完点部署站点即可部署成功；之后用 Pages 给的二级域名就能访问，但作者说它不符合自己的要求。</li>
+<li>域名是作者在腾讯云买的，已提前把 DNS 解析到 Cloudflare；绑定要进项目的自定义域输入域名、点继续并完成 DNS 转移，作者此前绑过没再演示。</li>
+<li>接入广告先打开 AdSense 官网，点左侧的网站再点新增网站，填入自己的网站网址并保存；作者只拿旧域名示意，没有重新提交。</li>
+<li>验证网站所有权时作者选了代码段方式，把代码复制到站点根目录：在 dist 下新建验证文件、粘贴保存；该文件名转写含混，待核。</li>
+<li>保存验证文件后要再次上传 dist 重新部署；作者看到每次上传文件最大 25 兆，并确认验证文件已经放到服务器上。</li>
+<li>回 AdSense 点验证，通过后点提交审核；据作者称要等两到四周，通过后站点才能展示广告，他刷新自己的站点看到悬停广告加载出来。</li>
+<li>作者提醒提交审核前文章别太少，最好 20 篇以上，太少可能审核不通过；他自己的文章写的是开发的 Java、Python 等项目。</li>
+<li>审核通过并集成广告后不要点击自己的广告：作者说这属于违规，容易被 AdSense 惩罚。</li>
+</ol>
+<h2>来源</h2>
+<ul>
+<li>original · 原始视频（模拟样例，仅用于模板预览） — https://www.bilibili.com/video/BV1xxxxxxxxx</li>
+</ul></article>
+</body>
+</html>

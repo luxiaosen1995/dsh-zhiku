@@ -55,7 +55,8 @@ export async function fresh(options = {}) {
   const T = module2.__test
   const H = T.helpers
   const fixtures = createFixtures(T, H, pluginDir)
-  const base = createApi(fixtures, options.scenario || {})
+  const scenario = options.scenario || {}
+  const base = createApi(fixtures, scenario)
   const calls = base.calls
   // Mutable richer backend for interactive sequences.
   const state = {
@@ -64,7 +65,12 @@ export async function fresh(options = {}) {
     bootCalls: 0,
     watch: JSON.parse(JSON.stringify(fixtures.watch)),
     account: JSON.parse(JSON.stringify(fixtures.account)),
-    settings: { snapshot: { enabled: true, videoBackup: true, hotCommentsLimit: 100 } },
+    settings: {
+      receiptDefaultOpen: scenario.receiptDefaultOpen !== false,
+      chatDefaultOpen: scenario.chatDefaultOpen !== false,
+      reading: { receiptDefaultOpen: scenario.receiptDefaultOpen !== false, chatDefaultOpen: scenario.chatDefaultOpen !== false },
+      snapshot: { enabled: true, videoBackup: true, hotCommentsLimit: 100 }
+    },
     editorial: JSON.parse(JSON.stringify(options.editorial || { assessment: { enabled: true, threshold: 60 }, synthesis: { enabled: true, tier: 'basic' } })),
     editorialCapabilities: JSON.parse(JSON.stringify(options.editorialCapabilities || { model: { available: true, provider: 'magpie', model: 'qwenwork/deepseek-flash' }, web: { available: true, mode: 'model-builtin' }, policyVersion: 1, threshold: 60 })),
     assessments: JSON.parse(JSON.stringify(options.assessments || [])),
@@ -194,6 +200,9 @@ export async function fresh(options = {}) {
       return { gates: Object.assign({}, state.gates) }
     }
     if (action === 'set_settings') {
+      if (payload && typeof payload.receiptDefaultOpen === 'boolean') state.settings.receiptDefaultOpen = payload.receiptDefaultOpen
+      if (payload && typeof payload.chatDefaultOpen === 'boolean') state.settings.chatDefaultOpen = payload.chatDefaultOpen
+      state.settings.reading = { receiptDefaultOpen: state.settings.receiptDefaultOpen, chatDefaultOpen: state.settings.chatDefaultOpen }
       if (payload && payload.snapshot) Object.assign(state.settings.snapshot, payload.snapshot)
       if (payload && payload.collections && typeof payload.collections.autoSyncMinutes === 'number') {
         state.autoSync = Object.assign({}, state.autoSync, { enabled: payload.collections.autoSyncMinutes > 0, intervalMinutes: payload.collections.autoSyncMinutes })
@@ -225,7 +234,7 @@ export async function fresh(options = {}) {
           if (patch.prompt && typeof patch.prompt === 'object') target.prompt = Object.assign({}, target.prompt, patch.prompt)
         }
       }
-      return { ok: true, persisted: true, settings: { reading: { receiptDefaultOpen: true }, snapshot: Object.assign({}, state.settings.snapshot), collections: { autoSyncMinutes: state.autoSync.intervalMinutes }, editorial: JSON.parse(JSON.stringify(state.editorial)) }, autoSync: JSON.parse(JSON.stringify(state.autoSync)), editorialCapabilities: JSON.parse(JSON.stringify(state.editorialCapabilities)) }
+      return { ok: true, persisted: true, settings: Object.assign({}, state.settings, { reading: { receiptDefaultOpen: state.settings.receiptDefaultOpen, chatDefaultOpen: state.settings.chatDefaultOpen }, snapshot: Object.assign({}, state.settings.snapshot), collections: { autoSyncMinutes: state.autoSync.intervalMinutes }, editorial: JSON.parse(JSON.stringify(state.editorial)) }), autoSync: JSON.parse(JSON.stringify(state.autoSync)), editorialCapabilities: JSON.parse(JSON.stringify(state.editorialCapabilities)) }
     }
     if (action === 'list_assessments') {
       const limit = Math.max(0, Math.min(200, Number(payload && payload.limit) || 50))

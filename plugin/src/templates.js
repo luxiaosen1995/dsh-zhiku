@@ -3,7 +3,7 @@
  *
  * A template = `templates/<id>.json` (id/name/kind/when/fields/evidence/prompt)
  * plus `templates/<id>.prompt.md` (the Chinese filling instructions handed to
- * the model). Five built-in templates are seeded on first boot; DeepSeek or
+ * the model). Seven built-in templates are seeded on first boot; DeepSeek or
  * the user may add/edit templates, always validated here before writing.
  *
  * Overwrites back up the previous pair into `templates/.history/` (latest 10
@@ -35,6 +35,15 @@ import {
 // expose the same code vocabulary (`TEMPLATE_STALE` ↔ `SKILL_STALE` ↔
 // `CONVENTION_STALE`, …) and never report a write that did not happen.
 import { checkVersion, requireConfirm } from './write-contract.js'
+import {
+  CORNELL_PROMPT,
+  EXPERIENCE_PROMPT,
+  OPINION_PROMPT,
+  RECIPE_PROMPT,
+  REVIEW_PROMPT,
+  TIMELINE_PROMPT,
+  TUTORIAL_PROMPT,
+} from './template-prompts.js'
 
 export { TEMPLATE_ID_RE }
 
@@ -79,123 +88,6 @@ function deepFreeze(value) {
 // Built-in templates (field blueprint: explore/reading-modes/app-prototype.html)
 // ---------------------------------------------------------------------------
 
-const WRITING_STEPS = `先确认知库设置里的“收录判断”和“多信源整合”开关：
-- 任一开关已打开：直接调用 \`bili_notes.run({ request })\`（可选 templateId 作模板建议）。服务端会后台调用当前默认 DeepSeek 模型，先轻量收料、按设置档位取字幕/弹幕/评论/联网外部信源，再判断是否值得写并整合成文。不要先 brief，也不要由调用方传 title/overview/claims/templateData（会被拒绝）。若返回 mode:"skipped"、created:false、assessment、notice，说明未达到阈值或材料不足，没有生成笔记/快照/原片；请把 notice 和理由如实告诉用户，不要当成功，也不要另写一份补上。模型或检索失败是 ok:false（可重试），不是“不值得”。
-- 两个新开关都关闭：仍按旧的两步调用 bili_notes.run：
-1. 先调用 \`bili_notes.run({ request, brief: true })\` 只读取数，阅读返回的 \`brief.video\`、\`brief.transcript\`（字幕原文，过长会截断并标 truncated）与 \`brief.candidates\`（确定性候选要点，含 claimId/start/end/highRisk）。
-2. 再调用 \`bili_notes.run({ request, title, overview, claims, templateId, templateData })\` 写作。
-
-写作入参约束：
-- \`title\`：4–60 字（建议 4–20 字），短而准，突出对象 + 场景，不要把一串步骤或形容堆进标题；不含时间码/URL/BV，不合法会被忽略并返回 warning \`TITLE_REJECTED\`。
-- \`overview\`：≤240 字，不含时间码/URL/BV；不合法返回 \`OVERVIEW_REJECTED\`。
-- \`claims\`：至少 3 条，按内容需要写足（不设硬上限，安全上限 200 条），每条 \`{ "text": "用自己的话写的要点（6–90 字，不含时间码/URL/BV）", "quote": "字幕原文，可逐行复制 brief.transcript；多行用换行分隔" }\`。quote 必须与该视频字幕原文匹配；任一条对不上、重复或不纯会整批回退到确定性要点并返回 \`WRITING_FALLBACK\`。步骤较多的做法型笔记可为每个步骤各写一条，不要为凑数重复。
-- \`templateData\` 的 \`claimId\` 必须指向最终 note.claims 的 id（如 claim_1）；高风险要点即使改写了措辞，没有第二来源仍保持待核。`
-
-const RECIPE_PROMPT = `# 做法型模板（recipe）· 给 DeepSeek 的填写说明
-
-把这一期整理成「做法型」笔记：目标是让没看视频的人也能照着做。${WRITING_STEPS}
-
-## 标题与导语
-- \`title\`：**只写「菜名 + 场景」**，如「红烧肉家常做法」「红烧肉商用做法」「番茄炒蛋便当做法」，一般 4–16 字；不要把步骤、火候或“软烂入味”等形容堆进标题。
-- \`overview\`：1–2 句写清这份做法讲什么、适合什么场景，≤120 字；不写时间码/URL/BV。
-
-第二步要传 \`templateId: "recipe"\` 与 \`templateData\`（key 只能使用下面列出的字段）。
-
-## 字段（templateData）
-- \`outcome\`（text，必填）：**一句话要点**（不是成品结果/夸赞）。用一句话串起最关键的做法主干，不加“就能做出/成品如何”等结果句；例如「选好五花肉，先烫皮再焯水，煸出油脂后炒糖色、下料慢炖四十分钟，最后大火收汁」。
-- \`ingredients\`（ingredients，必填，不设项数上限；按实际用料逐项列全）：**逐项列全所有用料**，每项 \`{ "category": "主料|配菜|辅料|调料|食材", "name": "食材或调料名", "amount": "分量", "prep": "处理", "claimId": "claim_1" }\`：
-  * 必须同时写出 \`name\`（食材）、\`amount\`（分量）、\`prep\`（食材处理：切法/切配大小/去皮/焯水前处理/下锅前怎么处理等）；
-  * 用 \`category\` 按「主料 / 配菜 / 辅料 / 调料 / 食材」归类（原片没有的类别就省略，不要硬凑）；主料是主要食材，配菜是搭配食材或料头，辅料是非调味的水等辅助用料，**调料是所有调味料（油、盐、糖、酒、醋、酱油、蚝油、鸡精、香辛料等）**，食材用于不属于前四类的其他用料；
-  * **调料项的 \`prep\` 必须写清用途与使用时机**：腌制 / 焯水 / 煸炒 / 炒糖色 / 爆香 / 炖煮 / 收汁 / 出锅前等；同一种调料在不同阶段有不同用途时（例如一部分用来腌制、一部分用来烹饪），**分开列项**，各自写清分量与 \`prep\` 用途；
-  * 同一种料在不同步骤用量或用途不同，分开列项（如冰糖炒糖色用一小把、炖煮再放几个）；不要用「焯水用料」「调味」「液体」「火候时间」这种大桶代替逐项明细；
-  * 用量以原片为准：有明确数就说清（两条、两根、一勺、一罐、一小把……），原片只说适量的写「适量」，不要编造具体克数；
-  * 尽量每项写 \`claimId\` 指向来源要点（至少主料与关键调料要写），不得引用不存在的 id。
-- \`params\`（kv，可选，不设硬性项数上限）：只放**非食材的关键参数**（火候、时长、温度、水量判断、份量），例如 \`{ "label": "火候", "value": "煸炒、熬糖色、炒香料用小火；慢炖转小火40分钟；最后大火收汁" }\`；不要把已在 ingredients 里的食材再抄一遍。
-- \`steps\`（steps，必填，不设步数上限；按实际操作顺序拆细）：**写细，写到不看视频也能照着做**。每项 \`{ "n": 1, "title": "步骤名（4–10 字，如：烫皮去腥）", "text": "详细做法：写清动作、顺序、用量、火候、时长和颜色/状态判断", "detail": "补充提醒或易错点（可选）", "claimId": "claim_1" }\`：
-  * 每个关键动作尽量单独成步，不要几步压成一句；越具体越好，但要忠于原片字幕，原片没讲的细节不能编；
-  * \`title\` 用短小的步骤名；\`text\` 写完整可执行的做法正文（可 40–140 字）；\`detail\` 可放判断标准/易错提醒；
-  * 每一步都要有 \`claimId\`。步骤多时请相应多写 claims（不设硬上限），尽量每一步引用独立 claim，让时间码与字幕对得上。
-- \`cautions\`（cautions）：只放两类内容——来源之间互相冲突（\`kind: "conflict"\`）和尚未核实的疑点（\`kind: "pending"\`）；每项 \`{ "kind": "conflict", "title": "争议点", "sides": ["原片说法", "其他来源说法"], "claimId": "claim_5" }\`。已核实的结论不得写进 cautions。
-- \`practice\`（checklist）：已核验 / 待实践清单，\`{ "verified": 4, "todo": [{ "text": "待实践项", "done": false }], "reviewDate": "2026-12-23" }\`（reviewDate 可省）。
-
-## 证据规则
-- 每个带证据的要点都必须写 \`claimId\`，指向 note.claims 中已存在的结论 id（形如 \`claim_1\`）；不得编造 claimId，也不要把时间码或 URL 写进正文或 claim 文本、templateData 文本。
-- \`outcome\` 和 \`ingredients\` 里原片没有依据的细节不要写；找不到证据的内容放进 cautions 的 \`kind: "pending"\`，来源互相矛盾的内容放进 \`kind: "conflict"\`，两边都保留、不选边。
-- 本模板没有允许照抄原文的字段：所有字段都用自己的话写；需要逐字原文时交给笔记正文/claims 的引用证据。`
-
-const OPINION_PROMPT = `# 拆解型模板（opinion）· 给 DeepSeek 的填写说明
-
-把这一期整理成「观点拆解」笔记。${WRITING_STEPS}
-
-第二步要传 \`templateId: "opinion"\` 与 \`templateData\`（key 只能使用下面列出的字段）。
-
-## 字段（templateData）
-- \`thesis\`（text，必填）：一句话写清作者的核心结论，用自己的话概括。
-- \`arguments\`（list，3–5 条）：分论点，每项 \`{ "text": "分论点", "claimId": "claim_2" }\`，按论证顺序排列。
-- \`counter\`（cautions）：反方观点或来源冲突，只允许 \`kind: "conflict"\`，每项 \`{ "kind": "conflict", "title": "争议点", "sides": ["作者说法", "反方说法"], "claimId": "claim_5" }\`。
-- \`pending\`（cautions）：尚未核实的疑点，只允许 \`kind: "pending"\`，每项 \`{ "kind": "pending", "title": "疑点", "claimId": "claim_6" }\`（仅有单源时也要标待核）。
-- \`questions\`（list，最多 3 条）：值得继续追问的延伸问题，不当作结论。
-
-## 证据规则
-- 每个要点都必须写 \`claimId\`，指向 note.claims 中已存在的结论 id；不得编造 claimId，也不要把时间码或 URL 写进正文或 claim 文本。
-- cautions 只放冲突（conflict）或待核（pending），不得写已核结论；两边冲突时都保留、不选边。
-- 本模板没有允许照抄原文的字段：所有字段都用自己的话写。`
-
-const REVIEW_PROMPT = `# 评测型模板（review）· 给 DeepSeek 的填写说明
-
-把这一期整理成「评测 / 选型」笔记。${WRITING_STEPS}
-
-第二步要传 \`templateId: "review"\` 与 \`templateData\`（key 只能使用下面列出的字段）。
-
-## 字段（templateData）
-- \`verdict\`（text，必填）：结论，写清适合谁、不适合谁，用自己的话概括。
-- \`setup\`（kv，最多 4 项）：测试背景与条件，每项 \`{ "label": "测试时长", "value": "两周" }\`。
-- \`results\`（table）：分项表现，每行 \`{ "dimension": "续航", "value": "约 8 小时", "note": "可省", "claimId": "claim_2" }\`。
-- \`proscons\`（two_col）：优点与缺点，\`{ "pros": ["优点"], "cons": ["缺点"] }\`。
-- \`scores\`（scores，最多 5 项）：分维度评分，每项 \`{ "label": "屏幕", "score": 8, "max": 10, "claimId": "claim_3" }\`。
-- \`disclosure\`（notice，必填）：来源披露——是否含赞助、送测、自购或推广口播；按原片/简介如实写明，未提及就写「原片未披露」。
-
-## 证据规则
-- 每个带证据的要点都必须写 \`claimId\`，指向 note.claims 中已存在的结论 id；不得编造 claimId，也不要把时间码或 URL 写进正文或 claim 文本。
-- 来源冲突或单源未核的内容放进 cautions（\`kind: "conflict"\` 或 \`kind: "pending"\`），不写进 verdict/results 当作定论。
-- 本模板没有允许照抄原文的字段：所有字段都用自己的话写。`
-
-const CORNELL_PROMPT = `# 康奈尔式模板（cornell）· 给 DeepSeek 的填写说明
-
-把这一期整理成「康奈尔式」学习笔记。${WRITING_STEPS}
-
-第二步要传 \`templateId: "cornell"\` 与 \`templateData\`（key 只能使用下面列出的字段）。
-
-## 字段（templateData）
-- \`cues\`（list，最多 6 条）：线索问题，每项 \`{ "text": "这一节要回答的问题", "claimId": "claim_1" }\`。
-- \`summary\`（text，必填，quote:false）：用自己的话写的摘要，**禁止连续照抄原文**（与任何 claim 文本/引用有 12 字以上连续相同片段会被校验拒绝）。
-- \`excerpts\`（list，quote:true）：原文摘录，每项 \`{ "text": "逐字原文", "claimId": "claim_2" }\`，必须来自已有证据。
-- \`doubts\`（list，最多 4 条）：我的疑问，尚未解决的内容放这里或 cautions。
-- \`action\`（checklist）：行动项与复习日，\`{ "verified": 0, "todo": [{ "text": "行动项", "done": false }], "reviewDate": "2026-12-23" }\`。
-
-## 证据规则
-- 每个要点都必须写 \`claimId\`，指向 note.claims 中已存在的结论 id；不得编造 claimId，也不要把时间码或 URL 写进正文或 claim 文本。
-- 只有 \`excerpts\` 允许逐字摘录原文；\`summary\`、\`cues\`、\`doubts\`、\`action\` 必须用自己的话。
-- 来源冲突或单源待核的内容放 cautions（\`kind: "conflict"\` / \`kind: "pending"\`），不要当定论。`
-
-const TIMELINE_PROMPT = `# 时间轴型模板（timeline）· 给 DeepSeek 的填写说明
-
-把这一期整理成「时间轴型」笔记。${WRITING_STEPS}
-
-第二步要传 \`templateId: "timeline"\` 与 \`templateData\`（key 只能使用下面列出的字段）。
-
-## 字段（templateData）
-- \`guest\`（kv，最多 3 项）：嘉宾与话题，每项 \`{ "label": "嘉宾", "value": "姓名 · 身份" }\`。
-- \`moments\`（list，必填，3–5 条）：时间轴节点，每项 \`{ "text": "这一段的要点", "claimId": "claim_1" }\`，按节目推进顺序排列（时间码由 claimId → anchors 给出，不要写进文本）。
-- \`quotes\`（list，quote:true）：金句，每项 \`{ "text": "逐字金句", "claimId": "claim_2" }\`，必须逐字来自已有证据。
-- \`links\`（list，最多 8 条）：节目里提到的资源/人名/书名（只写名称，不写 URL）。
-- \`action\`（checklist）：听完后的行动点，\`{ "todo": [{ "text": "行动点", "done": false }] }\`。
-
-## 证据规则
-- 每个要点都必须写 \`claimId\`，指向 note.claims 中已存在的结论 id；不得编造 claimId，也不要把时间码或 URL 写进正文或 claim 文本。
-- 只有 \`quotes\` 允许逐字摘录；其余字段用自己的话写。
-- 来源冲突或单源待核的内容放 cautions（\`kind: "conflict"\` / \`kind: "pending"\`），不写成已核结论。`
-
 const DEFAULT_TEMPLATE_DEFS = [
   {
     id: 'recipe',
@@ -207,9 +99,10 @@ const DEFAULT_TEMPLATE_DEFS = [
       // notes, but stay optional to the validator so deterministic fallback
       // (reapply_template without model prose) never has to invent them.
       { key: 'outcome', label: '一句话要点', type: 'text' },
-      { key: 'ingredients', label: '用料', type: 'ingredients', max: 200 },
-      { key: 'params', label: '关键参数', type: 'kv', max: 50 },
-      { key: 'steps', label: '步骤', type: 'steps', ordered: true, max: 100, anchor: 'timecode', required: true },
+      { key: 'ingredients', label: '用料', type: 'ingredients' },
+      { key: 'params', label: '关键参数', type: 'kv' },
+      { key: 'steps', label: '步骤', type: 'steps', ordered: true, anchor: 'timecode', required: true },
+      { key: 'summary', label: '总结', type: 'text' },
       { key: 'cautions', label: '注意事项', type: 'cautions', status: ['conflict', 'pending'] },
       { key: 'practice', label: '已核验 · 待实践', type: 'checklist', extra: 'reviewDate' },
     ],
@@ -218,16 +111,39 @@ const DEFAULT_TEMPLATE_DEFS = [
     promptText: RECIPE_PROMPT,
   },
   {
+    id: 'tutorial',
+    name: '教程型',
+    kind: '教程 / 实操',
+    when: ['教程', '教你', '入门', '保姆级', '实操', '手把手', '步骤', '指南', '攻略', '怎么', '如何', '安装', '部署', '配置', '搭建'],
+    fields: [
+      { key: 'outcome', label: '一句话要点', type: 'text', required: true },
+      { key: 'prerequisites', label: '开始前的准备', type: 'list' },
+      { key: 'principles', label: '原理与关键判断', type: 'list' },
+      { key: 'params', label: '关键参数与规格', type: 'kv' },
+      { key: 'steps', label: '操作步骤', type: 'steps', ordered: true, anchor: 'timecode', required: true },
+      { key: 'summary', label: '总结', type: 'text' },
+      { key: 'pitfalls', label: '避坑与提醒', type: 'list' },
+      { key: 'practice', label: '学完自检 · 动手清单', type: 'checklist', extra: 'reviewDate' },
+      { key: 'cautions', label: '冲突与待核', type: 'cautions', status: ['conflict', 'pending'] },
+      { key: 'questions', label: '延伸问题', type: 'list' },
+    ],
+    evidence: { anchor: 'required', status: ['verified', 'pending', 'conflict'], noAnchor: 'warn' },
+    prompt: 'tutorial.prompt.md',
+    promptText: TUTORIAL_PROMPT,
+  },
+  {
     id: 'opinion',
     name: '拆解型',
     kind: '观点 / 拆解',
-    when: ['观点', '分析', '科普', '为什么', '揭秘'],
+    when: ['观点', '分析', '科普', '为什么', '揭秘', '原理', '解读', '论文', '白皮书'],
     fields: [
-      { key: 'thesis', label: '一句话结论', type: 'text', required: true },
-      { key: 'arguments', label: '论点', type: 'list', min: 3, max: 5, anchor: 'timecode' },
+      { key: 'thesis', label: '核心观点', type: 'text', required: true },
+      { key: 'background', label: '背景与问题', type: 'text' },
+      { key: 'arguments', label: '论证链', type: 'list', anchor: 'timecode' },
+      { key: 'boundaries', label: '前提与边界', type: 'list' },
       { key: 'counter', label: '反方与冲突', type: 'cautions', status: ['conflict'] },
       { key: 'pending', label: '待核疑点', type: 'cautions', status: ['pending'] },
-      { key: 'questions', label: '延伸问题', type: 'list', max: 3 },
+      { key: 'questions', label: '延伸问题', type: 'list' },
     ],
     evidence: { anchor: 'required' },
     prompt: 'opinion.prompt.md',
@@ -237,13 +153,15 @@ const DEFAULT_TEMPLATE_DEFS = [
     id: 'review',
     name: '评测型',
     kind: '评测 / 选型',
-    when: ['评测', '测评', '对比', '选购', '值不值'],
+    when: ['评测', '测评', '开箱', '对比', '横评', '选购', '值不值', '推荐', '值得买'],
     fields: [
       { key: 'verdict', label: '结论 · 适合谁 / 跳过谁', type: 'text', required: true },
-      { key: 'setup', label: '测试背景', type: 'kv', max: 4 },
+      { key: 'setup', label: '测试背景与方法', type: 'kv' },
       { key: 'results', label: '分项表现', type: 'table', dimensions: true },
       { key: 'proscons', label: '优点 · 缺点', type: 'two_col' },
-      { key: 'scores', label: '分维度评分', type: 'scores', max: 5 },
+      { key: 'scores', label: '分维度评分', type: 'scores' },
+      { key: 'alternatives', label: '备选与替代', type: 'list' },
+      { key: 'cautions', label: '冲突与待核', type: 'cautions', status: ['conflict', 'pending'] },
       { key: 'disclosure', label: '来源披露', type: 'notice', required: true },
     ],
     evidence: { anchor: 'required', disclosure: 'mandatory' },
@@ -253,13 +171,16 @@ const DEFAULT_TEMPLATE_DEFS = [
   {
     id: 'cornell',
     name: '康奈尔式',
-    kind: '读书 / 学习',
-    when: ['读书', '课程', '讲座', '学习', '书评'],
+    kind: '课程 / 学习',
+    when: ['读书', '课程', '讲座', '学习', '书评', '公开课', '精读'],
     fields: [
-      { key: 'cues', label: '线索问题', type: 'list', max: 6 },
+      { key: 'cues', label: '线索问题', type: 'list' },
+      { key: 'notes', label: '学习笔记', type: 'list', required: true, anchor: 'timecode' },
       { key: 'summary', label: '摘要（自己的话）', type: 'text', required: true, quote: false },
       { key: 'excerpts', label: '原文摘录', type: 'list', anchor: 'timecode', quote: true },
-      { key: 'doubts', label: '我的疑问', type: 'list', max: 4 },
+      { key: 'terms', label: '关键术语', type: 'kv' },
+      { key: 'doubts', label: '我的疑问', type: 'list' },
+      { key: 'cautions', label: '冲突与待核', type: 'cautions', status: ['conflict', 'pending'] },
       { key: 'action', label: '行动项 · 复习日', type: 'checklist', extra: 'reviewDate' },
     ],
     evidence: { anchor: 'required', quote: 'verbatim' },
@@ -270,21 +191,43 @@ const DEFAULT_TEMPLATE_DEFS = [
     id: 'timeline',
     name: '时间轴型',
     kind: '访谈 / 播客',
-    when: ['访谈', '播客', '圆桌', '对话', '对谈'],
+    when: ['访谈', '播客', '圆桌', '对话', '对谈', '连麦'],
     fields: [
-      { key: 'guest', label: '嘉宾与话题', type: 'kv', max: 3 },
-      { key: 'moments', label: '时间轴节点', type: 'list', min: 3, max: 5, anchor: 'timecode', required: true },
-      { key: 'quotes', label: '金句', type: 'list', anchor: 'timecode', quote: true },
-      { key: 'links', label: '提到的资源', type: 'list', max: 8 },
-      { key: 'action', label: '行动点', type: 'checklist' },
+      { key: 'guest', label: '对谈人与主题', type: 'kv' },
+      { key: 'summary', label: '整场主线', type: 'text' },
+      { key: 'moments', label: '话题脉络', type: 'list', anchor: 'timecode', required: true },
+      { key: 'quotes', label: '值得记的原话', type: 'list', anchor: 'timecode', quote: true },
+      { key: 'takeaways', label: '听完记住这几点', type: 'list' },
+      { key: 'links', label: '提到的资源', type: 'list' },
+      { key: 'action', label: '听完后的行动点', type: 'checklist' },
+      { key: 'cautions', label: '冲突与待核', type: 'cautions', status: ['conflict', 'pending'] },
     ],
     evidence: { anchor: 'required' },
     prompt: 'timeline.prompt.md',
     promptText: TIMELINE_PROMPT,
   },
+  {
+    id: 'experience',
+    name: '复盘型',
+    kind: '经验 / 复盘',
+    when: ['复盘', '经验', '踩坑', '创业', '经营', '副业', '摆摊', '开店', '案例', '赚钱'],
+    fields: [
+      { key: 'outcome', label: '一句话要点', type: 'text', required: true },
+      { key: 'background', label: '背景与目标', type: 'text' },
+      { key: 'approach', label: '做法与经过', type: 'list', required: true },
+      { key: 'decisions', label: '关键决策与理由', type: 'list' },
+      { key: 'results', label: '结果与数据', type: 'list' },
+      { key: 'pitfalls', label: '踩过的坑', type: 'list' },
+      { key: 'lessons', label: '可迁移的经验', type: 'list' },
+      { key: 'cautions', label: '冲突与待核', type: 'cautions', status: ['conflict', 'pending'] },
+      { key: 'questions', label: '延伸问题', type: 'list' },
+    ],
+    evidence: { anchor: 'required', status: ['verified', 'pending', 'conflict'], noAnchor: 'warn' },
+    prompt: 'experience.prompt.md',
+    promptText: EXPERIENCE_PROMPT,
+  },
 ]
-
-/** The five built-in templates, frozen. `prompt` points at `<id>.prompt.md`;
+/** The seven built-in templates. `prompt` points at `<id>.prompt.md`;
  *  `promptText` carries the Chinese instructions written to that file. */
 export const DEFAULT_TEMPLATES = deepFreeze(
   DEFAULT_TEMPLATE_DEFS.map((def) => ({
@@ -1012,8 +955,91 @@ const V2_RECIPE_PROMPT_DIGESTS = new Set([
   'sha256:9b0f791d066f6a953eaa0ac973e1f09550c13a61d31564d6874466c3717638f1',
 ])
 
+// Untouched defaults shipped before the 2026-12 template rework. An installed
+// copy that still matches both the local version hash and prompt digest is
+// upgraded by seedDefaultTemplates, while any customised copy is kept.
+const LEGACY_REWORKED_BUILTINS = Object.freeze({
+  opinion: Object.freeze({
+    versions: Object.freeze(['sha256:d5a86545c9251d475da7736d29bcfced88d2b1100aa1f87c4f6928bac9c21fc8']),
+    promptDigests: Object.freeze(['sha256:d12be5cc1c56ed0c9391e256cbb1c586c95087a301ca15530615b2c036a3b688']),
+  }),
+  review: Object.freeze({
+    versions: Object.freeze(['sha256:01d1a6416710ca79506174eaf5bb0d9432224317439287d57579ddb3358b7d6e']),
+    promptDigests: Object.freeze(['sha256:9f5cacccfa23553592ab49b61cf6a29d89acb65ba5b59afb979128a990fd0707']),
+  }),
+  cornell: Object.freeze({
+    versions: Object.freeze(['sha256:c70f6d26f147ced4c0eecaa82304e80850f9d83c0ec8d761b24a38b1902aed40']),
+    promptDigests: Object.freeze(['sha256:0c436b035787d1981d8a896c78af00fae0eedb968997652e195d427fca196cfd']),
+  }),
+  timeline: Object.freeze({
+    versions: Object.freeze(['sha256:c59561b5627c087d352836fe7d6144f9ab37b3332cc9b1bec8bc788a2fda2336']),
+    promptDigests: Object.freeze(['sha256:3a24b64b0a0ee1d8c8b7300c8be9821defe4de7e2ca44c410e65d249353cbae0']),
+  }),
+})
+
+// Untouched defaults from the first rework round (2026-12-26, before the
+// evidence-first prompt rewrite and the recipe/tutorial closing summary).
+// Every built-in was revised in place, including recipe; again, only a pair
+// whose version and prompt digest both match is refreshed automatically.
+const LEGACY_V3_BUILTINS = Object.freeze({
+  recipe: Object.freeze({
+    versions: Object.freeze(['sha256:61888f3d8dd00846c126605e5f327beab3da625fff59ecbe2a934ce12729ecee']),
+    promptDigests: Object.freeze(['sha256:133261e0f4a6a0d56122897778e5e72893f4d99a9262f54263967d65e4ec7406']),
+  }),
+  tutorial: Object.freeze({
+    versions: Object.freeze(['sha256:1f84bf6239e780b556a22e216e0103d645bc2d083c3eeb15e60cd0c5268c2e9f']),
+    promptDigests: Object.freeze(['sha256:68fe642822ef9f014f21a77660490d193760621bf284083115fabb345caaf543']),
+  }),
+  opinion: Object.freeze({
+    versions: Object.freeze(['sha256:82f1c234ab0cdab8c63a80eddaafe8a38e7e9c2855a8342343ee9e6e5bdcb1fe']),
+    promptDigests: Object.freeze(['sha256:39735da8b820c5409ef36bf09c88c2392222178ece2065ff53521b89492a9c79']),
+  }),
+  review: Object.freeze({
+    versions: Object.freeze(['sha256:e6ba1d55b99cfc6a8723f60d4e4bce9c599fb2c248ca70b084c9e9188cc96656']),
+    promptDigests: Object.freeze(['sha256:603cbe6cc782779758bdd41d64193fd44ae3fdcb5064d3ca770375ec30945b37']),
+  }),
+  cornell: Object.freeze({
+    versions: Object.freeze(['sha256:ab6eefdad79ae76403d28e5f24c72a47b8553d5ed6c8e35cce079a291723c15f']),
+    promptDigests: Object.freeze(['sha256:292833224dcfc2a936fe4de15175d65a8875187dabcdbca74d11e45b624f985c']),
+  }),
+  timeline: Object.freeze({
+    versions: Object.freeze(['sha256:a6d1331e592600a30fd18dbfe64f927c4dbaaf96c226f7d6b9529050acf438cd']),
+    promptDigests: Object.freeze(['sha256:abfb38dcf9701e5f873e66ad0a2871fa77f17b83b35c0cda12066dac7f35d054']),
+  }),
+  experience: Object.freeze({
+    versions: Object.freeze(['sha256:0d293a660c331fa805d4e58c9cc27d9c8880a6ca2853dc7b21b39cec3f25fe51']),
+    promptDigests: Object.freeze(['sha256:645cf91d07da7f5fbaabf72afb08c1de1dc7817be6752261f058371dc9b57491']),
+  }),
+})
+
 function promptDigest(text) {
   return sha256(`${String(text ?? '').replace(/\r\n/g, '\n').trimEnd()}\n`)
+}
+
+function isLegacyReworkedBuiltin(id, template, promptText) {
+  if (!isPlainObject(template) || template.id !== id) return false
+  const rows = [LEGACY_REWORKED_BUILTINS, LEGACY_V3_BUILTINS]
+    .map((table) => (Object.prototype.hasOwnProperty.call(table, id) ? table[id] : null))
+    .filter(Boolean)
+  if (rows.length === 0) return false
+  try {
+    const version = templateVersionOf(template)
+    const digest = promptDigest(promptText)
+    return rows.some((legacy) => legacy.versions.includes(version) && legacy.promptDigests.includes(digest))
+  } catch {
+    return false
+  }
+}
+
+/** Keep the replaced pair under templates/.history before an auto-upgrade. */
+function backupBeforeUpgrade(paths, id, file, promptFile, now) {
+  try {
+    const stamp = uniqueHistoryStamp(paths, id, new Date(resolveNowIso(now)))
+    fs.copyFileSync(file, templateHistoryFile(paths, id, stamp, 'json'))
+    fs.copyFileSync(promptFile, templateHistoryFile(paths, id, stamp, 'md'))
+  } catch {
+    // Best effort: a backup failure must not block shipping a new default.
+  }
 }
 
 function isLegacyBuiltinRecipe(template, promptText) {
@@ -1043,9 +1069,11 @@ function isLegacyBuiltinRecipe(template, promptText) {
 }
 
 /**
- * Seed the five built-in templates. Existing files are not overwritten, unless
- * the built-in recipe pair is still an untouched legacy default: 0.9.8
- * upgrades it to the structured ingredients + detailed steps blueprint.
+ * Seed the built-in templates. Existing files are not overwritten, unless the
+ * pair is still an untouched legacy default known to this build: older recipe
+ * blueprints, the pre-rework opinion/review/cornell/timeline defaults, and the
+ * first-rework defaults (all seven, including recipe/tutorial) are refreshed
+ * with a backup of the old pair under .history. Customised copies stay put.
  *
  * @returns {{ ok: boolean, created: string[], updated: string[], skipped: string[], errors?: Array<object> }}
  */
@@ -1070,11 +1098,15 @@ export function seedDefaultTemplates(paths, { now } = {}) {
         writeFileAtomic(promptFile, ensureTrailingNewline(def.promptText))
         wrote = true
       }
-      if (!wrote && def.id === 'recipe' && fs.existsSync(file) && fs.existsSync(promptFile)) {
+      if (!wrote && fs.existsSync(file) && fs.existsSync(promptFile)) {
         try {
           const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
           const promptText = fs.readFileSync(promptFile, 'utf8')
-          if (isLegacyBuiltinRecipe(parsed, promptText)) {
+          const upgrade =
+            isLegacyReworkedBuiltin(def.id, parsed, promptText)
+            || (def.id === 'recipe' && isLegacyBuiltinRecipe(parsed, promptText))
+          if (upgrade) {
+            backupBeforeUpgrade(paths, def.id, file, promptFile, now)
             writeFileAtomic(file, `${JSON.stringify(pickTemplate(def), null, 2)}\n`)
             writeFileAtomic(promptFile, ensureTrailingNewline(def.promptText))
             upgraded = true

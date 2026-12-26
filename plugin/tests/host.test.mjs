@@ -1134,8 +1134,8 @@ test('bili_notes.run schema and handler forward brief and model-writing fields',
   assert.equal(props.title.type, 'string')
   assert.equal(props.overview.type, 'string')
   assert.equal(props.claims.type, 'array')
-  assert.equal(props.claims.minItems, 3)
-  assert.equal(props.claims.maxItems, 200)
+  assert.equal(props.claims.minItems, 1)
+  assert.equal(props.claims.maxItems, 500)
   assert.deepEqual(props.claims.items.required, ['text', 'quote'])
   assert.equal(definition.output.schema.properties.brief.type, 'object')
   assert.equal(definition.output.schema.properties.titleSource.type, 'string')
@@ -1947,4 +1947,50 @@ test('orchestrator.run({allowDemo:false}) refuses the demo fixture and writes no
 
 test('createApiHandler refuses to build without its dependencies', () => {
   assert.throws(() => createApiHandler({}), /store, orchestrator, account and paths/)
+})
+
+// Cold start: the saved per-folder tick selection must still drive the host
+// sidebar mirror when a fresh plugin instance starts from disk.
+test('cold start keeps unticked favourite folders out of the host workspace mirror', async (t) => {
+  const workspacePath = tempDir(t)
+  const seedStore = createStore({ workspacePath, now: fixedNow })
+  const stamp = '2026-12-10T05:00:00.000Z'
+  const favoritesDir = path.resolve(seedStore.paths.favoritesDir)
+  for (const [sourceId, title] of [[1001, '餐饮'], [1002, '笔记软件'], [1003, 'NAS 相关']]) {
+    const id = 'fav_' + sourceId
+    seedStore.saveCollection({ schemaVersion: 1, id, source: 'bilibili', sourceId, title, kind: 'favorite', entries: [], fetchedAt: stamp, updatedAt: stamp, local: { dirName: id, ownerMid: 1001 } })
+    fs.mkdirSync(path.join(favoritesDir, id), { recursive: true })
+  }
+  const profilesFile = path.join(seedStore.paths.localDir, 'account-profiles.json')
+  fs.mkdirSync(path.dirname(profilesFile), { recursive: true })
+  fs.writeFileSync(profilesFile, JSON.stringify({ v: 1, activeMid: 1001, accounts: [{ mid: 1001, uname: '演示用户', addedAt: stamp, lastActiveAt: stamp }] }), 'utf8')
+  const registryRows = []
+  let seq = 0
+  const registry = {
+    list: () => registryRows.map((row) => ({ ...row })),
+    create: async (target, title) => {
+      const canonical = path.resolve(String(target))
+      let row = registryRows.find((item) => path.resolve(item.path) === canonical)
+      if (!row) { seq += 1; row = { id: 'ws_auto_' + seq, path: canonical, title }; registryRows.push(row) }
+      return { ...row, attachSession: async () => {} }
+    },
+    delete: async (id) => { const index = registryRows.findIndex((row) => row.id === id); if (index >= 0) registryRows.splice(index, 1) },
+  }
+  const folderNames = () => registryRows.filter((row) => path.dirname(path.resolve(row.path)) === favoritesDir && path.basename(path.resolve(row.path)).startsWith('fav_')).map((row) => path.basename(path.resolve(row.path))).sort()
+  const fake1 = makeFakeContext(t, { workspacePath, registry })
+  await apply(fake1.ctx, { workspacePath, workspaceTitle: '知库测试', demoFallback: true, accountWrites: false })
+  assert.deepEqual(folderNames(), ['fav_1001', 'fav_1002', 'fav_1003'])
+  const call1 = (action, payload = {}) => invoke(fake1.routes[0].handler, { headers: jsonHeaders(), body: JSON.stringify({ action, payload }) })
+  const saved = await call1('set_watch_rules', { patch: { folders: { '1002': { autoNote: false } } } })
+  assert.equal(saved.body.ok, true, JSON.stringify(saved.body))
+  assert.deepEqual(folderNames(), ['fav_1001', 'fav_1003'])
+  for (const dispose of fake1.effects) if (typeof dispose === 'function') dispose()
+  const fake2 = makeFakeContext(t, { workspacePath, registry })
+  await apply(fake2.ctx, { workspacePath, workspaceTitle: '知库测试', demoFallback: true, accountWrites: false })
+  const plugin2 = getLastState()
+  const rulesAfter = plugin2.watch.getRules()
+  assert.equal(rulesAfter.folders['1002'].autoNote, false, 'the fresh instance reads the saved rule from disk')
+  assert.notEqual(rulesAfter.folders['1001']?.autoNote, false, 'an unconfigured folder keeps the default selected state after restart')
+  assert.deepEqual(folderNames(), ['fav_1001', 'fav_1003'], 'cold start must not re-register folders the user unticked')
+  assert.equal(plugin2.state.workspace.folders.some((row) => row.title === '笔记软件'), false)
 })

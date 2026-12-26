@@ -1,0 +1,401 @@
+{
+  "tool": "prompt-template-evidence-first manual verification summary",
+  "generatedAt": "2026-12-25T21:19:09.692Z",
+  "pluginVersion": "0.14.4",
+  "status": "passed",
+  "scope": "0.14.4 evidence-first judging/composition prompts, seven rebuilt templates, unlimited editorial content caps, original-source attribution and compact source cards.",
+  "base": "Workspace already contained concurrent 0.14.3 template-rework, workspace-persistence, note-placement and poll-budget changes; this round extends them without reverting. Public GitHub release remains v0.14.0; no push or release was made.",
+  "files": {
+    "plugin/client.js": {
+      "bytes": 1544853,
+      "sha256": "aadf44c962671e45657ded8df6facbe0e5069fa54dd3105fab57631e0b51d618"
+    },
+    "plugin/src/editorial-prompts.js": {
+      "sha256": "5b3598fb02c2466c99c7b6739b8818b86ae33b126ccb40dc18bd74531570000e"
+    },
+    "plugin/src/template-prompts.js": {
+      "bytes": 34893,
+      "lines": 228,
+      "sha256": "f5007810f74be39974eae3f3e99422eae1d89a59e5e4936e0d57459690f0ae88",
+      "note": "new file"
+    },
+    "plugin/src/templates.js": {
+      "sha256": "4d49ad4ad8b309da96696f13ca72cc13dbe43a868a32d8ea2f54ad73b70035ea"
+    },
+    "plugin/src/orchestrator.js": {
+      "sha256": "4b0f6b1e55b202bd136ef45e734efaf56cbf98f00d12b0664c1350707f61f609"
+    },
+    "plugin/src/note-export.js": {
+      "sha256": "d2fc3e2086e5740fdf42ea6beceda833bb87261b469ed05920d28ba3903200de"
+    },
+    "plugin/tests/client-smoke.mjs": {
+      "sha256": "e0eb525a92d487e72a8437cb02788a082a77c9e9f88c63338932bba0adba1da4"
+    },
+    "plugin/tests/editorial.test.mjs": {
+      "sha256": "9f9e929e41a7469a1714c647530ac8bb884e25b190a197860c17d67f9d993786"
+    },
+    "plugin/tests/export.test.mjs": {
+      "sha256": "02cfee8d8cc3990b3f3363b0b9bdc08c60ed672375f002accd4016607dba779c"
+    },
+    "plugin/tests/browser-smoke/pages.mjs": {
+      "sha256": "907d78ffbddf8be22d00d4e3980b0a183976dd2a9b925835168b921728ea14e1"
+    }
+  },
+  "editorial": {
+    "policyVersion": 2,
+    "highRiskPendingRule": "Original human-provided Bilibili subtitles (channel transcript, level original) directly support what the video teaches; those numeric/procedural claims remain resolved with time citation. Comments, danmaku, AI transcription and model-reported external-only evidence keep the cautious pending policy. Community material is never counted as independent corroboration.",
+    "technicalLimitsNotEditorialCaps": {
+      "titleMax": 120,
+      "overviewMax": 12000,
+      "claimsMax": 500,
+      "claimTextMax": 4000,
+      "externalQuoteMin": 2,
+      "externalQuoteMax": 2000,
+      "templateMaxLength": 65536,
+      "assessmentMaxTokens": 8192,
+      "storedReasonsShownMax": 24
+    },
+    "promptCharactersForMinimalSample": {
+      "assessment": {
+        "basic": {
+          "system": 2440,
+          "prompt": 198
+        },
+        "community": {
+          "system": 2451,
+          "prompt": 213
+        },
+        "web": {
+          "system": 3013,
+          "prompt": 227
+        }
+      },
+      "synthesisForcedStubGuide": {
+        "tier": "web",
+        "system": 3872,
+        "prompt": 184
+      },
+      "note": "Measured directly from built-in prompt builders with a minimal synthetic video; template guides and actual evidence enlarge the final user/system messages."
+    }
+  },
+  "templates": [
+    {
+      "id": "recipe",
+      "version": "sha256:1ebd291bd7b5bf1e4bc40e5f20fcaea7c292771e32268afaa87cf44361a1e7eb",
+      "promptDigest": "sha256:45609409e2be1df7f0c74b01e4029deb209753130544d5a425a679d911c7e2db",
+      "promptChars": 4134,
+      "fields": [
+        "outcome",
+        "ingredients",
+        "params",
+        "steps",
+        "summary",
+        "cautions",
+        "practice"
+      ]
+    },
+    {
+      "id": "tutorial",
+      "version": "sha256:3fd9c96c2630d919004dac82694dc034a8e07a94eaf4457c8bc41b0b90648d6c",
+      "promptDigest": "sha256:7a2ffcdbc611e735c5f4f8500f9a2095c27eeb49c55c9e7c610b4f3b376a23f2",
+      "promptChars": 4189,
+      "fields": [
+        "outcome",
+        "prerequisites",
+        "principles",
+        "params",
+        "steps",
+        "summary",
+        "pitfalls",
+        "practice",
+        "cautions",
+        "questions"
+      ]
+    },
+    {
+      "id": "opinion",
+      "version": "sha256:6abffbac99fae756d710a8afefde46fc3c42bd66c9244abe16ec043de9e6bf20",
+      "promptDigest": "sha256:3e1f7b2ece60fad0a0686504b5640e304672c95c934482c63032dce283057f22",
+      "promptChars": 3165,
+      "fields": [
+        "thesis",
+        "background",
+        "arguments",
+        "boundaries",
+        "counter",
+        "pending",
+        "questions"
+      ]
+    },
+    {
+      "id": "review",
+      "version": "sha256:f96d3152e6406d43a22bcd883b9a65e6e4e76a7781f349e3ff98d886f9c5cd17",
+      "promptDigest": "sha256:0f3e56d3ef27db349d45680d85f82511d563e07961c668ded5833c0bed95a73b",
+      "promptChars": 3398,
+      "fields": [
+        "verdict",
+        "setup",
+        "results",
+        "proscons",
+        "scores",
+        "alternatives",
+        "cautions",
+        "disclosure"
+      ]
+    },
+    {
+      "id": "cornell",
+      "version": "sha256:e8a2408e3574edc3d37e0b33654a67b513cdd68809314b7fcb66e0e5e23f2964",
+      "promptDigest": "sha256:92a7b1460f6b9fe74ed4d0bc9b868eac68c6577ed30dc042139a7052aa2b7cd6",
+      "promptChars": 3196,
+      "fields": [
+        "cues",
+        "notes",
+        "summary",
+        "excerpts",
+        "terms",
+        "doubts",
+        "cautions",
+        "action"
+      ]
+    },
+    {
+      "id": "timeline",
+      "version": "sha256:ab7346eefde8dd7147c0ff927d5fa8fd63eb2509f06b7c4efea9b6302563188a",
+      "promptDigest": "sha256:8f98d8fe2d59df2bab1b3f6eb1cece483a4cd1ae0d5cfedbf8f8ce86594b7aa1",
+      "promptChars": 3246,
+      "fields": [
+        "guest",
+        "summary",
+        "moments",
+        "quotes",
+        "takeaways",
+        "links",
+        "action",
+        "cautions"
+      ]
+    },
+    {
+      "id": "experience",
+      "version": "sha256:b9798a5d411dc77097012dc97de370b56daa2c1848d5525eca8e9b2855918f84",
+      "promptDigest": "sha256:4e753e977ea36db5082795aff2cd35193fe21ae91a29955a1ad4d538b8061496",
+      "promptChars": 3301,
+      "fields": [
+        "outcome",
+        "background",
+        "approach",
+        "decisions",
+        "results",
+        "pitfalls",
+        "lessons",
+        "cautions",
+        "questions"
+      ]
+    }
+  ],
+  "upgrades": {
+    "untouchedPreviousReworkedBuiltins": "auto-refresh with JSON and prompt backup under templates/.history",
+    "olderDefaults": "compatible fingerprints remain recognized",
+    "customTemplates": "unchanged",
+    "fixtures": [
+      "plugin/tests/fixtures/legacy-builtins-v3",
+      "plugin/tests/fixtures/legacy-builtins-v1"
+    ]
+  },
+  "verification": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "log": "repo tmp/final-verify.log (not part of deliverable; cited here for local audit)",
+    "nodeCheck": "PASS",
+    "unitAndContract": {
+      "command": "node --test tests/*.test.mjs (cwd plugin)",
+      "tests": 771,
+      "pass": 771,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "durationMs": 14163.53
+    },
+    "clientSmoke": {
+      "pass": true,
+      "i18nKeys": 1634,
+      "addedCoverage": [
+        "recipe closing summary block",
+        "primary original/time pill and external-only primary link",
+        "collapsed native source cards, ordering and verbatim quotes",
+        "model-reported external label",
+        "caution trace and human-written pending explanation preserved"
+      ]
+    },
+    "interactionSmoke": {
+      "pass": 129,
+      "fail": 0
+    },
+    "browserSmoke": {
+      "browser": "Chrome 157.0.8103.38",
+      "pages": 91,
+      "cases": 138,
+      "pass": 138,
+      "fail": 0,
+      "pageSkip": 0,
+      "keyboardOnlySkip": 9,
+      "note": "The 9 keyboard-only SKIPs are static pages without modal effects and are not counted as passes.",
+      "newPages": [
+        {
+          "name": "reading-source-cards",
+          "viewport": "1440x900",
+          "status": "pass",
+          "textNodes": 245,
+          "minFontPx": 12.5,
+          "minContrast": 4.7,
+          "targets": 66,
+          "probes": 28
+        },
+        {
+          "name": "reading-source-cards",
+          "viewport": "1024x768",
+          "status": "pass",
+          "textNodes": 220,
+          "minFontPx": 12.5,
+          "minContrast": 4.7,
+          "targets": 60,
+          "probes": 28
+        },
+        {
+          "name": "reading-source-cards",
+          "viewport": "390x800",
+          "status": "pass",
+          "textNodes": 213,
+          "minFontPx": 12.5,
+          "minContrast": 4.7,
+          "targets": 57,
+          "probes": 28
+        },
+        {
+          "name": "reading-source-cards-dark",
+          "viewport": "1440x900",
+          "status": "pass",
+          "textNodes": 245,
+          "minFontPx": 12.5,
+          "minContrast": 6.7,
+          "targets": 66,
+          "probes": 28
+        }
+      ],
+      "probeCoverage": [
+        "three step traces plus closing caution",
+        "original human subtitle ranked before official/third-party/community",
+        "direct primary hrefs to video t=42/t=133 and original external page",
+        "closed by default",
+        "opened multi-source card fills row width, stays in paper and does not overflow",
+        "raw original URL links are safe target/rel and at least 24px tall",
+        "labelled model search report not a fetched page",
+        "verbatim original quotes and full external titles retained"
+      ],
+      "finalRunAt": "2026-12-25T21:19:09.692Z"
+    },
+    "checkSize": {
+      "pass": true,
+      "bytes": 1544853,
+      "budget": 1572864,
+      "remaining": 28011,
+      "human": "1.473 MiB used of 1.5 MiB, 98.2%"
+    },
+    "typecheck": {
+      "command": "tsc -p tsconfig.json",
+      "exitCode": 0
+    }
+  },
+  "screenshots": [
+    {
+      "file": "docs/verification/reading-source-cards-0.14.4/reading-source-cards-1440x900.png",
+      "sha256": "e938c715805cce2eff74181ca55181fc1a5e67d69a59997ba19bbd4bc3ede140",
+      "state": "browser-smoke default collapsed, light desktop"
+    },
+    {
+      "file": "docs/verification/reading-source-cards-0.14.4/reading-source-cards-1024x768.png",
+      "sha256": "893483d29387ff7ebcb0fd91e3108d15a462c2fe913f00bc1a15d342a49775bb",
+      "state": "browser-smoke default collapsed, light compact desktop"
+    },
+    {
+      "file": "docs/verification/reading-source-cards-0.14.4/reading-source-cards-390x800.png",
+      "sha256": "d27b873073186d7cc571769dc38ea57c3c483b6804ff7c098cc53481c7507965",
+      "state": "browser-smoke default collapsed, light phone width"
+    },
+    {
+      "file": "docs/verification/reading-source-cards-0.14.4/reading-source-cards-dark-1440x900.png",
+      "sha256": "5b368d7d32f8397525704816c24e9dc00bbf701f5ae2dc579376d73b41c79ef8",
+      "state": "browser-smoke default collapsed, dark host tokens"
+    },
+    {
+      "file": "docs/verification/reading-source-cards-0.14.4/reading-source-cards-1440x900-expanded-detail.png",
+      "sha256": "fac36f5a42157b375200c39a62b3985cdb2d2b5db589fd856484ec59cafa989b",
+      "state": "additional local Chrome capture from the same final browser-smoke HTML after setting t2/t3 details.open=true and scrolling to claim_2; not a default browser-smoke screenshot"
+    },
+    {
+      "file": "docs/verification/reading-source-cards-0.14.4/reading-source-cards-390x800-expanded-detail.png",
+      "sha256": "f04a9b8841e320a03d1f8723caa1f883e126d17e26d1dbcbc86ccb2095903979",
+      "state": "same final light phone HTML, two source cards opened and scrolled to claim_2; shows full-row wrap and ≥24px raw link targets"
+    },
+    {
+      "file": "docs/verification/reading-source-cards-0.14.4/reading-source-cards-390x800-summary.png",
+      "sha256": "9d612a55aebb30bafddadbed338d711909aaacb4bb56546a2ff334959c3431e9",
+      "state": "same final light phone HTML, opened cards scrolled to closing summary and caution; shows human-written pending explanation and final total-part-total order"
+    }
+  ],
+  "boundaries": [
+    "No real paid model API was called; fake streams verify orchestration/validation, not real-model output quality. The actual-web-search requirement is enforced in prompts and checked structurally; plugin itself still only validates model-reported external url/title/quote evidence and does not fetch those pages.",
+    "Browser visuals use synthetic boiling-egg and demo fixtures, not real user data or a live Bilibili download. Real Chrome ran its audits in an offline static/render harness.",
+    "0.14.4 was installed into the local desktop profile and every installed package file matched the tarball; the running DeepSeek Harness process was not restarted, so runtime activation of the new version was not verified. Restart is required for the host to load the new plugin modules.",
+    "No git commit/push/tag/GitHub Release/npm publish was performed."
+  ],
+  "installation": {
+    "status": "installed into local desktop profile with the official CLI; running host process was not restarted",
+    "cli": "dsh 0.3.0-rc.5 (plugin forwards to pnpm v11.28.5)",
+    "commands": [
+      "dsh plugin --profile desktop remove dsh-zhiku",
+      "dsh plugin --profile desktop add <local tgz>"
+    ],
+    "removeExitCode": 0,
+    "addExitCode": 0,
+    "localTarball": "~/.dsh/local-plugins/dsh-zhiku-0.14.4-evidence-first-20261226.tgz",
+    "tarballBytes": 871478,
+    "tarballFiles": 66,
+    "unpackedBytes": 3595403,
+    "tarballSha256": "a1ed32bd40ef07d5f6c3864f1c4a3a5e6a5176a86399f28ee9fcd1ae6833d9f4",
+    "npmShasum": "e8567fa84f8b41f85879b179e3a066f26e2c2076",
+    "npmIntegrity": "sha512-jk/YkF+jQTkvwVp3I9HpHqjlvweBylF4dN6grJFeLk7mmfa4bowJOgt03iqsx0JovjpgPCm7K+ZMZ//bfN3TzQ==",
+    "installedPath": "~/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "profileDependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.4-evidence-first-20261226.tgz",
+    "installedVersion": "0.14.4",
+    "packedFileComparison": {
+      "packed": 66,
+      "installed": 66,
+      "missing": 0,
+      "differentFromPacked": 0,
+      "installedOnly": 0
+    },
+    "installedClientSha256": "aadf44c962671e45657ded8df6facbe0e5069fa54dd3105fab57631e0b51d618",
+    "installedTemplatePromptsSha256": "f5007810f74be39974eae3f3e99422eae1d89a59e5e4936e0d57459690f0ae88",
+    "packedWorkspaceComparison": {
+      "packed": 66,
+      "extracted": 66,
+      "missing": 0,
+      "differentFromWorkspace": 0,
+      "extra": 0,
+      "testsIncluded": 0,
+      "suspiciousCredentialEntries": 0
+    },
+    "backupBeforeInstall": "~/.dsh/backups/zhiku-desktop-before-evidence-first-20261226",
+    "backupVersion": "0.14.3",
+    "backupClientSha256": "b96f736115703037904cf2930cb7adf0692c1735a51393cb0e8a6c3b3a874197",
+    "logs": [
+      "tmp/install-0.14.4-remove.log",
+      "tmp/install-0.14.4-add.log",
+      "tmp/evidence-first-pack.json"
+    ],
+    "restartRequired": true,
+    "runtimeAfterInstallVerified": false,
+    "note": "The installed files were read back and compared byte-for-byte. DSH caches imported plugin modules in the running host; the new prompts/code become active only after the user restarts DeepSeek Harness. No restart or live model run was performed."
+  }
+}

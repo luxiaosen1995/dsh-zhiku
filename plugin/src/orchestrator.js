@@ -65,6 +65,7 @@ import {
   buildFallbackTemplateData,
   composeNote,
   detectTemplate,
+  detectTemplateId,
   effectiveSourceLevel,
   isHighRiskClaim,
   legacyTemplateForId,
@@ -758,13 +759,15 @@ function cloneJsonLike(value) {
 }
 
 export const WRITING_LIMITS = Object.freeze({
-  titleMin: 4,
-  titleMax: 60,
-  overviewMax: 240,
-  claimsMin: 3,
-  claimsMax: 200,
-  claimTextMin: 6,
-  claimTextMax: 90,
+  // Content length is driven by the material, not by a small editorial cap.
+  // These are only generous safety ceilings against pathological payloads.
+  titleMin: 1,
+  titleMax: 120,
+  overviewMax: 12000,
+  claimsMin: 1,
+  claimsMax: 500,
+  claimTextMin: 1,
+  claimTextMax: 4000,
   transcriptMaxRows: 200,
   transcriptMaxChars: 8000,
 })
@@ -1076,7 +1079,7 @@ function resolveModelExternalEvidence(item, pack, options = {}) {
   if (WRITING_CONTROL_RE.test(rawQuote)) return { ok: false, error: '外部来源 quote 含控制字符' }
   const quote = collapseWhitespace(rawQuote)
   const quoteLength = [...quote].length
-  if (quoteLength < 2 || quoteLength > 500) return { ok: false, error: '外部来源 quote 长度须为 2–500 字' }
+  if (quoteLength < 2 || quoteLength > 2000) return { ok: false, error: '外部来源 quote 长度须为 2–2000 字' }
   if (Array.isArray(pack.warnings)) addWarning(pack.warnings, 'MODEL_WEB_SOURCES_UNVERIFIED')
   return {
     ok: true,
@@ -1264,9 +1267,6 @@ function mapEditorialDraft(raw, pack, options = {}) {
         }
         resolved.push(result)
       }
-      if (resolved.some((row) => row.channel === 'comment' || row.channel === 'external')) {
-        // fall through
-      }
       if (errors.length > 0) return
 
       // Independent corroboration: an original transcript plus at least one
@@ -1286,6 +1286,13 @@ function mapEditorialDraft(raw, pack, options = {}) {
         }
       }
       const independentCorroboration = (hasTranscript && externalSites.size >= 1) || externalSites.size >= 2
+      // An original human subtitle / on-screen demonstration is itself the
+      // authoritative record of what the video teaches. A specific number the
+      // author states there (e.g. "boil seven minutes") is therefore a
+      // source-backed claim with the video as its primary source, not an
+      // automatic "pending second source" item. Comments, danmaku and
+      // model-reported pages still do not act as independent corroboration.
+      const trustedOriginal = resolved.some((row) => row.channel === 'transcript' && row.level === 'original')
 
       // Highest evidence level decides the required wording. Community-only
       // claims keep the "待核实" phrase unless a higher source corroborates.
@@ -1304,7 +1311,7 @@ function mapEditorialDraft(raw, pack, options = {}) {
       seenClaimTexts.add(claimText)
 
       const highRisk = isHighRiskClaim(cleanText)
-      const pending = highRisk && !independentCorroboration
+      const pending = highRisk && !trustedOriginal && !independentCorroboration
       const claim = {
         id: `claim_${claimIndex + 1}`,
         text: claimText,
@@ -2040,12 +2047,12 @@ export function createOrchestrator(options = {}) {
       const recordProvider = record.provider || provider || '未配置'
       const recordModel = record.model || model || '未配置'
       const reasons = Array.isArray(record.reasons)
-        ? record.reasons.filter((row) => typeof row === 'string' && row.trim()).slice(0, 3)
+        ? record.reasons.filter((row) => typeof row === 'string' && row.trim())
         : []
       let notice
       if (isInsufficient) {
         const missing = Array.isArray(record.missing)
-          ? record.missing.filter((row) => typeof row === 'string' && row.trim()).slice(0, 6)
+          ? record.missing.filter((row) => typeof row === 'string' && row.trim())
           : []
         const parts = []
         if (missing.length > 0) parts.push('缺少或不足：' + missing.join('；'))
@@ -2267,7 +2274,7 @@ export function createOrchestrator(options = {}) {
         prompt: prompt.prompt,
         stage: '收录判断',
         modelStage: 'assessment',
-        maxTokens: 2048,
+          maxTokens: 8192,
         timeoutMs: 120000,
         check: (value) => {
           if (!isPlainObject(value)) return { ok: false, errors: ['判断结果必须是 JSON 对象'] }
@@ -2351,24 +2358,55 @@ export function createOrchestrator(options = {}) {
     ensureTemplatesSeeded(warnings)
     const readTemplateById = makeTemplateReader()
     const legacyDetected = detectTemplate({ title: video.title, request })
+    const forcedTemplateId = typeof templateId === 'string' && templateId && readTemplateById(templateId)?.ok ? templateId : null
     let candidateTemplateId = null
-    if (typeof templateId === 'string' && templateId && readTemplateById(templateId)?.ok) {
-      candidateTemplateId = templateId
+    if (forcedTemplateId) {
+      candidateTemplateId = forcedTemplateId
     } else {
-      const mappedId = templateIdForLegacyTemplate(legacyDetected)
-      if (mappedId && readTemplateById(mappedId)?.ok) candidateTemplateId = mappedId
-      else if (readTemplateById('cornell')?.ok) candidateTemplateId = 'cornell'
+      // Rules pick the concrete built-in id (tutorial/how-to, explainer,
+      // review, experience, cornell...). The legacy keyword mapper remains as
+      // the fallback for older custom setups, and cornell stays the last resort.
+      const detectedId = detectTemplateId({ title: video.title, request })
+      if (detectedId && readTemplateById(detectedId)?.ok) candidateTemplateId = detectedId
       else {
-        const catalog = loadTemplateCatalog()
-        if (catalog.length > 0) candidateTemplateId = catalog[0].id
+        const mappedId = templateIdForLegacyTemplate(legacyDetected)
+        if (mappedId && readTemplateById(mappedId)?.ok) candidateTemplateId = mappedId
+        else if (readTemplateById('cornell')?.ok) candidateTemplateId = 'cornell'
+        else {
+          const catalog = loadTemplateCatalog()
+          if (catalog.length > 0) candidateTemplateId = catalog[0].id
+        }
       }
     }
     const templateInfo = candidateTemplateId ? readTemplateById(candidateTemplateId) : null
-    const templatePromptText = templateInfo && templateInfo.ok ? templateInfo.prompt : ''
+    let templatePromptText = templateInfo && templateInfo.ok ? templateInfo.prompt : ''
+    // Without an explicit templateId the model is shown every built-in
+    // template guide and picks the genre itself. The keyword candidate stays
+    // as the example/recommended id; selectTemplateForNote below accepts any
+    // valid id the model returns. When the candidate is not a built-in (for
+    // example a user-installed custom template) we keep the single-guide
+    // forced contract instead of hiding it from the catalog.
+    const AUTO_TEMPLATE_IDS = ['recipe', 'tutorial', 'opinion', 'review', 'cornell', 'timeline', 'experience']
+    let templateChoice = 'forced'
+    if (!forcedTemplateId && (!candidateTemplateId || AUTO_TEMPLATE_IDS.includes(candidateTemplateId))) {
+      const blocks = []
+      for (const id of AUTO_TEMPLATE_IDS) {
+        const item = readTemplateById(id)
+        if (item && item.ok && typeof item.prompt === 'string' && item.prompt.trim()) {
+          const label = item.template && typeof item.template.name === 'string' ? item.template.name : id
+          blocks.push('===== 模板 id：' + id + ' · ' + label + ' =====\n' + item.prompt.trim())
+        }
+      }
+      if (blocks.length > 0) {
+        templatePromptText = blocks.join('\n\n')
+        templateChoice = 'auto'
+      }
+    }
     const synthesisPrompt = renderEditorialPrompt('synthesis', settings, pack, {
       tier,
       templateId: candidateTemplateId ?? '',
       templatePrompt: templatePromptText,
+      templateChoice,
     })
     if (!synthesisPrompt.ok) {
       return fail('EDITORIAL_TEMPLATE_INVALID', '成文写作提示词无法渲染：' + synthesisPrompt.message, {
@@ -2386,7 +2424,29 @@ export function createOrchestrator(options = {}) {
       // default; the old hard-coded low override is gone.
       maxTokens: 65536,
       timeoutMs: 240000,
-      check: (value) => mapEditorialDraft(value, pack, { tier, fetchedAt: isoOf(now) }),
+      check: (value) => {
+        const mapped = mapEditorialDraft(value, pack, { tier, fetchedAt: isoOf(now) })
+        if (!mapped.ok) return mapped
+        // Validate templateData against the template the model actually
+        // chose, inside the retry loop: schema mistakes (unknown field, a
+        // claimId that does not exist, too few required items) now produce a
+        // corrective retry instead of silently dropping the structured data.
+        const pickedId = typeof mapped.value.templateId === 'string' && mapped.value.templateId ? mapped.value.templateId : candidateTemplateId
+        if (pickedId && mapped.value.templateData) {
+          const picked = readTemplateById(pickedId)
+          if (picked && picked.ok) {
+            const verdict = validateTemplateData(picked.template, mapped.value.templateData, mapped.value.claims)
+            if (!verdict.ok) {
+              const rows = (Array.isArray(verdict.errors) ? verdict.errors : []).map((row) => ({
+                path: typeof row?.path === 'string' ? row.path : 'templateData',
+                message: typeof row?.message === 'string' ? row.message : String(row),
+              }))
+              return { ok: false, errors: rows.length ? rows : [{ path: 'templateData', message: '模板字段校验未通过' }] }
+            }
+          }
+        }
+        return mapped
+      },
     })
     if (!synthAnswer.ok) return { ...synthAnswer, warnings, retryable: true }
     const draft = synthAnswer.value

@@ -112,13 +112,15 @@ window.__ModuleLoader__.load({
     const WEB_SIDE_MIN = 228
     const WEB_SIDE_DEFAULT = 252
     const NARROW_WORKSPACE_WIDTH = WIDE_WORKSPACE_WIDTH
-    const TEMPLATE_IDS = ['recipe', 'opinion', 'review', 'cornell', 'timeline']
+    const TEMPLATE_IDS = ['recipe', 'tutorial', 'opinion', 'review', 'cornell', 'timeline', 'experience']
     const TEMPLATE_CATALOG = [
       { id: 'recipe', tone: 'red', nameKey: 'pbiTplRecipeName', kindKey: 'pbiTplRecipeKind', descKey: 'pbiTplRecipeDesc', fieldsKey: 'pbiTplRecipeFields', fitKey: 'pbiTplRecipeFit' },
+      { id: 'tutorial', tone: 'green', nameKey: 'pbiTplTutorialName', kindKey: 'pbiTplTutorialKind', descKey: 'pbiTplTutorialDesc', fieldsKey: 'pbiTplTutorialFields', fitKey: 'pbiTplTutorialFit' },
       { id: 'opinion', tone: 'blue', nameKey: 'pbiTplOpinionName', kindKey: 'pbiTplOpinionKind', descKey: 'pbiTplOpinionDesc', fieldsKey: 'pbiTplOpinionFields', fitKey: 'pbiTplOpinionFit' },
       { id: 'review', tone: 'ink', nameKey: 'pbiTplReviewName', kindKey: 'pbiTplReviewKind', descKey: 'pbiTplReviewDesc', fieldsKey: 'pbiTplReviewFields', fitKey: 'pbiTplReviewFit' },
       { id: 'cornell', tone: 'green', nameKey: 'pbiTplCornellName', kindKey: 'pbiTplCornellKind', descKey: 'pbiTplCornellDesc', fieldsKey: 'pbiTplCornellFields', fitKey: 'pbiTplCornellFit' },
-      { id: 'timeline', tone: 'amber', nameKey: 'pbiTplTimelineName', kindKey: 'pbiTplTimelineKind', descKey: 'pbiTplTimelineDesc', fieldsKey: 'pbiTplTimelineFields', fitKey: 'pbiTplTimelineFit' }
+      { id: 'timeline', tone: 'amber', nameKey: 'pbiTplTimelineName', kindKey: 'pbiTplTimelineKind', descKey: 'pbiTplTimelineDesc', fieldsKey: 'pbiTplTimelineFields', fitKey: 'pbiTplTimelineFit' },
+      { id: 'experience', tone: 'amber', nameKey: 'pbiTplExperienceName', kindKey: 'pbiTplExperienceKind', descKey: 'pbiTplExperienceDesc', fieldsKey: 'pbiTplExperienceFields', fitKey: 'pbiTplExperienceFit' }
     ]
 
     /** Effective upper edge for the current container. There is no fixed pixel
@@ -558,7 +560,8 @@ window.__ModuleLoader__.load({
       const legacy = typeof note.template === 'string'
         ? note.template
         : (isObject(note.template) ? (toText(note.template.id, '') || toText(note.template.template, '')) : '')
-      if (legacy === 'cooking' || legacy === 'tutorial') return 'recipe'
+      if (legacy === 'cooking') return 'recipe'
+      if (legacy === 'tutorial') return 'tutorial'
       if (legacy === 'review') return 'review'
       if (legacy === 'knowledge') return 'cornell'
       if (legacy === 'opinion' || legacy === 'timeline') return legacy
@@ -591,10 +594,21 @@ window.__ModuleLoader__.load({
 
     const STEPS_LABEL_BY_TEMPLATE = {
       recipe: 'pbiSteps',
+      tutorial: 'pbiStepTutorialSteps',
       opinion: 'pbiStepArguments',
       review: 'pbiStepResults',
-      cornell: 'pbiStepExcerpts',
-      timeline: 'pbiStepMoments'
+      cornell: 'pbiStepNotes',
+      timeline: 'pbiStepMoments',
+      experience: 'pbiStepExperience'
+    }
+    const OUTCOME_LABEL_BY_TEMPLATE = {
+      recipe: 'pbiRecipeOutcome',
+      tutorial: 'pbiTplTutorialOutcome',
+      opinion: 'pbiTplOpinionOutcome',
+      review: 'pbiTplReviewOutcome',
+      cornell: 'pbiTplCornellOutcome',
+      timeline: 'pbiTplTimelineOutcome',
+      experience: 'pbiTplExperienceOutcome'
     }
 
 
@@ -614,9 +628,34 @@ window.__ModuleLoader__.load({
       const cautions = []
       const params = []
       const ingredients = []
+      const sections = []
+      const blocks = []
       const readClaimId = (value) => (findClaim(note, value) ? value : null)
       const clean = (value) => readableClaimText(value)
       const cleanDetail = (value) => toText(value, '').replace(/\s+/g, ' ').trim()
+      // Plain-language sections beyond the numbered steps: each item is a
+      // short claim title plus its own explanation. The renderer reuses the
+      // numbered-row CSS so no template-specific stylesheet is needed.
+      const makeSectionItem = (title, detail, claimId) => {
+        if (isObject(title)) {
+          const row = title
+          detail = detail || row.detail || row.note || row.why || row.example || ''
+          claimId = claimId || row.claimId
+          title = row.text || row.title || row.label || row.name || ''
+        }
+        const cleanTitle = clean(title)
+        if (!cleanTitle) return null
+        return { title: cleanTitle, detail: cleanDetail(detail), claimId: readClaimId(claimId) }
+      }
+      const readSectionItems = (value) => asArray(value).map((item) => makeSectionItem(item)).filter(Boolean)
+      const pushSection = (id, labelKey, placement, value) => {
+        const items = readSectionItems(value)
+        if (items.length) sections.push({ id, labelKey, placement: placement || 'post', items })
+      }
+      const pushBlock = (id, labelKey, placement, value) => {
+        const text = cleanDetail(value)
+        if (text) blocks.push({ id, labelKey, placement: placement || 'pre', text })
+      }
 
       const pushParam = (label, value, labelKey) => {
         const text = clean(value)
@@ -643,11 +682,12 @@ window.__ModuleLoader__.load({
           })
         }
       }
-      const pushStep = (title, detail, claimId, rawNo) => {
+      const pushStep = (title, detail, claimId, rawNo, note) => {
         const text = clean(title)
         if (!text) return
         const number = rawNo !== undefined && Number.isFinite(Number(rawNo)) ? pad2(Number(rawNo)) : pad2(steps.length + 1)
-        steps.push({ no: number, title: text, detail: cleanDetail(detail), claimId: readClaimId(claimId) })
+        const reminder = cleanDetail(note)
+        steps.push({ no: number, title: text, detail: cleanDetail(detail), ...(reminder ? { note: reminder } : {}), claimId: readClaimId(claimId) })
       }
       const pushCaution = (item, fallbackKind) => {
         if (!isObject(item)) {
@@ -676,14 +716,38 @@ window.__ModuleLoader__.load({
         if (claimTextKeys.has(comparableReadText(text))) return ''
         return text
       }
-      if (templateId === 'opinion') {
+      if (templateId === 'tutorial') {
+        templateOutcome = readOutcome(data.outcome)
+        // Before you start + why it works: short titled rows with an explanation.
+        pushSection('prerequisites', 'pbiTplTutorialPrereq', 'pre', data.prerequisites)
+        pushSection('principles', 'pbiTplTutorialPrinciples', 'pre', data.principles)
+        readParams(data.params)
+        for (const item of asArray(data.steps)) {
+          if (typeof item === 'string') pushStep(item)
+          else if (isObject(item)) {
+            const hasTitle = typeof item.title === 'string' && item.title.trim().length > 0
+            const main = hasTitle ? item.title : (item.text || item.body || item.note)
+            const body = hasTitle ? (item.text || '') : ''
+            const reminder = hasTitle ? (item.detail || '') : (item.detail || item.note || '')
+            pushStep(main, body, item.claimId, item.n !== undefined ? item.n : undefined, reminder)
+          }
+        }
+        pushBlock('summary', 'pbiTplSummary', 'post', data.summary)
+        pushSection('pitfalls', 'pbiTplTutorialPitfalls', 'post', data.pitfalls)
+        pushSection('questions', 'pbiTplQuestions', 'post', data.questions)
+        for (const item of asArray(data.cautions)) pushCaution(item, 'conf')
+      } else if (templateId === 'opinion') {
         templateOutcome = readOutcome(data.thesis)
+        pushBlock('background', 'pbiTplOpinionBackground', 'pre', data.background)
         for (const item of asArray(data.arguments)) {
           if (isObject(item)) pushStep(item.text || item.title, item.detail || item.note, item.claimId)
           else pushStep(item)
         }
+        pushSection('boundaries', 'pbiTplOpinionBoundaries', 'post', data.boundaries)
+        pushSection('questions', 'pbiTplQuestions', 'post', data.questions)
         for (const item of asArray(data.counter)) pushCaution(item, 'conf')
         for (const item of asArray(data.pending)) pushCaution(item, 'wait')
+        for (const item of asArray(data.cautions)) pushCaution(item, 'conf')
       } else if (templateId === 'review') {
         templateOutcome = readOutcome(data.verdict)
         readParams(data.setup)
@@ -692,41 +756,69 @@ window.__ModuleLoader__.load({
           else pushStep(item)
         }
         if (isObject(data.proscons)) {
-          for (const item of asArray(data.proscons.left)) pushStep(item, '', null)
-          for (const item of asArray(data.proscons.right)) pushStep(item, '', null)
+          // The prompt asks for {pros, cons}; older notes used {left, right}.
+          const col = data.proscons
+          const cols = Object.keys(col)
+          const pros = col.pros !== undefined ? col.pros : (col.left !== undefined ? col.left : (cols[0] ? col[cols[0]] : []))
+          const cons = col.cons !== undefined ? col.cons : (col.right !== undefined ? col.right : (cols[1] ? col[cols[1]] : []))
+          pushSection('pros', 'pbiTplReviewPros', 'post', readSectionItems(pros))
+          pushSection('cons', 'pbiTplReviewCons', 'post', readSectionItems(cons))
         }
         for (const item of asArray(data.scores)) {
           if (isObject(item)) pushParam(item.dimension || item.label || item.name || '', item.score !== undefined ? item.score : item.value)
           else pushParam('', item)
         }
         if (typeof data.disclosure === 'string' && data.disclosure.trim()) pushParam('', data.disclosure, 'pbiDisclosure')
+        pushSection('alternatives', 'pbiTplReviewAlternatives', 'post', data.alternatives)
         for (const item of asArray(data.cautions)) pushCaution(item, 'conf')
       } else if (templateId === 'cornell') {
         templateOutcome = readOutcome(data.summary)
-        for (const item of asArray(data.excerpts)) {
-          if (isObject(item)) pushStep(item.text, item.note || item.detail, item.claimId)
-          else pushStep(item)
+        if (asArray(data.notes).length) {
+          for (const item of asArray(data.notes)) {
+            if (isObject(item)) pushStep(item.text || item.title, item.detail || item.note, item.claimId)
+            else pushStep(item)
+          }
+          pushSection('cues', 'pbiTplCornellCues', 'pre', data.cues)
+          pushSection('excerpts', 'pbiTplCornellExcerpts', 'post', data.excerpts)
+        } else {
+          // Older cornell notes only had cues + excerpts; keep them as rows.
+          for (const item of asArray(data.excerpts)) {
+            if (isObject(item)) pushStep(item.text, item.note || item.detail, item.claimId)
+            else pushStep(item)
+          }
+          for (const item of asArray(data.cues)) {
+            if (isObject(item)) pushStep(item.text || item.title, item.detail, item.claimId)
+            else pushStep(item)
+          }
         }
-        for (const item of asArray(data.cues)) {
-          if (isObject(item)) pushStep(item.text || item.title, item.detail, item.claimId)
-          else pushStep(item)
-        }
-        for (const item of asArray(data.doubts)) pushCaution(item, 'wait')
+        pushSection('terms', 'pbiTplCornellTerms', 'post', asArray(data.terms).map((row) => isObject(row) ? { text: row.label || row.key || row.text || row.term, detail: row.value || row.detail || row.note || '', claimId: row.claimId } : row))
         readParams(data.params)
+        pushSection('doubts', 'pbiTplCornellDoubts', 'post', data.doubts)
+        for (const item of asArray(data.cautions)) pushCaution(item, 'conf')
       } else if (templateId === 'timeline') {
         readParams(data.guest)
         readParams(data.params)
+        templateOutcome = readOutcome(data.summary)
         for (const item of asArray(data.moments)) {
           if (isObject(item)) pushStep(item.text || item.title, item.detail || item.note, item.claimId)
           else pushStep(item)
         }
-        for (const item of asArray(data.quotes)) {
+        pushSection('quotes', 'pbiTplTimelineQuotes', 'post', data.quotes)
+        pushSection('takeaways', 'pbiTplTimelineTakeaways', 'post', data.takeaways)
+        pushSection('links', 'pbiTplTimelineLinks', 'post', data.links)
+        for (const item of asArray(data.cautions)) pushCaution(item, 'conf')
+      } else if (templateId === 'experience') {
+        templateOutcome = readOutcome(data.outcome)
+        pushBlock('background', 'pbiTplExperienceBackground', 'pre', data.background)
+        for (const item of asArray(data.approach)) {
           if (isObject(item)) pushStep(item.text || item.title, item.detail || item.note, item.claimId)
           else pushStep(item)
         }
-        for (const item of asArray(data.links)) {
-          if (isObject(item)) pushCaution(item, 'wait')
-        }
+        pushSection('decisions', 'pbiTplExperienceDecisions', 'post', data.decisions)
+        pushSection('results', 'pbiTplExperienceResults', 'post', data.results)
+        pushSection('pitfalls', 'pbiTplExperiencePitfalls', 'post', data.pitfalls)
+        pushSection('lessons', 'pbiTplExperienceLessons', 'post', data.lessons)
+        pushSection('questions', 'pbiTplQuestions', 'post', data.questions)
         for (const item of asArray(data.cautions)) pushCaution(item, 'conf')
       } else {
         // recipe, generic, custom: the shared primitives.
@@ -745,6 +837,7 @@ window.__ModuleLoader__.load({
             pushStep(main, extras.join(' '), item.claimId, item.n !== undefined ? item.n : undefined)
           }
         }
+        if (templateId === 'recipe') pushBlock('summary', 'pbiTplSummary', 'post', data.summary)
         for (const item of asArray(data.cautions)) pushCaution(item, 'conf')
       }
 
@@ -761,10 +854,11 @@ window.__ModuleLoader__.load({
         if (todo.length || data.action.reviewDate) practice = { verified: 0, todo, reviewDate: toText(data.action.reviewDate, '') }
       }
 
-      const usedTemplate = Boolean(templateOutcome || ingredients.length || params.length || steps.length || cautions.length || practice)
+      const usedTemplate = Boolean(templateOutcome || ingredients.length || params.length || steps.length || cautions.length || practice || sections.length || blocks.length)
       const covered = new Set()
       for (const step of steps) if (step.claimId) covered.add(step.claimId)
       for (const caution of cautions) if (caution.claimId) covered.add(caution.claimId)
+      for (const section of sections) for (const item of section.items) if (item.claimId) covered.add(item.claimId)
 
       const addClaimStep = (claim, index) => {
         pushStep(claim.text, '', claim.id, index + 1)
@@ -814,12 +908,14 @@ window.__ModuleLoader__.load({
         templateFallback: !usedTemplate,
         stepsLabelKey: stepLabelKey,
         outcome,
-        outcomeLabelKey: templateId === 'recipe' ? 'pbiRecipeOutcome' : 'pbiOutcome',
+        outcomeLabelKey: OUTCOME_LABEL_BY_TEMPLATE[templateId] || 'pbiOutcome',
         ingredients,
         params,
         steps,
         cautions,
         practice,
+        sections,
+        blocks,
         paragraphs
       }
     }
@@ -1950,7 +2046,7 @@ window.__ModuleLoader__.load({
       pbiFootSummarySingle: '已核 {ok} · 仅一处来源 {single} · 待核 {wait} · 冲突 {conf}',
       pbiFootLib: '{n} 篇笔记',
       pbiLibNoteUnit: '篇',
-      pbiFootTpl: '{n} 套模板 · 由 DeepSeek 判定类型并套用',
+      pbiFootTpl: '{n} 套模板 · 按视频类型自动套用',
       pbiFootSet: '本地存储 · 自动保存',
       pbiFootLoading: '读取中…',
       pbiFootIdle: '尚未选中笔记',
@@ -1973,10 +2069,13 @@ window.__ModuleLoader__.load({
       pbiRecipeOutcome: '一句话要点',
       pbiSteps: '步骤',
       pbiStepPoints: '要点',
-      pbiStepArguments: '论点',
+      pbiStepArguments: '论证链',
       pbiStepResults: '分项表现',
-      pbiStepExcerpts: '摘录与线索',
-      pbiStepMoments: '时间轴节点',
+      pbiStepMoments: '话题脉络',
+      pbiStepTutorialSteps: '操作步骤',
+      pbiStepNotes: '学习笔记',
+      pbiStepExperience: '做法与经过',
+      pbiStepNote: '提醒：',
       pbiDisclosure: '来源披露',
       pbiStepsHint: '按原片顺序 · 点句末时间码，或证据栏标记，展开本句证据',
       pbiCautions: '注意事项',
@@ -2130,7 +2229,7 @@ window.__ModuleLoader__.load({
       pbiLibPendingTag: '待核\u00a0{n}\u00a0条',
       pbiLibConfTag: '冲突\u00a0{n}\u00a0条',
       pbiLibClaimsTag: '{n} 条结论',
-      pbiTplLead: '模板决定正文的结构与排版；每条要点仍带时间码，可回原片核对。由 DeepSeek 判定视频类型并套用模板，字段与提示写在模板文件里。',
+      pbiTplLead: '模板决定正文的结构与排版；每条要点仍带时间码，可回原片核对。系统按视频类型自动套用模板，字段与提示写在模板文件里。',
       pbiTplCount: '{n} 套',
       pbiTplInUse: '当前笔记使用中',
       pbiTplUsed: '{n} 篇使用',
@@ -2143,29 +2242,66 @@ window.__ModuleLoader__.load({
       pbiTplGenericName: '通用型',
       pbiTplRecipeName: '做法型',
       pbiTplRecipeKind: '教程 / 做法',
-      pbiTplRecipeDesc: '把视频拆成能照着做的结构：一句话结果 → 用料与关键参数 → 步骤 → 注意事项。状态用 ✓ / ≠ / ? 标在句子里。',
-      pbiTplRecipeFields: '一句话结果 · 用料 · 关键参数 · 步骤 01–n（带秒） · 注意事项与失败点 · 已核验 · 待实践',
+      pbiTplRecipeDesc: '把视频拆成能照着做的结构：一句话要点 → 全部用料与关键参数 → 详细步骤 → 收尾总结 → 注意事项。每个步骤旁附可点开的来源与原文卡。',
+      pbiTplRecipeFields: '一句话要点 · 用料（逐项列全） · 关键参数 · 步骤 01–n（带时间码与来源卡） · 总结 · 注意事项与冲突待核 · 已核验 · 待实践',
       pbiTplRecipeFit: '适合教程、菜谱、实操演示',
+      pbiTplTutorialName: '教程型',
+      pbiTplTutorialKind: '教程 / 实操',
+      pbiTplTutorialDesc: '把操作类视频写成能照着做成、还能明白为什么的笔记：总览路线 → 准备、原理与详细步骤 → 总结与自检。每个步骤旁附可点开的来源与原文卡。',
+      pbiTplTutorialFields: '一句话要点 · 开始前的准备 · 原理与关键判断 · 关键参数 · 操作步骤（细节 + 判断标准 + 来源卡） · 总结 · 避坑与提醒 · 自检清单 · 冲突与待核',
+      pbiTplTutorialFit: '适合软件 / AI / 开发教程、硬件 DIY、生活维修、宠物训练与游戏攻略',
       pbiTplOpinionName: '拆解型',
       pbiTplOpinionKind: '观点 / 拆解',
-      pbiTplOpinionDesc: '先给判断，再摆双方证据：论点限 5 条，反方与待核单独成块，评论区与外部来源并列，不替你裁决。',
-      pbiTplOpinionFields: '一句话结论 · 论点 3–5 条 + 原声 · 反方与冲突 · 待核疑点 · 延伸问题',
-      pbiTplOpinionFit: '适合 10–40 分钟的观点、科普视频',
+      pbiTplOpinionDesc: '先读懂再拆解：核心观点 → 背景与问题 → 论证链（论点 + 理由 / 例子）→ 前提与边界 → 反方与待核 → 延伸问题。不再压成 5 条干结论。',
+      pbiTplOpinionFields: '核心观点 · 背景与问题 · 论证链（论点 + 推理） · 前提与边界 · 反方与冲突 · 待核疑点 · 延伸问题',
+      pbiTplOpinionFit: '适合观点评论、科普解释、论文与白皮书拆解',
       pbiTplReviewName: '评测型',
       pbiTplReviewKind: '评测 / 选型',
-      pbiTplReviewDesc: '按选型决策组织：先回答值不值得，再按维度列表现。适合谁 / 跳过谁必须写；来源披露在页首显式保留。',
-      pbiTplReviewFields: '结论 + 适合谁 · 测试背景 · 分项表现 · 优点 · 缺点 · 分维度评分 · 来源披露',
+      pbiTplReviewDesc: '按真实决策组织：结论与适合谁 → 测试背景与方法 → 分项表现（带依据）→ 优点与缺点 → 评分与替代 → 来源披露；每条都有理由和条件。',
+      pbiTplReviewFields: '结论 · 测试背景与方法 · 分项表现（带依据） · 优点 / 缺点 · 分维度评分 · 备选与替代 · 来源披露 · 冲突与待核',
       pbiTplReviewFit: '适合产品评测、工具选型、对比视频',
       pbiTplCornellName: '康奈尔式',
-      pbiTplCornellKind: '读书 / 学习',
-      pbiTplCornellDesc: '左侧线索问题、右侧笔记、底部摘要；原文摘录与自己的话分开，结尾留一个行动项和复习日。',
-      pbiTplCornellFields: '线索问题 · 摘要（自己的话） · 原文摘录 + 时间码 · 我的疑问 · 行动项 + 复习日',
-      pbiTplCornellFit: '适合课程、讲座、阅读类视频',
+      pbiTplCornellKind: '课程 / 学习',
+      pbiTplCornellDesc: '按学习闭环组织：线索问题自测 → 学习笔记（用自己的话讲清概念、推导与例子）→ 摘要 → 原文摘录单独放 → 疑问与行动项。',
+      pbiTplCornellFields: '线索问题 · 学习笔记（讲解 + 例子） · 摘要（自己的话） · 原文摘录 · 关键术语 · 我的疑问 · 行动项 · 复习日',
+      pbiTplCornellFit: '适合课程、讲座、论文精读与阅读类视频',
       pbiTplTimelineName: '时间轴型',
       pbiTplTimelineKind: '访谈 / 播客',
-      pbiTplTimelineDesc: '按人、按话题整理：时间轴节点只留 3–5 个，金句和提到的资源都带秒数，末尾给一条行动点。',
-      pbiTplTimelineFields: '嘉宾与话题 · 时间轴节点（限 3–5） · 金句（带秒） · 提到的资源 · 行动点',
+      pbiTplTimelineDesc: '把一场对话整理成脉络：对谈人 → 整场主线 → 话题节点（观点 + 理由 + 例子）→ 原话金句 → 听完记住这几点 → 提到的资源 → 行动点。',
+      pbiTplTimelineFields: '对谈人与主题 · 整场主线 · 话题脉络（不设 3–5 限制） · 金句原话 · 听完记住这几点 · 提到的资源 · 行动点',
       pbiTplTimelineFit: '适合访谈、圆桌、播客切片',
+      pbiTplExperienceName: '复盘型',
+      pbiTplExperienceKind: '经验 / 复盘',
+      pbiTplExperienceDesc: '把真实经历写成能借鉴的复盘：一句话要点 → 背景与目标 → 做法与经过 → 关键决策与理由 → 结果与数据 → 踩过的坑 → 可迁移的经验。',
+      pbiTplExperienceFields: '一句话要点 · 背景与目标 · 做法与经过 · 关键决策与理由 · 结果与数据 · 踩过的坑 · 可迁移的经验 · 冲突与待核',
+      pbiTplExperienceFit: '适合创业经营、副业复盘、案例拆解与连麦诊断',
+      pbiTplTutorialOutcome: '一句话要点',
+      pbiTplOpinionOutcome: '核心观点',
+      pbiTplReviewOutcome: '结论',
+      pbiTplCornellOutcome: '摘要（自己的话）',
+      pbiTplTimelineOutcome: '整场主线',
+      pbiTplExperienceOutcome: '一句话要点',
+      pbiTplTutorialPrereq: '开始前的准备',
+      pbiTplTutorialPrinciples: '原理与关键判断',
+      pbiTplTutorialPitfalls: '避坑与提醒',
+      pbiTplQuestions: '延伸问题',
+      pbiTplOpinionBackground: '背景与问题',
+      pbiTplOpinionBoundaries: '前提与边界',
+      pbiTplReviewAlternatives: '备选与替代',
+      pbiTplReviewPros: '优点',
+      pbiTplReviewCons: '缺点',
+      pbiTplCornellCues: '线索问题',
+      pbiTplCornellExcerpts: '原文摘录',
+      pbiTplCornellTerms: '关键术语',
+      pbiTplCornellDoubts: '我的疑问',
+      pbiTplTimelineQuotes: '值得记的原话',
+      pbiTplTimelineTakeaways: '听完记住这几点',
+      pbiTplTimelineLinks: '提到的资源',
+      pbiTplExperienceBackground: '背景与目标',
+      pbiTplExperienceDecisions: '关键决策与理由',
+      pbiTplExperienceResults: '结果与数据',
+      pbiTplExperiencePitfalls: '踩过的坑',
+      pbiTplExperienceLessons: '可迁移的经验',
       pbiTplEditorTitle: '模板编辑器',
       pbiTplEditorSourceReal: '来自模板文件：{path}',
       pbiTplEditorPrompt: '填写提示（prompt）',
@@ -2178,7 +2314,7 @@ window.__ModuleLoader__.load({
       pbiSetChatName: '默认展开对话',
       pbiSetChatDesc: '进入知库时在右侧展开宿主对话；仍可在右上角随时切换',
       pbiSetBodyTplName: '正文模板',
-      pbiSetBodyTplDesc: '按视频类型套用结构；模板由 DeepSeek 在生成时判定，可在正文顶部随时切换。',
+      pbiSetBodyTplDesc: '按视频类型套用结构；生成时自动判型，可在正文顶部随时切换。',
       pbiSetManageTemplates: '管理模板',
       pbiSetSnapshot: '网页存档',
       pbiSetSnapshotLead: '把原视频页保存为本地 HTML：标题、封面、简介、UP 信息、字幕、弹幕与热评（含回复；回复不占热评名额）；另存一份原片备份，清晰度可选，源站删稿或下架后仍可离线回看与核对时间码。',
@@ -2449,6 +2585,10 @@ window.__ModuleLoader__.load({
       pbiRefDescription: '视频简介',
       pbiRefEvidence: '其他引用',
       pbiRefOpen: '打开原文',
+      pbiTplSummary: '收束总结',
+      pbiSourcePrimary: '主来源',
+      pbiSourceCard: '来源卡',
+      pbiSourceModelReported: '模型检索报告，未逐页抓取',
       pbiRefTimedHint: '以上引用不含时间码，可打开原文查看；本条没有可回跳的视频时间点。',
       pbiRowsRef: '引用',
       pbiLibRefsTag: '{n} 条引用',
@@ -3428,7 +3568,7 @@ window.__ModuleLoader__.load({
       pbiFootSummarySingle: 'Verified {ok} · Single-source {single} · Pending {wait} · Conflict {conf}',
       pbiFootLib: '{n} notes',
       pbiLibNoteUnit: 'notes',
-      pbiFootTpl: '{n} templates · chosen and applied by DeepSeek',
+      pbiFootTpl: '{n} templates · applied automatically by video type',
       pbiFootSet: 'Local storage · saved automatically',
       pbiFootLoading: 'Loading…',
       pbiFootIdle: 'No note selected',
@@ -3451,10 +3591,13 @@ window.__ModuleLoader__.load({
       pbiRecipeOutcome: 'Key points in one line',
       pbiSteps: 'Steps',
       pbiStepPoints: 'Key points',
-      pbiStepArguments: 'Arguments',
+      pbiStepArguments: 'Arguments and reasoning',
       pbiStepResults: 'Results by dimension',
-      pbiStepExcerpts: 'Excerpts and cues',
-      pbiStepMoments: 'Timeline nodes',
+      pbiStepMoments: 'Topic threads',
+      pbiStepTutorialSteps: 'Step-by-step actions',
+      pbiStepNotes: 'Study notes',
+      pbiStepExperience: 'What was done',
+      pbiStepNote: 'Reminder: ', 
       pbiDisclosure: 'Disclosure',
       pbiStepsHint: 'In video order · click a timecode or a mark in the evidence sidebar to open its evidence',
       pbiCautions: 'Cautions',
@@ -3608,7 +3751,7 @@ window.__ModuleLoader__.load({
       pbiLibPendingTag: 'Pending\u00a0{n}\u00a0items',
       pbiLibConfTag: 'Conflict\u00a0{n}\u00a0items',
       pbiLibClaimsTag: '{n} claims',
-      pbiTplLead: 'Templates shape the note structure; every point keeps a timecode back to the video. DeepSeek picks the type and applies a template, and fields plus hints live in template files.',
+      pbiTplLead: 'Templates shape the note structure; every point keeps a timecode back to the video. A template is applied automatically from the video type, and fields plus hints live in template files.',
       pbiTplCount: '{n} templates',
       pbiTplInUse: 'Used by this note',
       pbiTplUsed: '{n} notes use it',
@@ -3621,29 +3764,66 @@ window.__ModuleLoader__.load({
       pbiTplGenericName: 'Generic',
       pbiTplRecipeName: 'How-to',
       pbiTplRecipeKind: 'Tutorial / how-to',
-      pbiTplRecipeDesc: 'Turns the video into something you can follow: one-line result → inputs → steps → cautions, with ✓ / ≠ / ? marks inline.',
-      pbiTplRecipeFields: 'Result · inputs · steps 01–n (with time) · cautions · verified · to try',
+      pbiTplRecipeDesc: 'Turns the video into something you can follow: one-line method → every ingredient and key parameter → detailed steps → closing summary → cautions. Each step carries an expandable source card.',
+      pbiTplRecipeFields: 'Method · ingredients (all items) · key parameters · steps 01–n (timecode + sources) · closing summary · cautions · verified · to try',
       pbiTplRecipeFit: 'Tutorials, recipes, demos',
+      pbiTplTutorialName: 'Tutorial',
+      pbiTplTutorialKind: 'Tutorial / how-to',
+      pbiTplTutorialDesc: 'Turns an operational video into a guide you can follow and understand: route overview → prerequisites, principles and detailed steps → closing summary and self-check. Each step carries an expandable source card.',
+      pbiTplTutorialFields: 'Takeaway · prerequisites · principles · key parameters · steps (detail + checks + sources) · closing summary · pitfalls · self-check · conflicts and pending',
+      pbiTplTutorialFit: 'Software / AI / dev tutorials, hardware DIY, home repair, pet training, game guides',
       pbiTplOpinionName: 'Breakdown',
       pbiTplOpinionKind: 'Opinion / breakdown',
-      pbiTplOpinionDesc: 'Verdict first, then both sides: at most 5 arguments, opposition and pending items in their own blocks; it does not pick a side for you.',
-      pbiTplOpinionFields: 'Verdict · 3–5 arguments + quotes · opposition · open doubts · further questions',
-      pbiTplOpinionFit: 'Opinion and explainer videos of 10–40 minutes',
+      pbiTplOpinionDesc: 'Breakdown after understanding: core claim → background and question → arguments with reasons and examples → conditions and limits → opposition and pending → open questions. No longer 3–5 bare conclusions.',
+      pbiTplOpinionFields: 'Core claim · background · arguments with reasoning · conditions and limits · opposition · pending · open questions',
+      pbiTplOpinionFit: 'Opinion commentary, explainers, paper and white-paper breakdowns',
       pbiTplReviewName: 'Review',
       pbiTplReviewKind: 'Review / selection',
-      pbiTplReviewDesc: 'Organised for a buying decision: verdict first, then per-dimension results; who it fits or skips and any disclosure stay up top.',
-      pbiTplReviewFields: 'Verdict + fit · setup · results · pros · cons · scores · disclosure',
+      pbiTplReviewDesc: 'Organised for a real decision: verdict and fit → test setup and method → per-dimension results with evidence → pros and cons → scores and alternatives → disclosure; every line carries a reason and condition.',
+      pbiTplReviewFields: 'Verdict · setup and method · results with evidence · pros / cons · scores · alternatives · disclosure · conflicts and pending',
       pbiTplReviewFit: 'Product reviews, tool comparisons',
       pbiTplCornellName: 'Cornell',
-      pbiTplCornellKind: 'Reading / study',
-      pbiTplCornellDesc: 'Cues and notes side by side, summary at the bottom; quotes stay separate from your own words, with an action item and review date.',
-      pbiTplCornellFields: 'Cues · summary (own words) · quotes + timecodes · doubts · action + review date',
-      pbiTplCornellFit: 'Courses, lectures, reading videos',
+      pbiTplCornellKind: 'Course / study',
+      pbiTplCornellDesc: 'A study loop: cue questions for self-testing → study notes in your own words with reasons and examples → own-words summary → verbatim excerpts kept apart → doubts and action items.',
+      pbiTplCornellFields: 'Cue questions · study notes (explanation + examples) · own-words summary · verbatim excerpts · key terms · doubts · action + review date',
+      pbiTplCornellFit: 'Courses, lectures, paper close-readings and book videos',
       pbiTplTimelineName: 'Timeline',
       pbiTplTimelineKind: 'Interview / podcast',
-      pbiTplTimelineDesc: 'Organised by person and topic: 3–5 timeline nodes, quotes and resources with timecodes, and one closing action.',
-      pbiTplTimelineFields: 'Guest & topic · timeline nodes (3–5) · quotes · resources · action',
+      pbiTplTimelineDesc: 'Turns a conversation into a map: participants → through-line → topic threads (claims + reasons + examples) → worth-keeping quotes → takeaways → mentioned resources → actions.',
+      pbiTplTimelineFields: 'Participants and topic · through-line · topic threads (no 3–5 cap) · quotes · takeaways · resources · actions',
       pbiTplTimelineFit: 'Interviews, panels, podcast clips',
+      pbiTplExperienceName: 'Retrospective',
+      pbiTplExperienceKind: 'Experience / retrospective',
+      pbiTplExperienceDesc: 'Turns a first-hand experience into a case worth learning from: takeaway → context and goal → what was done → key decisions and why → results and numbers → pitfalls → transferable lessons.',
+      pbiTplExperienceFields: 'Takeaway · context · approach · decisions and reasons · results and numbers · pitfalls · transferable lessons · conflicts and pending',
+      pbiTplExperienceFit: 'Business and operations reviews, side-project postmortems, case breakdowns',
+      pbiTplTutorialOutcome: 'Key points in one line',
+      pbiTplOpinionOutcome: 'Core claim',
+      pbiTplReviewOutcome: 'Verdict',
+      pbiTplCornellOutcome: 'Summary (own words)',
+      pbiTplTimelineOutcome: 'The through-line',
+      pbiTplExperienceOutcome: 'Key takeaway in one line',
+      pbiTplTutorialPrereq: 'Before you start',
+      pbiTplTutorialPrinciples: 'Principles and key judgments',
+      pbiTplTutorialPitfalls: 'Pitfalls and reminders',
+      pbiTplQuestions: 'Further questions',
+      pbiTplOpinionBackground: 'Background and question',
+      pbiTplOpinionBoundaries: 'Conditions and limits',
+      pbiTplReviewAlternatives: 'Alternatives',
+      pbiTplReviewPros: 'Pros',
+      pbiTplReviewCons: 'Cons',
+      pbiTplCornellCues: 'Cue questions',
+      pbiTplCornellExcerpts: 'Verbatim excerpts',
+      pbiTplCornellTerms: 'Key terms',
+      pbiTplCornellDoubts: 'Open doubts',
+      pbiTplTimelineQuotes: 'Quotes worth keeping',
+      pbiTplTimelineTakeaways: 'Takeaways',
+      pbiTplTimelineLinks: 'Mentioned resources',
+      pbiTplExperienceBackground: 'Context and goal',
+      pbiTplExperienceDecisions: 'Key decisions and why',
+      pbiTplExperienceResults: 'Results and numbers',
+      pbiTplExperiencePitfalls: 'Pitfalls we hit',
+      pbiTplExperienceLessons: 'Transferable lessons',
       pbiTplEditorTitle: 'Template editor',
       pbiTplEditorSourceReal: 'From template file: {path}',
       pbiTplEditorPrompt: 'Prompt',
@@ -3656,7 +3836,7 @@ window.__ModuleLoader__.load({
       pbiSetChatName: 'Open chat by default',
       pbiSetChatDesc: 'Show the host conversation on the right when entering Zhiku; toggle it from the top right at any time',
       pbiSetBodyTplName: 'Note template',
-      pbiSetBodyTplDesc: 'Structure follows the video type; DeepSeek chooses at creation time and you can switch from the note header.',
+      pbiSetBodyTplDesc: 'Structure follows the video type; picked automatically at creation and switchable from the note header.',
       pbiSetManageTemplates: 'Manage templates',
       pbiSetSnapshot: 'Web archive',
       pbiSetSnapshotLead: 'Saves the original page as local HTML (title, cover, description, uploader, subtitles, danmaku and hot comments with replies, which do not count toward the hot-comment cap), plus a video backup at a quality you choose, so timecodes still check out after the source is removed.',
@@ -3924,6 +4104,10 @@ window.__ModuleLoader__.load({
       pbiRefDescription: 'Video description',
       pbiRefEvidence: 'Other reference',
       pbiRefOpen: 'Open source',
+      pbiTplSummary: 'Closing summary',
+      pbiSourcePrimary: 'Primary source',
+      pbiSourceCard: 'Source card',
+      pbiSourceModelReported: 'model search report, pages not fetched by the plugin',
       pbiRefTimedHint: 'These references have no timecodes; open the original source. This claim has no seekable video timestamp.',
       pbiRowsRef: 'Refs',
       pbiLibRefsTag: '{n} refs',
@@ -8092,7 +8276,7 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
 .bn-ref-quote{margin:3px 0;padding:0;font-family:var(--bn-doc);font-size:12.5px;line-height:1.65;color:var(--bn-ink);overflow-wrap:anywhere;white-space:pre-wrap}
 .bn-ref-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--bn-fs-meta);line-height:1.5}
 .bn-ref-id{font-family:var(--bn-mono);color:var(--bn-faint)}
-.bn-ref-link{color:var(--bn-red);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.bn-ref-link{color:var(--bn-red);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;display:inline-block;min-height:24px;line-height:24px;max-width:100%;vertical-align:middle}.bn-rd-src{margin:5px 0 1px;display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;font-family:var(--bn-sans);font-size:var(--bn-fs-meta);line-height:1.55;min-width:0}.bn-rd-src-main{display:inline-flex;align-items:center;min-height:24px;padding:0 7px;border:1px solid var(--bn-line);border-radius:999px;background:var(--bn-sheet-soft);color:var(--bn-ink);text-decoration:none;overflow-wrap:anywhere;max-width:100%}.bn-rd-src-main:hover{color:var(--bn-red);border-color:var(--bn-red)}.bn-rd-src-more{min-width:0;max-width:100%}.bn-rd-src-more[open]{flex:1 1 100%;max-width:100%}.bn-rd-src-more>summary{display:inline-flex;align-items:center;min-height:24px;padding:0 7px;border:1px dashed var(--bn-line-strong);border-radius:999px;color:var(--bn-ink);cursor:pointer;list-style:none;white-space:nowrap}.bn-rd-src-more>summary::-webkit-details-marker{display:none}.bn-rd-src-more>summary::before{content:"＋ ";color:var(--bn-red);font-weight:700}.bn-rd-src-more[open]>summary::before{content:"－ "}.bn-rd-src-more[open]>summary{color:var(--bn-red);border-color:var(--bn-red)}.bn-rd-src-card{margin:6px 0 2px;padding-top:6px;border-top:1px solid var(--bn-line);display:flex;flex-direction:column;gap:6px;min-width:0}.bn-rd-src-card .bn-ref-quote{margin:4px 0}.bn-rd-src-card .bn-ref-link{font-family:var(--bn-mono);font-size:var(--bn-fs-meta)}.bn-root--paper .bn-rd-ing-prep{color:var(--bn-ink)}@container (max-width: 480px){.bn-root--paper .bn-rd-ing-cols{display:none}.bn-root--paper .bn-rd-ing-group{grid-template-columns:minmax(0,1fr)}.bn-root--paper .bn-rd-ing-rail{flex-direction:row;align-items:baseline;gap:7px;padding:8px 0 3px}.bn-root--paper .bn-rd-ing-rows{border-left:0}.bn-root--paper .bn-rd-ing-row{grid-template-columns:minmax(0,1fr) auto;padding:3px 0 7px}.bn-root--paper .bn-rd-ing-row>span{padding:2px 0}.bn-root--paper .bn-rd-ing-row>.bn-rd-ing-amt{text-align:right;padding-left:10px}.bn-root--paper .bn-rd-ing-row>.bn-rd-ing-prep{grid-column:1/-1}}
 .bn-rd-proof-refs{margin-top:8px}
 .bn-ev-refs{margin:10px 0 12px}
 .bn-set-editorial-status{margin:4px 0 8px;font-size:var(--bn-fs-meta);line-height:1.6;color:var(--bn-muted)}
@@ -10287,21 +10471,12 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
       }
       async function ensureWorkspace(target) {
         if (!target || !target.path) return ''
+        // Opening a conversation never creates a host workspace: only the
+        // backend may mirror a favourite folder, after applying the saved
+        // tick selection. Unticked folders stay out of the sidebar even when
+        // their library page is browsed.
         const hit = workspaceItems().find((row) => samePath(row.path, target.path))
         if (hit && hit.workspaceId) { await syncWorkspaceTitle(target); return hit.workspaceId }
-        const workspaces = svc('workspaces')
-        if (workspaces && typeof workspaces.create === 'function') {
-          try {
-            const created = await workspaces.create({ path: target.path })
-            const id = idOf(created, 'workspaceId')
-            if (id) { await syncWorkspaceTitle(target); return id }
-          } catch (error) { /* fall back to the refreshed list below */ }
-          for (let attempt = 0; attempt < 12; attempt += 1) {
-            const again = workspaceItems().find((row) => samePath(row.path, target.path))
-            if (again && again.workspaceId) { await syncWorkspaceTitle(target); return again.workspaceId }
-            await pause(60)
-          }
-        }
         return target.workspaceId || ''
       }
       async function ensureSession(scope, data) {
@@ -10418,14 +10593,15 @@ button.bn-cite:focus-visible{outline:2px solid var(--bn-ink);outline-offset:1px}
         preparedSignature = signature
         preparedPromise = (async () => {
           preferTreeView()
-          const workspaces = svc('workspaces')
           for (const key of keys) {
             if (key === 'kb') continue
             const target = targets[key]
             if (!target || !target.path) continue
-            if (!workspaceItems().some((row) => samePath(row.path, target.path)) && workspaces && typeof workspaces.create === 'function') {
-              try { await workspaces.create({ path: target.path }) } catch (error) { /* reported by entry when it matters */ }
-            }
+            // Host workspace registration belongs to the backend's poll-rule
+            // reconciliation. Bootstrap lists every collection, including
+            // unticked ones; creating missing rows here would put every
+            // favourite back into the host sidebar on each cold start.
+            // Only rename rows the backend has already registered.
             await syncWorkspaceTitle(target)
           }
           if (targets.kb && targets.kb.path) expandWorkspace(targets.kb.path)
@@ -17776,6 +17952,113 @@ h(WatchSettings, { t, api, embedded: true })
       ].filter(Boolean).join(' · ')
       const sourceLink = originalSourceUrl(note)
 
+      // Every resolved claim carries structured evidence. The reading page turns
+      // that into a compact, clickable source trace: the most reliable source
+      // is named inline, while the verbatim quotes, roles and original links
+      // stay tucked inside a native details card so the prose remains calm.
+      function sourceTraceOf(claim) {
+        if (!claim) return []
+        const rankOf = { original: 4, official: 3, third_party: 2, community: 1 }
+        const items = []
+        for (const anchor of claimAnchors(note, claim)) {
+          const level = normalizeLevel(anchor.sourceLevel)
+          const isDanmaku = anchor.kind === 'danmaku'
+          const quote = anchor.quote || (isObject(anchor.evidence) ? anchor.evidence.subtitle : '') || ''
+          items.push({
+            id: anchor.id,
+            title: isDanmaku ? t('pbiFromDanmaku') : evidenceLabel(t, anchor),
+            label: isDanmaku ? t('pbiFromDanmaku') : evidenceLabel(t, anchor),
+            level: isDanmaku ? t(levelKey(level)) : evidenceLabel(t, anchor),
+            time: formatClock(anchor.start) + (anchor.end && anchor.end !== anchor.start ? '–' + formatClock(anchor.end) : ''),
+            quote,
+            url: safeWebUrl(anchor.sourceUrl),
+            rank: rankOf[level] || 1
+          })
+        }
+        for (const reference of claimReferences(note, claim)) {
+          const level = normalizeLevel(reference.sourceLevel)
+          const url = safeWebUrl(reference.sourceUrl)
+          const host = sourceHostOf(url)
+          const fullTitle = toText(reference.title, '')
+          let label = t('pbiRefEvidence')
+          let title = t('pbiRefEvidence')
+          let levelText = t(levelKey(level))
+          if (reference.kind === 'comment') {
+            label = t('pbiFromComment')
+            title = t('pbiRefComment')
+          } else if (reference.kind === 'description') {
+            label = t('pbiRefDescription')
+            title = t('pbiRefDescription')
+          } else if (reference.kind === 'external') {
+            const shortTitle = fullTitle.length > 20 ? fullTitle.slice(0, 20) + '…' : fullTitle
+            label = shortTitle || host || t('pbiRefExternal')
+            title = t('pbiRefExternal') + (fullTitle || host ? ' · ' + (fullTitle || host) : '')
+            if (reference.provenance === 'ai' || reference.provenance === 'unknown') {
+              levelText += ' · ' + t('pbiSourceModelReported')
+            }
+          }
+          items.push({
+            id: reference.id,
+            title,
+            label,
+            level: levelText,
+            time: '',
+            quote: toText(reference.quote, ''),
+            url,
+            rank: rankOf[level] || 1
+          })
+        }
+        items.sort((left, right) => right.rank - left.rank)
+        return items
+      }
+
+      function sourceHostOf(url) {
+        if (!url) return ''
+        try {
+          return new URL(url).hostname.replace(/^www\./, '')
+        } catch (error) {
+          return ''
+        }
+      }
+
+      function sourceTraceNode(claim) {
+        const items = sourceTraceOf(claim)
+        if (!items.length) return null
+        const primary = items[0]
+        const inlineLabel = t('pbiSourcePrimary') + '：' + primary.label + (primary.time ? ' ' + primary.time : '')
+        const primaryLabel = primary.url
+          ? h('a', {
+              className: 'bn-rd-src-main', href: primary.url, target: '_blank', rel: 'noopener noreferrer',
+              title: primary.title + ' · ' + primary.url, 'data-source-primary': primary.id
+            }, inlineLabel + ' ↗')
+          : h('span', { className: 'bn-rd-src-main', 'data-source-primary': primary.id }, inlineLabel)
+        return h('div', { className: 'bn-rd-src', 'data-source-trace': claim.id },
+          primaryLabel,
+          h('details', { className: 'bn-rd-src-more' },
+            h('summary', null, t('pbiSourceCard') + ' · ' + String(items.length)),
+            h('div', { className: 'bn-rd-src-card' },
+              items.map((item, index) => h('div', {
+                key: item.id, className: 'bn-ref-item', 'data-source-id': item.id,
+                'data-source-role': index === 0 ? 'primary' : 'supporting'
+              },
+                h('div', { className: 'bn-ref-meta' },
+                  h('b', null, (index === 0 ? t('pbiSourcePrimary') + ' · ' : '') + item.title),
+                  h('span', { className: 'bn-ref-level' }, item.level)
+                ),
+                h('blockquote', { className: 'bn-ref-quote' }, '“' + item.quote + '”'),
+                h('div', { className: 'bn-ref-foot' },
+                  h('span', { className: 'bn-ref-id' }, (item.time ? item.time + ' · ' : '') + item.id),
+                  item.url ? h('a', {
+                    className: 'bn-ref-link', href: item.url, target: '_blank', rel: 'noopener noreferrer',
+                    'data-source-url': 'true', title: item.url
+                  }, item.url) : null
+                )
+              ))
+            )
+          )
+        )
+      }
+
       function renderCell(claimId, no, prepared) {
         if (!marginOpen || !claimId) return null
         const claim = prepared ? prepared.claim : findClaim(note, claimId)
@@ -17822,6 +18105,8 @@ h(WatchSettings, { t, api, embedded: true })
                 counts ? h('span', { className: 'bn-rd-cnt' }, counts) : null
               ),
               step.detail ? h('p', { className: 'bn-rd-step-x' }, step.detail) : null
+              , step.note ? h('p', { className: 'bn-rd-step-x bn-rd-step-note' }, t('pbiStepNote') + step.note) : null
+              , claim ? sourceTraceNode(claim) : null
             )
           ),
           marginOpen ? h('div', { className: 'bn-rd-cell' + (active && ui.receiptOpen ? ' bn-rd-cell--receipt' : '') }, renderCell(step.claimId, step.no, claim ? { claim, info, status: st } : null)) : null
@@ -17835,7 +18120,13 @@ h(WatchSettings, { t, api, embedded: true })
         const anchor = info ? info.anchor : null
         const active = Boolean(claim && ui.activeClaimId === claim.id)
         const kind = item.kind === 'wait' ? 'wait' : 'conf'
-        const reasonText = item.reason ? t(reasonKey(item.reason)) : ''
+        const rawReason = toText(item.reason, '')
+        const reasonCode = rawReason ? reasonKey(rawReason) : ''
+        // Template cautions may carry a human-written explanation ("蛋的大小
+        //会影响时间"). Only map known/uppercase reason codes to fixed copy;
+        // preserve that explanation verbatim instead of replacing it with a
+        // generic “待人工确认” that tells the reader nothing.
+        const reasonText = rawReason ? (reasonCode === 'pendingReasonOther' && !/^[A-Z][A-Z0-9_]*$/.test(rawReason) ? rawReason : t(reasonCode)) : ''
         return h('div', { key: 'cau-' + index, className: 'bn-rd-row' + (active ? ' is-on' : ''), 'data-row': claim ? claim.id : undefined },
           h('div', { className: 'bn-rd-cau', 'data-kind': kind },
             h('div', { className: 'bn-rd-cau-head' },
@@ -17859,6 +18150,7 @@ h(WatchSettings, { t, api, embedded: true })
               )))
               : (item.text ? h('p', { className: 'bn-rd-cau-p' }, item.text) : null),
             reasonText ? h('p', { className: 'bn-rd-cau-p' }, t('pbiPendingReason').replace('{text}', reasonText)) : null
+            , claim ? sourceTraceNode(claim) : null
           ),
           marginOpen ? h('div', { className: 'bn-rd-cell' + (active && ui.receiptOpen ? ' bn-rd-cell--receipt' : '') }, renderCell(item.claimId, claim ? pad2(claimIndexOf(note, claim.id) + 1) : '', prepared)) : null
         )
@@ -17869,7 +18161,43 @@ h(WatchSettings, { t, api, embedded: true })
       const singleCount = claimCounts.single
       const pendingCount = claimCounts.pending
       const practice = model.practice
-      const showBody = !model.steps.length && !model.cautions.length && model.paragraphs.length > 0
+      // Extra plain-language sections produced by the reworked templates.
+      // Rows reuse the step-row look so no extra stylesheet is needed.
+      const blocksOf = (placement) => asArray(model.blocks).filter((b) => b.placement === placement)
+      const sectionsOf = (placement) => asArray(model.sections).filter((s) => s.placement === placement)
+      function claimTimeButton(claimId) {
+        const claim = claimId ? findClaim(note, claimId) : null
+        if (!claim) return null
+        const info = pbiClaimEvidence(note, claim)
+        const anchor = info ? info.anchor : null
+        const active = ui.activeClaimId === claim.id
+        return h('button', {
+          type: 'button', className: 'bn-rd-tm' + (active ? ' is-on' : ''),
+          disabled: !anchor, title: anchor ? t('pbiMarginMarkTitle') : t('pbiNoAnchorTitle'),
+          'aria-pressed': active ? 'true' : 'false', 'data-claim-pick': claim.id,
+          onClick: () => props.onSelectClaim(claim.id)
+        }, anchor ? formatClock(anchor.start) : t('pbiUnanchored'))
+      }
+      function blockRow(block, index) {
+        return h('div', { key: 'blk-' + block.id + '-' + index, className: 'bn-rd-sec', 'data-section': block.id },
+          h('div', { className: 'bn-rd-sec-h' }, t(block.labelKey)),
+          h('p', { className: 'bn-rd-para' }, block.text))
+      }
+      function sectionRow(section, index) {
+        return h('div', { key: 'sec-' + section.id + '-' + index, className: 'bn-rd-sec', 'data-section': section.id },
+          h('div', { className: 'bn-rd-sec-h' }, t(section.labelKey)),
+          section.items.map((item, itemIndex) => h('div', { key: section.id + '-li-' + itemIndex, className: 'bn-rd-step', 'data-li': section.id },
+            h('div', { className: 'bn-rd-step-no', 'aria-hidden': true }, '·'),
+            h('div', { className: 'bn-rd-step-body' },
+              h('div', { className: 'bn-rd-step-head' },
+                h('span', { className: 'bn-rd-step-t' }, item.title),
+                claimTimeButton(item.claimId)
+              ),
+              item.detail ? h('p', { className: 'bn-rd-step-x' }, item.detail) : null
+              , sourceTraceNode(item.claimId ? findClaim(note, item.claimId) : null)
+            ))))
+      }
+      const showBody = !model.steps.length && !model.cautions.length && !asArray(model.sections).length && model.paragraphs.length > 0
 
       return h('div', { className: 'bn-rd-scroll' },
         h('article', {
@@ -17994,6 +18322,8 @@ h(WatchSettings, { t, api, embedded: true })
               h('p', { className: 'bn-rd-personal-text' }, personalNote)
             )
             : null,
+          blocksOf('pre').map(blockRow),
+          sectionsOf('pre').map(sectionRow),
           model.ingredients.length
             ? h('section', { className: 'bn-rd-ingredients', 'data-ingredients': 'true', 'aria-label': t('pbiIngredients') },
               h('div', { className: 'bn-rd-ing-head' },
@@ -18044,6 +18374,8 @@ h(WatchSettings, { t, api, embedded: true })
             )
             : null,
           model.steps.map(stepRow),
+          blocksOf('post').map(blockRow),
+          sectionsOf('post').map(sectionRow),
           model.cautions.length
             ? h('div', { className: 'bn-rd-sec' },
               h('div', { className: 'bn-rd-sec-h' }, t('pbiCautions'), h('span', null, t('pbiCautionsHint')))
@@ -18056,7 +18388,7 @@ h(WatchSettings, { t, api, embedded: true })
               model.paragraphs.map((para, index) => h('p', { key: 'para-' + index, className: 'bn-rd-para' }, readableClaimText(para)))
             )
             : null,
-          !model.steps.length && !model.cautions.length && !model.paragraphs.length
+          !model.steps.length && !model.cautions.length && !asArray(model.sections).length && !asArray(model.blocks).length && !model.paragraphs.length
             ? h('p', { className: 'bn-rd-empty' }, t('pbiNoClaims'))
             : null,
           h('div', { className: 'bn-rd-out' },
@@ -21923,6 +22255,18 @@ function pbiState(props) {
           bootAccountMidRef.current = nextAccountMid
           const cur = uiRef.current
           const uiPatch = {}
+          // Reading defaults are durable backend settings (local/settings.json),
+          // and can also be changed by the Agent settings tool. Hydrate them
+          // from every bootstrap; the localStorage copy is only a cache and a
+          // fresh browser/device (or a cleared UI store) must not silently
+          // turn them back on. describeSettings returns these at the top level;
+          // tolerate the older nested reading shape as well.
+          const serverSettings = isObject(data && data.settings) ? data.settings : {}
+          const nestedReading = isObject(serverSettings.reading) ? serverSettings.reading : {}
+          for (const key of ['receiptDefaultOpen', 'chatDefaultOpen']) {
+            const value = typeof serverSettings[key] === 'boolean' ? serverSettings[key] : nestedReading[key]
+            if (typeof value === 'boolean' && cur[key] !== value) uiPatch[key] = value
+          }
           if (list.length && (!cur.activeNoteId || !list.some((note) => note.id === cur.activeNoteId))) {
             Object.assign(uiPatch, { activeNoteId: list[0].id, activeClaimId: null, activeAnchorId: null, receiptOpen: false, seenNoteId: null })
           }

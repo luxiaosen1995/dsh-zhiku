@@ -1,0 +1,72 @@
+{
+  "id": "timeline",
+  "name": "时间轴型",
+  "kind": "访谈 / 播客",
+  "when": [
+    "访谈",
+    "播客",
+    "圆桌",
+    "对话",
+    "对谈",
+    "连麦"
+  ],
+  "fields": [
+    {
+      "key": "guest",
+      "label": "对谈人与主题",
+      "type": "kv",
+      "max": 50
+    },
+    {
+      "key": "summary",
+      "label": "整场主线",
+      "type": "text"
+    },
+    {
+      "key": "moments",
+      "label": "话题脉络",
+      "type": "list",
+      "anchor": "timecode",
+      "required": true,
+      "max": 80
+    },
+    {
+      "key": "quotes",
+      "label": "值得记的原话",
+      "type": "list",
+      "anchor": "timecode",
+      "quote": true,
+      "max": 60
+    },
+    {
+      "key": "takeaways",
+      "label": "听完记住这几点",
+      "type": "list",
+      "max": 40
+    },
+    {
+      "key": "links",
+      "label": "提到的资源",
+      "type": "list",
+      "max": 60
+    },
+    {
+      "key": "action",
+      "label": "听完后的行动点",
+      "type": "checklist"
+    },
+    {
+      "key": "cautions",
+      "label": "冲突与待核",
+      "type": "cautions",
+      "status": [
+        "conflict",
+        "pending"
+      ]
+    }
+  ],
+  "evidence": {
+    "anchor": "required"
+  },
+  "prompt": "timeline.prompt.md"
+}

@@ -1,0 +1,51 @@
+{
+  "id": "cornell",
+  "name": "康奈尔式",
+  "kind": "读书 / 学习",
+  "when": [
+    "读书",
+    "课程",
+    "讲座",
+    "学习",
+    "书评"
+  ],
+  "fields": [
+    {
+      "key": "cues",
+      "label": "线索问题",
+      "type": "list",
+      "max": 6
+    },
+    {
+      "key": "summary",
+      "label": "摘要（自己的话）",
+      "type": "text",
+      "required": true,
+      "quote": false
+    },
+    {
+      "key": "excerpts",
+      "label": "原文摘录",
+      "type": "list",
+      "anchor": "timecode",
+      "quote": true
+    },
+    {
+      "key": "doubts",
+      "label": "我的疑问",
+      "type": "list",
+      "max": 4
+    },
+    {
+      "key": "action",
+      "label": "行动项 · 复习日",
+      "type": "checklist",
+      "extra": "reviewDate"
+    }
+  ],
+  "evidence": {
+    "anchor": "required",
+    "quote": "verbatim"
+  },
+  "prompt": "cornell.prompt.md"
+}

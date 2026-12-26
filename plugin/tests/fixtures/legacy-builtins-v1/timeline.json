@@ -1,0 +1,51 @@
+{
+  "id": "timeline",
+  "name": "时间轴型",
+  "kind": "访谈 / 播客",
+  "when": [
+    "访谈",
+    "播客",
+    "圆桌",
+    "对话",
+    "对谈"
+  ],
+  "fields": [
+    {
+      "key": "guest",
+      "label": "嘉宾与话题",
+      "type": "kv",
+      "max": 3
+    },
+    {
+      "key": "moments",
+      "label": "时间轴节点",
+      "type": "list",
+      "min": 3,
+      "max": 5,
+      "anchor": "timecode",
+      "required": true
+    },
+    {
+      "key": "quotes",
+      "label": "金句",
+      "type": "list",
+      "anchor": "timecode",
+      "quote": true
+    },
+    {
+      "key": "links",
+      "label": "提到的资源",
+      "type": "list",
+      "max": 8
+    },
+    {
+      "key": "action",
+      "label": "行动点",
+      "type": "checklist"
+    }
+  ],
+  "evidence": {
+    "anchor": "required"
+  },
+  "prompt": "timeline.prompt.md"
+}

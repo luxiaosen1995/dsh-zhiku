@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.14.3",
+  "evidenceKind": "cold-start-workspace-mirror-and-settings-persistence-audit",
+  "recordedOn": "2026-12-26",
+  "recordedAt": "2026-12-26T03:17:31+08:00",
+  "status": "fixed, verify 6/6 + typecheck green, local unreleased tarball installed in desktop profile and byte-verified; no GitHub push or Release",
+  "userRequest": "每次冷启动知库插件，宿主工作区又出现全部收藏夹文件夹，必须进入设置点保存规则才会收起未勾选的文件夹；顺便审计设置页所有选项的持久化，一并修复真实缺口。",
+  "rootCause": {
+    "summary": "后端轮询勾选持久化与启动过滤本来是正确的；绕过它的是前端原生对话助手在每次 bootstrap 时给全部收藏夹调用宿主 workspaces.create。点击保存规则调用后端 set_watch_rules → refreshFolderWorkspaces，按勾选删除未勾选行，所以看起来像是保存才生效。",
+    "backendWasCorrect": [
+      "local/watch-rules.json 为 schemaVersion 2，19 个收藏夹中 5 个 autoNote=true、14 个 autoNote=false；从磁盘新建 watch 读取并用 isWatchFolderSelected 核对为 5 true / 14 false。",
+      "用真实收藏夹数据与真实回调 reconcileFolderWorkspaces 的离线模拟只保留 5 个收藏夹行。",
+      "实时宿主诊断：同一刷新函数读取到 rulesFolders=19、allowed 恰为 5 个已勾选目录，registryBefore 5、registryAfter 5、resultFolders 6（含 B站笔记来源根）。"
+    ],
+    "culprit": [
+      "plugin/client.js 的 Workbench useEffect 每次 boot.data 到达就调用 chat.prepare(boot.data)。",
+      "ChatCompanion.prepare 遍历 chatTargetsFromBootstrap 生成的来源与全部收藏夹（不受轮询勾选过滤），对宿主当前不存在的每个 path 调用 workspaces.create({path})；宿主标题随后由前端 syncWorkspaceTitle 重命名。",
+      "ensureWorkspace（ensureSession/land 路径）也会在用户打开未勾选收藏夹对话时按需 workspaces.create，同样绕过后端选择。"
+    ],
+    "liveEvidence": [
+      "真实桌面宿主进程持续运行期间，workspace.json 的收藏夹行数多次从 5 变成 19：新增行 createdAt 集中在 2026-12-25T18:50:21–25Z、18:51:17–21Z、18:55:24–28Z。",
+      "这些时段没有新的最终模块加载日志，且后端 refreshFolderWorkspaces 诊断记录只出现 5 个 allowed 与 5 个 registry 行；新增行按约 300ms/个逐个出现并随后被前端重命名，符合前端 prepare 循环调用宿主 workspaces.create 的行为。",
+      "点击保存规则会让后端按同一份已持久化规则再次 reconcile；未勾选行被删除，这解释了用户观察到的“点保存才收起”。"
+    ]
+  },
+  "changes": {
+    "workspaceMirror": [
+      "plugin/client.js: ChatCompanion.prepare 不再调用 workspaces.create，只对后端已经注册的行同步显示标题。前端不再遍历全部收藏夹创建宿主工作区。",
+      "plugin/client.js: ensureWorkspace 只查找已存在的后端工作区；未勾选收藏夹没有工作区时打开对话返回 NO_WORKSPACE，不再按需重建。",
+      "后端 refreshFolderWorkspaces/reconcileFolderWorkspaces 保持原正确逻辑，仍按已保存勾选在启动、保存规则、账户切换等时机镜像；未勾选只删宿主注册行，不删文件夹、笔记或会话日志。"
+    ],
+    "settingsPersistence": [
+      "plugin/client.js: loadBoot 成功后从 bootstrap.settings 顶层 receiptDefaultOpen/chatDefaultOpen 回填 UI（兼容旧 nested reading 形状），并写回 localStorage 缓存。服务端 local/settings.json 是权威；空 localStorage/新浏览器/后端被工具改动后不再回落成默认 true。",
+      "只读全量审计确认这是唯一高置信真实缺口；其余设置控件有保存动作、落盘位置和冷启动读回路径。完整逐项矩阵见 docs/verification/settings-persistence-audit-2026-12-26.md。"
+    ],
+    "tests": [
+      "plugin/tests/host.test.mjs: 新增后端模拟冷启动回归（保存勾选 → 释放实例 → 新上下文仅共享持久注册表与磁盘 → 再次 apply 仍只注册已勾选收藏夹）。",
+      "plugin/tests/client-smoke.mjs: prepare 不再新增任何宿主工作区；未勾选收藏夹打开对话被拒绝且不创建工作区；新增服务端 false 回填到空/过期本地缓存的双向回归。",
+      "plugin/tests/interaction-smoke.mjs、plugin/tests/browser-smoke/fixtures.mjs、plugin/tests/browser-smoke/pages.mjs、plugin/tests/browser-smoke/interaction-harness.mjs: 测试夹具改为真实后端语义（保存并返回顶层 reading 默认值），受影响场景成对提供服务端值与本地 UI 偏好。"
+    ]
+  },
+  "settingsAudit": {
+    "matrix": "docs/verification/settings-persistence-audit-2026-12-26.md（116 行，逐控件：默认值、保存动作、持久化位置、冷启动读回、结论）",
+    "highConfidenceGaps": [
+      {
+        "id": "G1",
+        "title": "阅读默认展开开关（receiptDefaultOpen / chatDefaultOpen）后端已存但冷启动前端不读回",
+        "before": "设置页开关与阅读/对话行为只读 localStorage ui.*；bootstrap.settings.reading 保存后无人消费。同浏览器 localStorage 还在时看似正常，但新浏览器、清 localStorage、换设备或 Agent settings 工具修改后端后显示与行为回落 true。",
+        "fix": "loadBoot 将 bootstrap.settings 的布尔默认值合并进 uiPatch → patchUi，同时更新本地 UI 缓存；后续 bootstrap/refresh 持续以服务端为准。",
+        "regression": "client-smoke: 空 localStorage + server false → 两开关关闭且本地缓存同步 false；localStorage 旧 false + server true → 恢复 true。"
+      }
+    ],
+    "confirmedNormal": [
+      "账号：accountWrites 写入授权（local/account-write-grants.json + gates.json → bootstrap.gates/get_write_grant），collections.autoSyncMinutes（settings.json → bootstrap/account_status autoSync），轮询 intervalMinutes/启用/maxPerRun（local/watch-rules.json → get_watch_rules）。",
+      "笔记操作：noteMaking、allowDownloads 闸（local/gates.json → bootstrap.gates）；editorial 的 assessment.enabled/threshold、synthesis.enabled/tier、阶段模型/思考等级/团队协作/system+user 提示词（settings.json → bootstrap/get_ai_settings）；transcript.order/localProviderId/cloudProviderId（settings.json → bootstrap）；云端 ASR Key 走宿主 credentials.set 与 speech_status 回读（只读代码路径）。",
+      "画面与快照：visual.enabled/maxWidth、versions.keep、snapshot.enabled/videoBackup/videoQuality/hotCommentsLimit（settings.json → bootstrap）；工作区路径/文件夹名/标题走宿主 configEditor.edit，重启 resolvePaths 读回。",
+      "收藏夹逐项勾选与全选：点击即串行 set_watch_rules 写 watch-rules.json（失败回滚到最近确认值），冷启动 get_rules/isWatchFolderSelected 读回。",
+      "非缺口信息项：transcript.language、snapshot.retentionDays/videoMaxHeight/videoBitrateKbps、reading.defaultView 后端可存/可读但设置页无写入控件。"
+    ],
+    "limits": [
+      "审计方式为代码走查、宿主 API/真实文件（只读且未输出 Cookie/凭据）和自动化回归；未接触真实 Cookie、模型 API Key、云端 ASR Key 的最终落盘，也未做真实桌面强杀冷启动。",
+      "工作区位置保存后 WorkspaceLocationSettings 只提示成功，不立即刷新当前 bootstrap 的 workspace 显示；持久化确定，新路径显示等宿主重载/下次 bootstrap，不是重启丢失。"
+    ]
+  },
+  "verification": {
+    "commands": [
+      {
+        "command": "cd plugin && node --test --test-name-pattern='cold start keeps unticked' tests/host.test.mjs",
+        "result": "1 pass / 0 fail"
+      },
+      {
+        "command": "cd plugin && node --test tests/client-smoke.mjs",
+        "result": "PASS, i18n keys 1630"
+      },
+      {
+        "command": "node plugin/tests/interaction-smoke.mjs",
+        "result": "129 pass / 0 fail"
+      },
+      {
+        "command": "npm run verify",
+        "result": "exit 0; PASS [1/6]…[6/6]; verify 6/6 全绿; typecheck exit 0"
+      },
+      {
+        "command": "node plugin/tests/browser-smoke.mjs --only=reading-default-off,main-chat-collapsed --no-shots",
+        "result": "2 pass / 0 fail"
+      }
+    ],
+    "unitTests": {
+      "total": 764,
+      "pass": 764,
+      "fail": 0
+    },
+    "clientSmoke": {
+      "status": "PASS",
+      "i18nKeys": 1630
+    },
+    "interactionSmoke": {
+      "pass": 129,
+      "fail": 0
+    },
+    "browserSmoke": {
+      "browser": "Chrome 157.0.8103.38",
+      "pass": 134,
+      "fail": 0,
+      "pageSkip": 0,
+      "keyboardOnlySkip": 9,
+      "note": "静态渲染的 9 个 overlay keyboard 探针 SKIP，未计为通过；真实宿主键盘验收不在本轮范围"
+    },
+    "typecheck": {
+      "exit": 0
+    },
+    "client": {
+      "bytes": 1536269,
+      "sha256": "b96f736115703037904cf2930cb7adf0692c1735a51393cb0e8a6c3b3a874197"
+    },
+    "diffScope": "工作树还包含上一轮尚未提交的笔记模板重做，以及同期另一条工作流对笔记归属/工具等的改动（reconcile/store/tools/watch 与对应测试、docs/verification/note-placement-tool-fixes-2026-12-26.json）；它们在打包时已在工作树中并随全量 verify 通过，不属于本修复。本修复仅涉及 client.js 的工作区镜像/阅读开关回填、package.json 版本号、相应测试与本证据/审计文档。"
+  },
+  "install": {
+    "tarball": "plugin/dsh-zhiku-0.14.3.tgz",
+    "localArchive": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.3-persistence-20261226.tgz",
+    "bytes": 857067,
+    "sha256": "ac736af4738c778bf8d98b4d2ac6a6e45639ec12cec7051b033794d4863ffb17",
+    "files": 66,
+    "unpackedBytes": 3557766,
+    "profileDependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.3-persistence-20261226.tgz",
+    "installedPath": "C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedDiff": "diff -rq extracted/package installed: exit 0, no differences",
+    "diagnosticsClean": "grep installed index.js for temporary host-load-probe/refresh-diag/startup-diag markers = 0",
+    "backup": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-persistence-fix-20261226",
+    "priorTemplateArchiveKept": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.0-note-templates-20261226.tgz",
+    "realDataBackup": "本轮未修改真实收藏夹、笔记、模板或 watch-rules/account 数据；只安装了插件包。诊断临时文件已从插件数据目录/已安装包和 local-plugins 清理。",
+    "liveObservation": "最终安装后只读检查真实 workspace.json：2026-12-26 03:15:47–03:18:18 本地时间收藏夹工作区行稳定为 5 个（美食菜谱/饮品甜品/餐饮探店与经营/生活与消费/NAS与网络），未再出现未勾选的 14 个；观察期间未强杀宿主。03:12:27 的宿主重载早于 0.14.3 最终安装，因此该实时观察证明修复后的同一工作树构建已在实际宿主保持镜像，但不单独证明 0.14.3 包已被当前进程重载；最终包以字节核对和全量测试为准。"
+  },
+  "limits": [
+    "没有 GitHub push 或 Release。",
+    "没有执行强杀真实桌面宿主的冷启动；最终包以字节核对、自动化冷启动/前端回归与实时只读观察为依据。宿主热重载时序不可控；如当前窗口尚未重载，重新打开 DSH 后生效。",
+    "真实凭据服务、云端 ASR/模型调用未在本次持久化审计中实际验证。"
+  ],
+  "artifacts": [
+    "docs/verification/cold-start-workspace-persistence-2026-12-26.json",
+    "docs/verification/settings-persistence-audit-2026-12-26.md",
+    "plugin/dsh-zhiku-0.14.3.tgz"
+  ]
+}

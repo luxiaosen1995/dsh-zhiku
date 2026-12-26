@@ -328,14 +328,14 @@ const PROBE_LIBRARY_COLLECTION = P('var out=[];' + PROBE_SHELL +
   'return out;')
 
 const PROBE_TEMPLATES = P('var out=[];' + PROBE_SHELL +
-  'out.push(ok($$all(".bn-tpl-card[data-template]").length===5,"five template cards, got "+$$all(".bn-tpl-card[data-template]").length));' +
+  'out.push(ok($$all(".bn-tpl-card[data-template]").length===7,"seven template cards, got "+$$all(".bn-tpl-card[data-template]").length));' +
   'out.push(ok($$all(".bn-tpl-card[data-template]").every(inView),"template cards inside viewport"));' +
-  'out.push(ok($$all(".bn-tpl-edit").length===5,"every template card has 编辑"));' +
+  'out.push(ok($$all(".bn-tpl-edit").length===7,"every template card has 编辑"));' +
   'out.push(ok(!!$$(".bn-tpl-ghost"),"新建模板 card present"));' +
   'return out;')
 
 const PROBE_TEMPLATE_APPLY = P('var out=[];' + PROBE_SHELL +
-  'var applies=$$all(".bn-tpl-apply");out.push(ok(applies.length===5&&applies.every(inView),"every template card offers 套用到当前笔记"));' +
+  'var applies=$$all(".bn-tpl-apply");out.push(ok(applies.length===7&&applies.every(inView),"every template card offers 套用到当前笔记"));' +
   'var recipe=$$(\'[data-tpl-apply="recipe"]\');out.push(ok(!!recipe&&recipe.textContent.indexOf("套用到当前笔记")>=0,"recipe apply button keeps its label"));' +
   'var toast=$$(".bn-toast");out.push(ok(!!toast&&toast.textContent.indexOf("已套用「做法型」")>=0,"apply toast names the template"));' +
   'return out;')
@@ -849,6 +849,124 @@ function countStressScenario(fixtures) {
   return {}
 }
 
+
+// ---------------------------------------------------------------------------
+// Evidence-first structured reading: original human subtitles first, named
+// external pages and community replies folded into compact native cards.
+// ---------------------------------------------------------------------------
+function sourceCardsScenario(fixtures) {
+  const note = fixtures.note
+  note.id = 'note_source_cards_fixture'
+  note.title = '水煮蛋：火候、时间与多来源对照'
+  note.template = 'recipe'
+  note.templateId = 'recipe'
+  note.templateVersion = 'sha256:source-cards-browser-fixture'
+  note.updatedAt = '2026-12-26T08:30:00.000Z'
+  note.source = Object.assign({}, note.source, {
+    bvid: 'BV1xx411c7mD',
+    url: 'https://www.bilibili.com/video/BV1xx411c7mD',
+    title: '水煮蛋：不同时间的蛋黄状态实测',
+    owner: '家常厨房实验',
+    durationSec: 305
+  })
+  note.claims = [
+    { id: 'claim_1', text: '先等水完全烧开，再下入常温鸡蛋。', cite: [1], anchors: ['anchor_1'], references: ['ref_1'], unresolved: false, pendingReason: null },
+    { id: 'claim_2', text: '水开后转中小火约七分钟，这是原片演示的做法。', cite: [2], anchors: ['anchor_2'], references: ['ref_3', 'ref_2', 'ref_1'], unresolved: false, pendingReason: null },
+    { id: 'claim_3', text: '网页说全熟通常要十至十二分钟；这只是外部资料的另一个口径。', cite: [], anchors: [], references: ['ref_2'], unresolved: true, pendingReason: 'NO_SECOND_SOURCE' }
+  ]
+  note.anchors = [
+    { id: 'anchor_1', start: 42, end: 49, kind: 'subtitle', sourceLevel: 'original', provenance: 'human', quote: '先把水烧到大开，再把常温的鸡蛋顺着锅边轻轻放进去。', sourceUrl: 'https://www.bilibili.com/video/BV1xx411c7mD?t=42' },
+    { id: 'anchor_2', start: 133, end: 146, kind: 'subtitle', sourceLevel: 'original', provenance: 'human', quote: '水烧开后下鸡蛋，转中小火煮约七分钟，这个时间来蛋黄刚好。', sourceUrl: 'https://www.bilibili.com/video/BV1xx411c7mD?t=133' }
+  ]
+  note.references = [
+    { id: 'ref_1', kind: 'comment', title: '', quote: '水开后煮八分钟更好剥壳。', sourceUrl: 'https://www.bilibili.com/video/BV1xx411c7mD#reply-9', sourceLevel: 'community', provenance: 'unknown' },
+    { id: 'ref_2', kind: 'external', title: '鸡蛋全熟时间指南：蛋黄、剥壳与水温', quote: '全熟水煮蛋通常需要十至十二分钟。', sourceUrl: 'https://example.org/guides/eggs/full-cook-time-guide?from=bilibili', sourceLevel: 'third_party', provenance: 'ai' },
+    { id: 'ref_3', kind: 'external', title: '食品安全指南：鸡蛋彻底加热', quote: '蛋黄完全凝固通常表示蛋已经熟透。', sourceUrl: 'https://food.example.gov.cn/eggsafety/heat', sourceLevel: 'official', provenance: 'html' }
+  ]
+  note.templateData = {
+    outcome: '同一批常温鸡蛋从沸水下锅，以原片演示的七分钟为主，对照评论区与网页给出的其他时间。',
+    ingredients: [{ category: '主料', name: '常温鸡蛋', amount: '六枚', prep: '洗净，水开后下锅', claimId: 'claim_1' }],
+    params: [{ label: '水煮时间', value: '原片演示约七分钟；其他来源说的八分钟、十至十二分钟保留对照' }],
+    steps: [
+      { n: 1, title: '水开再下蛋', text: '先把水烧到大开，再把常温鸡蛋顺着锅边轻轻放进去。', detail: '原片字幕把水开放在第一步，冷水下锅的时间不能直接套用。', claimId: 'claim_1' },
+      { n: 2, title: '保持微沸约七分钟', text: '水开后转中小火，让水面保持微微沸腾，按原片演示计时约七分钟。', detail: '评论区有人八分钟更好剥壳，网页则给出十至十二分钟；时间不同，不折中成一个数字。', claimId: 'claim_2' },
+      { n: 3, title: '其他口径只作旁证', text: '网页说全熟通常需要十至十二分钟，作为另一个口径保留。', detail: '这是外部网页的说法，和原片七分钟不一致；它尚未经过独立佐证，原文与链接留在这里备查。', claimId: 'claim_3' }
+    ],
+    summary: '水煮蛋这件事，先等水烧开再下锅，日常按原片演示的七分钟为主；评论区多煮的一分钟和网页给出的十至十二分钟属于不同来源，不替读者合并成一个数字，原文和原链接都收在每步的来源卡里。',
+    cautions: [{ kind: 'pending', title: '外部时间与原片不一致', reason: '蛋的大小、从冰箱取出的温度和个人喜欢的蛋黄软硬都会影响时间。', claimId: 'claim_2' }],
+    practice: { todo: [{ text: '按原片七分钟试煮一批，再逐分钟延长对比蛋白与蛋黄状态', done: false }], reviewDate: '2027-01-02' }
+  }
+  note.pending = [{ claimId: 'claim_3', text: note.claims[2].text, reason: 'NO_SECOND_SOURCE' }]
+  note.divergence = []
+  fixtures.summaries[0] = Object.assign({}, fixtures.summaries[0], {
+    id: note.id, title: note.title, template: 'recipe', updatedAt: note.updatedAt, claimCount: 3, pendingCount: 1, divergenceCount: 0
+  })
+  return {}
+}
+
+const PROBE_SOURCE_CARDS = P(`
+var out=[];
+var paper=document.querySelector('.bn-rd-paper');
+out.push(ok(!!paper,'structured recipe paper rendered'));
+var traces=Array.prototype.slice.call(document.querySelectorAll('.bn-rd-src'));
+out.push(ok(traces.length===4,'three steps plus the closing caution each carry one compact source trace, got '+traces.length));
+var cards=Array.prototype.slice.call(document.querySelectorAll('details.bn-rd-src-more'));
+out.push(ok(cards.length===4,'each trace keeps detailed evidence inside a native details card, got '+cards.length));
+out.push(ok(cards.every(function(d){return !d.open&&d.textContent.trim().indexOf('来源卡')===0}),'all source cards start collapsed, showing only their compact label'));
+var steps=Array.prototype.slice.call(document.querySelectorAll('.bn-rd-step-t'));
+out.push(ok(steps.some(function(el){return el.textContent.indexOf('水开再下蛋')>=0})&&steps.some(function(el){return el.textContent.indexOf('保持微沸约七分钟')>=0}),'the three-step recipe prose renders in full'));
+var summary=document.querySelector('.bn-rd-sec[data-section="summary"]');
+out.push(ok(!!summary&&summary.textContent.indexOf('不替读者合并成一个数字')>=0,'the own-words closing summary renders below the steps'));
+var cautionNote=document.querySelector('.bn-rd-cau-p');
+out.push(ok(!!cautionNote&&cautionNote.textContent.indexOf('待核原因：蛋的大小、从冰箱取出的温度和个人喜欢的蛋黄软硬都会影响时间。')>=0,'a human-written pending explanation is shown verbatim instead of being replaced by generic copy: '+(cautionNote?cautionNote.textContent:'missing')));
+function tr(id){return document.querySelector('.bn-rd-src[data-source-trace="'+id+'"]')}
+var t1=tr('claim_1'),t2=tr('claim_2'),t3=tr('claim_3');
+out.push(ok(!!t1&&!!t2&&!!t3,'all three step claims have a source trace container'));
+function a(tr){return tr?tr.querySelector('a.bn-rd-src-main'):null}
+var a1=a(t1),a2=a(t2),a3=a(t3);
+out.push(ok(!!a1&&a1.getAttribute('href')==='https://www.bilibili.com/video/BV1xx411c7mD?t=42'&&a1.target==='_blank'&&a1.rel==='noopener noreferrer','first primary pill is a safe direct link to the original human subtitle at 00:42: '+(a1?a1.textContent:'missing')));
+out.push(ok(!!a1&&a1.textContent.indexOf('主来源：原片 00:42')>=0,'first primary pill names the original source and time without repeating prose: '+(a1?a1.textContent:'missing')));
+out.push(ok(!!a2&&a2.getAttribute('href')==='https://www.bilibili.com/video/BV1xx411c7mD?t=133'&&a2.textContent.indexOf('主来源：原片 02:13')>=0,'second primary pill prefers the original subtitle over official page, third-party page and comment: '+(a2?a2.textContent:'missing')));
+out.push(ok(!!a3&&a3.getAttribute('href')==='https://example.org/guides/eggs/full-cook-time-guide?from=bilibili'&&a3.textContent.indexOf('主来源：鸡蛋全熟时间指南')>=0,'an external-only step names its actual page as primary and links to that page: '+(a3?a3.textContent:'missing')));
+out.push(ok(a1&&a1.getAttribute('data-source-primary')==='anchor_1'&&a2&&a2.getAttribute('data-source-primary')==='anchor_2'&&a3&&a3.getAttribute('data-source-primary')==='ref_2','primary markers point to the actual evidence ids'));
+out.push(ok(!Array.prototype.some.call(document.querySelectorAll('.bn-rd-src-main'),function(el){return el.textContent.indexOf('主来源：评论')>=0}),'a comment is never promoted into the primary slot'));
+out.push(ok(t1.querySelector('summary').textContent.indexOf('来源卡 · 2')>=0&&t2.querySelector('summary').textContent.indexOf('来源卡 · 4')>=0&&t3.querySelector('summary').textContent.indexOf('来源卡 · 1')>=0,'each card announces how many sources it holds: '+(t1?t1.querySelector('summary').textContent:'')+' / '+(t2?t2.querySelector('summary').textContent:'')+' / '+(t3?t3.querySelector('summary').textContent:'')));
+function inside(el,box,tol){var r=el.getBoundingClientRect();return r.left>=box.left-tol&&r.right<=box.right+tol&&r.width>0&&r.height>0}
+var pr=paper.getBoundingClientRect();
+out.push(ok(traces.every(function(el){return inside(el,pr,1)}),'collapsed source pills stay inside the paper content box'));
+out.push(ok(traces.every(function(el){return el.scrollWidth<=el.clientWidth+1}),'collapsed source pills do not overflow their own line'));
+var summaryLabels=Array.prototype.slice.call(document.querySelectorAll('.bn-rd-src-more>summary'));
+out.push(ok(summaryLabels.every(function(el){var r=el.getBoundingClientRect();return r.width>=44&&r.height>=24}),'each 来源卡 toggle has a real, usable box of at least 44x24px'));
+// Expand the second step (original + official + third-party + comment) and
+// the external-only first-source card; native details is what the user clicks.
+t2.querySelector('details').open=true;
+t3.querySelector('details').open=true;
+void document.body.offsetWidth;
+var second=t2.querySelector('.bn-rd-src-card');
+var third=t3.querySelector('.bn-rd-src-card');
+out.push(ok(!!second&&!!third&&second.getBoundingClientRect().height>0&&third.getBoundingClientRect().height>0,'opened cards reveal their evidence bodies'));
+var sr=second.getBoundingClientRect(),stw=t2.getBoundingClientRect();
+out.push(ok(sr.width>=stw.width*0.68,'an opened multi-source card uses the trace row width instead of squeezing into a narrow side column: card '+Math.round(sr.width)+' / row '+Math.round(stw.width)));
+out.push(ok(inside(second,pr,1)&&inside(third,pr,1),'opened evidence cards stay inside the paper horizontally'));
+out.push(ok(second.scrollWidth<=second.clientWidth+1&&third.scrollWidth<=third.clientWidth+1,'opened evidence cards do not introduce horizontal overflow'));
+var cardLinks=Array.prototype.slice.call(t2.querySelectorAll('.bn-ref-link')).concat(Array.prototype.slice.call(t3.querySelectorAll('.bn-ref-link')));
+out.push(ok(cardLinks.length===5&&cardLinks.every(function(el){return el.textContent.indexOf('http')===0&&(el.getAttribute('href')===el.textContent)&&el.target==='_blank'&&el.rel==='noopener noreferrer'}),'opened cards expose raw URLs as safe clickable links with matching href: '+cardLinks.length+' links'));
+var secondRect=second.getBoundingClientRect(),thirdRect=third.getBoundingClientRect();
+out.push(ok(cardLinks.every(function(el){var r=el.getBoundingClientRect();return r.height>=24&&inside(el,second.contains(el)?secondRect:thirdRect,1)}),'opened raw URL links are at least 24px tall and stay inside their card: '+cardLinks.map(function(el){return el.getBoundingClientRect().height}).join(',')));
+var ids=Array.prototype.map.call(second.querySelectorAll('[data-source-id]'),function(el){return el.getAttribute('data-source-id')});
+out.push(ok(ids.join(',')==='anchor_2,ref_3,ref_2,ref_1','source order is original human subtitle > official page > third-party page > comment, got '+ids.join(',')));
+var secondText=second.textContent.replace(/\\s+/g,' ');
+var thirdText=third.textContent.replace(/\\s+/g,' ');
+out.push(ok(secondText.indexOf('水烧开后下鸡蛋，转中小火煮约七分钟')>=0&&secondText.indexOf('食品安全指南：鸡蛋彻底加热')>=0&&secondText.indexOf('鸡蛋全熟时间指南：蛋黄、剥壳与水温')>=0&&secondText.indexOf('水开后煮八分钟更好剥壳')>=0,'opened card keeps each verbatim quote and full page title instead of anonymous “网络资料”: '+secondText.slice(0,180)));
+out.push(ok(thirdText.indexOf('模型检索报告')>=0&&thirdText.indexOf('第三方长文')>=0,'model-reported external evidence is honestly labelled as a search report rather than treated as a fetched page: '+thirdText.slice(0,160)));
+out.push(ok(second.querySelector('[data-source-id="ref_3"]').textContent.indexOf('官网')>=0||second.querySelector('[data-source-id="ref_3"]').textContent.indexOf('官方')>=0,'official page keeps its role label in the card'));
+// Restore a quiet collapsed reading surface for the captured screenshot.
+t2.querySelector('details').open=false;
+t3.querySelector('details').open=false;
+return out;`)
+
+
+
 const PROBE_HOST_TIGHT_WIDE = P('var out=[];' +
   'var root=$$(".bn-root"),main=$$(".bn-main");' +
   'out.push(ok(!!root&&root.getAttribute("data-focus-mode")==="wide"&&root.getAttribute("data-top-tight")==="true"&&root.getAttribute("data-main-mini")==="false","1188px main is in the 1180-1199px top-tight-only band: mode="+(root?root.getAttribute("data-focus-mode"):"missing")+" tight="+(root?root.getAttribute("data-top-tight"):"missing")));' +
@@ -1050,6 +1168,30 @@ export const PAGES = [
     probe: PROBE_READ
   },
   {
+    name: 'reading-source-cards',
+    label: '证据优先的阅读页：水煮蛋三步正文、收束总结、主来源直达胶囊与原链接来源卡（桌面/移动）',
+    theme: 'light',
+    viewports: ['1440x900', '1024x768', '390x800'],
+    scenario: sourceCardsScenario,
+    ui: function (fixtures) { return { activeNoteId: fixtures.note.id, activeClaimId: 'claim_2', activeAnchorId: 'anchor_2', receiptOpen: true } },
+    bodySelectors: ['.bn-rd-title', '.bn-rd-step-t', '.bn-rd-step-x', '.bn-rd-sec[data-section="summary"] .bn-rd-para', '.bn-rd-cau-p'],
+    expect: ['bn-rd-paper', 'bn-rd-src-main', 'bn-rd-src-more', 'data-source-trace="claim_2"', 'data-source-primary="anchor_2"'],
+    expectText: ['水煮蛋：火候、时间与多来源对照', '水开再下蛋', '保持微沸约七分钟', '来源卡 · 4', '来源卡 · 1', '收束总结', '不替读者合并成一个数字', '外部时间与原片不一致'],
+    probe: PROBE_SOURCE_CARDS
+  },
+  {
+    name: 'reading-source-cards-dark',
+    label: '证据优先阅读页的暗色宿主令牌：主来源胶囊、展开来源卡、原文链接与收束总结仍清晰',
+    theme: 'dark',
+    viewports: ['1440x900'],
+    scenario: sourceCardsScenario,
+    ui: function (fixtures) { return { activeNoteId: fixtures.note.id, activeClaimId: 'claim_2', activeAnchorId: 'anchor_2', receiptOpen: true } },
+    bodySelectors: ['.bn-rd-title', '.bn-rd-step-t', '.bn-rd-step-x', '.bn-rd-sec[data-section="summary"] .bn-rd-para', '.bn-rd-cau-p'],
+    expect: ['bn-rd-paper', 'bn-rd-src-main', 'bn-rd-src-more', 'data-source-trace="claim_2"', 'data-source-primary="anchor_2"'],
+    expectText: ['水煮蛋：火候、时间与多来源对照', '水开再下蛋', '保持微沸约七分钟', '来源卡 · 4', '来源卡 · 1', '收束总结', '不替读者合并成一个数字', '蛋的大小、从冰箱取出的温度和个人喜欢的蛋黄软硬都会影响时间'],
+    probe: PROBE_SOURCE_CARDS
+  },
+  {
     name: 'reading-dark',
     label: '阅读默认正文（宿主暗色令牌）',
     theme: 'dark',
@@ -1190,6 +1332,7 @@ export const PAGES = [
     name: 'reading-default-off',
     label: '默认展开关闭：打开笔记不选中、不展开证据卡',
     theme: 'light',
+    scenario: { receiptDefaultOpen: false },
     viewports: ['1440x900'],
     ui: function (fixtures) { return { activeNoteId: fixtures.note.id, receiptDefaultOpen: false } },
     bodySelectors: ['.bn-rd-title', '.bn-rd-step-t'],
@@ -1363,6 +1506,7 @@ export const PAGES = [
     name: 'main-chat-collapsed',
     label: 'main 壳：对话折叠时右上角提供展开对话，左下角是自适应按钮条',
     theme: 'light',
+    scenario: { chatDefaultOpen: false },
     render: 'main',
     chat: true,
     viewports: ['1440x900'],

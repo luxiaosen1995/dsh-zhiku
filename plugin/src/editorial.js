@@ -171,7 +171,7 @@ export function normaliseAssessment(raw, threshold = ASSESSMENT_THRESHOLD) {
   }
   total = Math.round(total * 10) / 10
   const reasons = Array.isArray(raw.reasons)
-    ? raw.reasons.filter((row) => typeof row === 'string' && row.trim()).map((row) => row.replace(/\s+/g, ' ').trim()).slice(0, 6)
+    ? raw.reasons.filter((row) => typeof row === 'string' && row.trim()).map((row) => row.replace(/\s+/g, ' ').trim()).slice(0, 24)
     : []
   if (reasons.length === 0) return { ok: false, code: 'ASSESSMENT_REASONS', message: '判断结果至少需要一条理由。' }
   const effectiveThreshold = normaliseThreshold(threshold)

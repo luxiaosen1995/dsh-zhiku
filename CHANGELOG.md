@@ -2,9 +2,115 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [0.14.4] — 2026-12-26（判断与成文再校准、七套模板续写；本机构建，未推送、未发 Release）
+
+本轮接着 0.14.3 的模板重做，解决两件事：判断把玩笑、口味吐槽和社区小抱怨当成事实错误，导致大量本可收录的教程被压低；成文仍偏摘要拼接，做法与教程缺少最后的收束，读者看不到来源原文和原链接。0.14.4 的源码扩展了上一轮 0.14.3 工作区，已经包含该轮工作区改动；GitHub main 与公开 Release 不被本次本机构建改写。完整实测与截图见[本轮验证记录](./docs/verification/prompt-template-evidence-first-0.14.4-2026-12-26.json)。
+
+### 判断：从宽校准，但不和稀泥
+
+- `plugin/src/editorial-prompts.js` 判断提示词重写：明确区分玩笑、反讽、夸张、个人口味和故意混淆事实；换碗频繁、步骤麻烦、餐具不对等弹幕与评论吐槽只反映观众偏好，权重低、通常不扣分；故意把关键事实说错、伪造数据或货不对板才重罚。评分从正向证据出发，不因没有外链、没附论文、没用高级术语、形式朴素就扣分；低分只给事实明显错误、空心或跑题。公开评论意见与事实断言分开，个人观点仍可得分。各维含义与 30/25/20/15/10 权重保持，`reasons` 按判断需要写足（保留上限改为 24 条）。
+- 联网档判断要求模型先实际使用自带网络搜索，围绕关键数字、步骤、条件、版本等查多个方向，读过真实页面后才评分；不允许凭记忆、训练数据或猜测补出核查依据。无可用联网能力时不降档伪造证据。
+
+### 成文：先取全，再整理，最后写成自己的正文
+
+- 成文提示词重写为两步法：第一步从全部材料抽齐关键信息（主张、原句、数字、步骤、条件、例外），第二步把 claims 与已读原文整理为自洽正文；禁止照抄原句、只换近义词复述、把整段网页或评论堆进正文，也禁止把“网络资料”四个字当来源。多源一致写加强，互补写补全，冲突各留主张与出处，不折中编造。
+- 联网规则要求先实际联网检索、点开原页面阅读，再把原文关键句与网页原始链接写进结构化 `external` 证据；每条主张至少一条对应证据，`quote` 必须逐字来自该页。网页标题/域名/原文/链接由证据自动呈现，正文不手写 URL、BV 号或时间码。插件仍是校验结构与措辞，不代模型抓网页、不把模型报告冒充逐页核验；未给合法外部证据仍报 `EDITORIAL_WEB_SOURCES_MISSING`。
+- 主来源分层写入提示词、阅读页与导出：B 站原片的人工字幕/原声是讲解主来源，官方一手资料高于第三方长文，评论、弹幕和 AI 自动转写只作旁证；评论/弹幕再多也不升级为独立佐证。正文用完整、连贯的书面语讲清因果、做法和适用边界，篇幅由内容决定，不限字数、步数、条数。
+- 技术安全边界与编辑质量分开：`orchestrator.js` 只保留标题 120、导语 12000、claims 500 条/单条 4000 字、外部引文 2–2000 字、模板正文上限 65536 等输入输出护栏；判断 `maxTokens` 2048→8192，低分理由不再只保前 3 条。`contracts.js` 导语上限同步为 12000；`tools.js` 的 `run` 说明与参数描述、claims schema 同步解除小上限。自定义模板显式 `max` 仍生效。
+- 高风险数字校准（`orchestrator.js`）：**原片人工字幕直接说出的数字/步骤支持自身讲解，不再因没有第二个外部来源自动判待核**，仍保留原片 `resolved` 与时间码引用；仅社区评论/弹幕、仅模型检索报告或 AI 转写支撑时仍按原策略谨慎待核；原片人工字幕与网页/评论混合时主来源仍是原片。`EDITORIAL_POLICY_VERSION` 1→2，缓存指纹改变，旧口径的负面“未收录”不会挡住重新判断。
+
+### 七套模板：总—分—总、先全部材料再动笔
+
+- 新增 `plugin/src/template-prompts.js`，`templates.js` 统一导入，全部七套内置提示词用中文重写为证据优先的写作契约：先完整理解与抽取，再以读者能学会、能复述、能决策的方式重写；不再用旧的小字数、小条数、小步数约束模型，也不把社区玩笑/抱怨当来源冲突。`templates.js` 删除内置模板全部 `max` 限制，仅为确定性兜底保留必填字段（如 recipe/tutorial 的 `outcome`、`steps`）。
+- **做法型（recipe）**：一句话要点 → 用料（全材料）与关键参数 → 步骤 → **收束总结 `summary`** → 注意事项 → 练习。**教程型（tutorial）**：一句话路线 → 开始前的准备（全材料/前置条件） → 原理 → 参数 → 步骤 → **收束总结 `summary`** → 避坑 → 练习 → 注意 → 疑问。其余拆解、评测、康奈尔、时间轴、复盘提示词全部加厚：拆解写因果与边界；评测优缺点支持 `{text, detail, claimId}` 对象并保留旧字符串；康奈尔摘要坚持自己的话；时间轴/复盘保留细节、条件、代价、可迁移边界。所有模板只对当前模板字段负责，不改写用户原文来源。
+- 旧默认自动升级：`isLegacyReworkedBuiltin` 同时识别上一轮 0.14.3 的七套改写版指纹和更早的未改动默认；测试夹具固定在 `plugin/tests/fixtures/legacy-builtins-v3/`。匹配的未自定义副本自动升级到 0.14.4，旧 JSON 与提示词备份在 `templates/.history/`；用户改过内容的模板保持原样。新默认指纹：recipe version `sha256:1ebd291b…`、tutorial `sha256:3fd9c96c…`、opinion `sha256:6abffbac…`、review `sha256:f96d3152…`、cornell `sha256:e8a2408e…`、timeline `sha256:ab7346ee…`、experience `sha256:b9798a5d…`。
+
+### 阅读、导出与窄屏：来源不抢正文，但随时可回查
+
+- `plugin/src/note-export.js`：`sourceTraceOf` 按原片 > 官方 > 第三方 > 评论/弹幕排序并按主张汇总证据；步骤、列表、提醒、评分等对象项在正文后追加紧凑归属（如 `[1]（主来源：原片 0:42 https://…?t=42；另：鸡蛋全熟时间指南 https://…；另：评论 https://…#reply-9）`），表格和用料保持短角标不塞长 URL。HTML 导出把已转义的原链接渲染为 `target="_blank" rel="noopener noreferrer"` 的可点链接，保留原文引句与角色；外部模型报告仍诚实标注。
+- `plugin/client.js` 的直读模板：recipe/tutorial 渲染新增 `summary` 块；ReadPaper 每个带证据的步骤/提醒在正文下显示一个胶囊「主来源：原片 00:42 ↗」直接跳原片对应秒数或原网页，旁边是默认收起的原生 `details`「＋ 来源卡 · N」。展开后逐项显示角色、标题、逐字引句、时间、证据 id 与原始 URL；原片人工字幕优先于官方、第三方长文、社区评论，AI/未知来源的网页标「模型检索报告，未逐页抓取」。卡片不默认展开，不打断正文；复核中修复了展开卡被挤在胶囊旁、原片链接点击高度不足、标签与用料说明对比度临界、以及手机档用料表四列横向溢出：展开后占满整行，原链接至少 24px 高，窄容器下用料改为分组卡片式折排。
+- 顺手修正模板提醒的 `reason`：像「蛋的大小、起点水温都会影响时间」这样的人工待核说明现在原样显示，不再被 `reasonKey` 吞成泛泛的「待人工确认」；已知或全大写旧枚举码仍用本地化固定文案。双语 i18n 增至 1634 键。
+
+### 回归与验证（Windows 本机）
+
+- `npm run verify` 退出码 0，`verify: 6/6 全绿`，随后 `tsc -p tsconfig.json` 退出码 0。node --check PASS；单元/契约 **771 pass / 0 fail / 0 skipped**（上一轮 764 之外新增 4 条编辑流水线、2 条导出、客户端与浏览器回归同步扩充）；client-smoke PASS（i18n **1634**）；interaction-smoke **129 pass / 0 fail**；真实 Chrome **157.0.8103.38** browser-smoke **138 pass / 0 fail / 0 page skip**（91 页 / 138 例；9 个静态键盘项 SKIP 不计通过）。
+- 新增 `reading-source-cards`（1440×900、1024×768、390×800）与 `reading-source-cards-dark`（1440×900）4 个真实浏览器用例：28 条探针覆盖三部步骤+提醒的来源胶囊、直接原片秒链接、外部原网页直链、默认收起、原位展开占行、来源顺序、逐字引文、模型报告标注、原链接安全属性与 24px 命中高度；审计 min font 12.5px、min contrast 4.70:1（暗色6.70:1），手机无横向溢出。截图存于 `docs/verification/reading-source-cards-0.14.4/`。
+- `plugin/client.js` **1,544,853 B / 1,572,864 B**（1.473 / 1.5 MiB，余 28,011 B，已用 98.2%），SHA-256 `aadf44c962671e45657ded8df6facbe0e5069fa54dd3105fab57631e0b51d618`。源码版本 `0.14.4`，工作区根 `package.json` 仍是 0.14.0 的私有工作区标识，不代表发布版本。
+- **本地构建与安装：** `npm pack --ignore-scripts` 生成 `dsh-zhiku-0.14.4.tgz`，**871,478 B、66 文件、解包 3,595,403 B**，SHA-256 `a1ed32bd40ef07d5f6c3864f1c4a3a5e6a5176a86399f28ee9fcd1ae6833d9f4`；解包 66 文件与仓库源码逐字节一致，无测试或凭据入包。已保存到 `~/.dsh/local-plugins/dsh-zhiku-0.14.4-evidence-first-20261226.tgz`，官方 CLI `remove`/`add` 均退出码 0，装入 desktop profile 后 66 个文件与包逐字节一致、版本读回 0.14.4；安装前 0.14.3 基线备份在 `~/.dsh/backups/zhiku-desktop-before-evidence-first-20261226`。**宿主会缓存已导入模块，需重启 DeepSeek Harness 才载入新代码；本次未重启，未验证运行中宿主已切换。**
+- **边界：**验证用离线合成夹具、注入的假模型流与真实 Chrome 的静态合成页面；未调用真实计费模型，因此不声称某个模型已经稳定按新提示词产出更高质量；未实际联网检索外部网页，联网行为由提示词约束并由结构校验测试覆盖。未向 GitHub 推送、未打标签或 Release。
+
 ## [未发布版本] — 2026-12-25（已推送 main，尚未另发 Release）
 
 > 本段记录 0.14.0 正式版之后、**已推送 main 但尚未另打版本标签或新 Release** 的修复；GitHub v0.14.0 Release 的正式归档仍不含这些改动。部分条目中的“未提交／本地提交／未发布”描述该轮当时的状态；最终状态以本段开头为准：代码与文档已推送 main，最终安装包仍是本机未发布构建、未上传 Release。本机历史安装见[首轮安装证据](./docs/verification/desktop-install-2026-12-25.json)，最终安装见[最终安装证据](./docs/verification/desktop-install-agent-aligned-2026-12-25.json)。已发布 0.14.0 的归档、校验和、标签与 CI 记录保持原文；其中“两步确认、授权有有效期”的描述已被本段取代。
+
+### 冷启动收藏夹工作区回退修复 + 设置页持久化审计（2026-12-26，main 未发 Release）
+
+**现象与根因：后端其实没丢规则，是前端对话助手绕过了规则**
+
+- 用户反馈每次冷启动知库后宿主侧栏又出现全部收藏夹，必须进设置点「保存规则」才收起未勾选的文件夹。真实数据里的 `local/watch-rules.json`（schemaVersion 2，19 个收藏夹、5 个已勾选、14 个未勾选）与 `isWatchFolderSelected` 均正确；实时宿主诊断也显示后端 `refreshFolderWorkspaces` 启动时读到 5 个 allowed、注册表前后各 5 个。
+- 真正来源是 `plugin/client.js` 的 `ChatCompanion.prepare`：Workbench 每次拿到 `boot.data` 都会调用它，它遍历 `chatTargetsFromBootstrap` 生成的来源与**全部**收藏夹，对宿主不存在的 path 直接调用 `workspaces.create({ path })`，完全不看轮询勾选；`ensureWorkspace` 在打开未勾选收藏夹对话时也会按需创建。点「保存规则」会调用后端 `set_watch_rules → refreshFolderWorkspaces`，按已持久化勾选删除未勾选行，所以表现为“点保存才生效”。
+- 实时观察：宿主进程未重启时，`workspace.json` 的收藏夹行多次从 5 变 19，新增行 createdAt 集中在 18:50:21–25Z、18:51:17–21Z、18:55:24–28Z；这些时段没有新模块加载，后端诊断只允许 5 个，新增行逐个出现并在约 300ms 后被前端标题同步改名，符合前端 `prepare` 循环创建。
+
+**修复**
+
+- `plugin/client.js`：`prepare` 不再调用 `workspaces.create`，只对后端已注册的行同步显示标题；`ensureWorkspace` 只复用已存在的后端工作区，未勾选收藏夹没有工作区时打开对话返回 `NO_WORKSPACE`，不再按需重建。后端仍是收藏夹工作区镜像的唯一入口，按已保存勾选在启动、保存规则、账户切换等时机 reconcile；未勾选仅移除宿主注册行，不删文件夹、笔记或会话日志。
+- 设置页审计（逐控件矩阵见[审计报告](./docs/verification/settings-persistence-audit-2026-12-26.md)）：唯一高置信真实缺口是阅读默认展开开关 `receiptDefaultOpen`/`chatDefaultOpen`。后端已把两者写入 `local/settings.json → sections.reading`，bootstrap 也返回，但前端开关和行为只读 `localStorage` 的 `ui.*`，从不消费后端值：同浏览器同缓存看似正常，新浏览器、清 localStorage、换设备或 Agent `settings` 工具改后端后会回退为默认 true。修复：`loadBoot` 成功后以 `bootstrap.settings` 顶层布尔值为准回填 `uiPatch → patchUi` 并更新本地缓存（兼容旧 nested `reading` 形状）。
+- 其余账号写入授权、自动同步间隔、轮询规则/逐夹勾选、AI 成文/模型/提示词、转写与 ASR Key、画面与版本保留、快照各开关/画质/热评上限、闸门、工作区位置均有保存动作与冷启动读回，未见其他高置信缺口。`transcript.language`、`snapshot.retentionDays`、`videoMaxHeight`、`videoBitrateKbps`、`reading.defaultView` 可被后端存/读但设置页无对应控件，属信息项。未实测真实凭据落盘与强杀桌面冷启动，边界见审计报告与[本轮证据](./docs/verification/cold-start-workspace-persistence-2026-12-26.json)。
+
+**回归与验证**
+
+- 新增/更新：`host.test.mjs` 保存后释放实例、共享注册表与磁盘再次 `apply` 的冷启动回归；`client-smoke.mjs` 断言 `prepare` 零创建工作区、未勾选收藏夹打开对话被拒且不重建，并覆盖空/过期 localStorage 下服务端 false/true 回填；`interaction-smoke` 与 `browser-smoke` 夹具改为真实后端顶层 reading 语义并配对受影响场景。
+- `npm run verify`：exit 0，6/6 全绿；unit 764 pass / 0 fail；client-smoke PASS（i18n 1630）；interaction-smoke 129 pass / 0 fail；Chrome 157 browser-smoke 134 pass / 0 fail / 0 page skip（9 个静态渲染 keyboard-only SKIP）；typecheck exit 0。
+- 安装：本机未发布 `dsh-zhiku-0.14.3.tgz`（857,067 B，sha256 `ac736af4…ffb17`，66 文件）安装到 desktop profile，解包逐文件 `diff -rq` 无差异；最终安装后只读观察真实宿主收藏夹工作区稳定为 5 个。未推送 GitHub、未发 Release。
+### 笔记归属落盘与工具运行稳定性修复（2026-12-26，main 未发 Release）
+
+**笔记落错文件夹：根因与修复**
+
+- 根因有三层：`composeNote`/orchestrator 生成的笔记从不写 `collectionIds`；`store.saveNote` 只按 `note.collectionIds` 选目录，于是全部落共享 `notes/`；`planReconcile` 对缺字段的旧笔记按“本地收藏夹条目里已有这个 bvid”推定归属，导致 `membershipChanges`/`noteUpdates` 为空，`applyReconcile` 又只保存收藏夹索引、从不写回笔记。三层叠加后，即使同步收藏夹、索引里 `noteIds` 正确，笔记也永远留在笔记库。
+- `plugin/src/store.js`：`saveNote` 在 `collectionIds` 未提供时按未归档收藏夹的条目（bvid / noteIds）推导并写入归属；显式 `collectionIds: []` 仍是权威，留在共享 `notes/`；推导失败不阻塞保存。
+- `plugin/src/reconcile.js`：缺 `collectionIds` 的旧笔记视为尚未落位（prior `[]`），首次 reconcile 即计划 `noteUpdates`；`applyReconcile` 逐条 `store.saveNote({...note, collectionIds}, {version:false})`，由 store 写新位置、提交 kb.json 后删除旧副本（无重复），失败进 `errors` 并留在 `pendingNoteUpdates`；之后 `bili_notes.library`/文件夹过滤按归属命中。多收藏夹按第一归属落一个目录，取消收藏或移出最后一个收藏夹会回到共享目录。
+- 真实数据：迁移前已备份（`~/.dsh/backups/zhiku-before-placement-fix-20261225T190528Z`）；3 篇旧笔记经同一 reconcile 流程落位：生腌辣椒、菠萝炒牛肉粒 → `收藏夹/fav_1754825275/notes/`（美食菜谱），Cloudflare Pages 博客 → `收藏夹/fav_3670210175/notes/`（NAS与网络）；共享 `notes/` 只保留 3 份 transcript 与 `.versions`，kb.json 仍恰好 3 篇、每篇仅一份 JSON/MD，收藏夹 `entries[].noteIds` 与镜像 `index.json` 同步。
+
+**设置保存后 `unknown tool "bili_notes.settings"`**
+
+- 根因：`saveSettings` 用宿主 `configEditor.edit` 改配置行，触发 Cordis 热重载；旧实例的工具注册被 dispose，新实例注册前几秒的 `run_code` 绑定仍是旧表，所以成功 `settings.update` 后紧接的 `settings.get`/`update` 报 UNKNOWN_TOOL。
+- `plugin/index.js`：`reading`/`snapshot`/`collections`/`transcript`/`versions`/`visual`/`editorial` 七个可编辑段保存为数据根 `local/settings.json`（schemaVersion 1、原子写、串行队列），成功即更新进程内 `settings` 并返回；激活时以本地文件为准覆盖宿主配置。不再调用 `configEditor.edit`，保存不重载插件、不丢进行中的轮询。URL 迁移等仍走宿主配置。
+
+**长批次 `bili_notes.poll` 超时 / 中断**
+
+- 根因：`limit` 只计成功/评估后不收的条数，3 条 `EDITORIAL_WEB_SOURCES_MISSING` 失败不耗上限，`poll {limit:1}` 实际跑了 1,065,740 ms；`run_code` 的 `timeoutMs:900000` 先触发 `tool call aborted`，宿主等工具体结束才返回，结果被丢弃。另一次 `limit:99` 的 poll 在宿主重启时被杀，running/lastCycle 没有收尾。
+- `plugin/src/watch.js`：`runCycle` 新增 `maxDurationMs`（每条开始前检查截止时间，到点做完当前条即停，`stoppedBy:"TIME_BUDGET"`）并支持调用方 `AbortSignal`（当前条收尾后 `stoppedBy:"ABORTED"`，跳过等待间隔，释放 running 锁并写 lastCycle）；已完成条目逐条落盘，下一次 poll 跳过已成功/已评估条目继续剩余队列。
+- `plugin/src/tools.js`：`bili_notes.poll` 默认 8 分钟预算，可传 `maxDurationMs`（1000–86400000），转发调用方 signal；工具/参数说明写清 `limit` 语义、失败耗时、应循环调用而非只调大 run_code 超时。
+
+**验证**
+
+- 新增 `note-membership.test.mjs`（4）、`settings-persistence.test.mjs`（1）、`poll-budget.test.mjs`（4）全部通过；更新 `reconcile.test.mjs`（7/7）与 `account.test.mjs` 的 syncFavorites 用例以匹配“缺字段旧笔记首次 reconcile 落位”的新契约。`cd plugin && node --test tests/*.test.mjs` → **764 pass / 0 fail**；`npm run typecheck` 通过。`node plugin/scripts/verify.mjs` 前 4 步通过，第 5 步 browser-smoke 有 1 个不在本次改动文件内的既有失败（`reading-default-off`，并发会话的阅读页改动，同一失败也见其 `tmp/verify-persistence.log`）。
+- 迁移先在真实数据的临时副本上演练并由脚本逐项核验（归属、唯一副本、kb 计数、收藏夹 noteIds/镜像、再次计划稳定），再对真实数据执行；证据保存于 [note-placement-tool-fixes-2026-12-26.json](./docs/verification/note-placement-tool-fixes-2026-12-26.json)。
+- 已打包安装到本机 desktop profile（先生成 `~/.dsh/local-plugins/dsh-zhiku-0.14.2-placement-20261226.tgz`，sha256 `9a36b567…`；随后并发会话用含同一份修复源码的 0.14.3 构建重装，当前依赖为 `dsh-zhiku-0.14.3-persistence-20261226.tgz`，安装目录的 5 个修复文件与仓库/placement tarball 哈希一致；对安装副本运行 9 项新回归全过）。DSH 宿主进程会缓存已导入的插件模块：运行中的后端在安装后仍执行旧 `saveSettings`（19:12:24Z 仍写宿主 `cordis.patch.yml`，未生成 `local/settings.json`），因此**需要重启 DeepSeek Harness** 才会载入新代码。
+### 笔记模板重做：教程型 / 复盘型新增，四类内置写深，模型真实选模板（2026-12-26，main 未发 Release）
+
+**根因（调研 + 代码对照）**
+
+- 19 个收藏夹共 1,208 条视频，约六成是教程/做法类（菜谱 335、饮品 58、餐饮经营 91，软件/AI/编程/NAS/效率等 350+）。真实笔记 `note_my389xtx_q37dpb`（Cloudflare Pages 教程）生成成 `template:'tutorial'` 但 `templateId:'opinion'`：12 条 claims 中 11 条带「社区说法，待核实：」前缀、6 条待核，templateData 只有 `thesis/arguments(5 句)/counter/pending/questions`，字幕里约 15–25 个可执行步骤全部丢失。
+- 旧提示词的硬上限把简略当成纪律：拆解型论证 3–5 条、时间轴 3–5 个时刻、评测优缺点各最多 3 条、康奈尔线索最多 6 条；按菜谱写的做法型没有位置放界面路径、命令、预期结果、失败信号；`tutorial` 在旧客户端被映射成菜谱。参考康奈尔笔记法、Zettelkasten、渐进式总结、费曼、SQ3R、Diátaxis 等公开方法后，把「教到能照做」「论证到能复述」「评测到能决策」「复盘到能迁移」定成字段。
+- 旧客户端只认识 5 个硬编码模板。`review` 提示词写 `{pros,cons}`，客户端只读 `.left/.right`，优缺点整块消失；`opinion` 的 background/boundaries/questions、`timeline` 的 takeaways/links 也不渲染。旧 `seedDefaultTemplates` 只升级 `recipe`，内置模板改版不会下发；已安装数据里的五套模板与旧默认完全一致、用户未自定义。
+
+**改动**
+
+- 新增 `plugin/src/template-prompts.js`：`NOTE_BASICS`、`NOTE_DEPTH_RULES`（先读懂再写、理解优先原话其次、写深写全、忠于证据、正文纯净、不写空话）与 tutorial / opinion / review / cornell / timeline / experience 六套中文提示词。`recipe` 继续使用 `templates.js` 原 `WRITING_STEPS`，JSON、提示词、version `sha256:61888f3d8dd00846c126605e5f327beab3da625fff59ecbe2a934ce12729ecee`、promptDigest `sha256:133261e0f4a6a0d56122897778e5e72893f4d99a9262f54263967d65e4ec7406` 均未变。
+- `plugin/src/templates.js`：内置模板从 5 个扩到 7 个。**tutorial**：`outcome`（必填，一句话路线）、`prerequisites`、`principles`、`params`、`steps`（必填，不设步数上限，每步 `title` + `text` 具体操作 + `detail` 预期结果/判断标准/易错提醒）、`pitfalls`、`practice`（动手自检）、`cautions`、`questions`；**experience**：`outcome`（必填）、`background`、`approach`、`decisions`、`results`、`pitfalls`、`lessons`、`cautions`、`questions`。**opinion** 新增 `background`/`boundaries`，arguments 去掉 3–5 条上限；**review** 新增 `alternatives`、放宽 setup/scores 上限；**cornell** 新增必填 `notes`（自己的话）、`cues`、`excerpts`、`terms`、`doubts`，summary 必须自己的话；**timeline** 新增 `takeaways`/`links`、去掉 3–5 个时刻上限。
+- `plugin/src/templates.js` 升级：新增 `isLegacyReworkedBuiltin` 与 `LEGACY_REWORKED_BUILTINS` 旧指纹，仅当旧 `opinion`/`review`/`cornell`/`timeline` 的 version 与 promptDigest 同时匹配未改动旧默认时原地升级，旧 JSON 与提示词先备份到 `templates/.history/`；用户改过的模板保持原样；`tutorial`、`experience` 自动新建；`recipe` 仍走原 `isLegacyBuiltinRecipe`。
+- `plugin/src/compose.js`：旧 enum 映射更新（tutorial→tutorial、knowledge→opinion 等），新增 `detectTemplateId` 关键词推荐（recipe→review→experience→opinion→tutorial），`recipe` 正则扩展常见食材/菜名；`plugin/src/orchestrator.js` 用它作推荐值。
+- **模型真实选模板**：`plugin/src/editorial-prompts.js` 新增 `templateChoiceRule` 变量与 `templateChoice:'auto'`；未显式指定模板时，成文提示词附上全部内置模板的填写说明，模型自己选体裁并返回所选 `templateId` 与对应 `templateData`（标题关键词只是推荐值，可改选）；显式指定或候选是自定义模板时仍强制单一模板。`orchestrator.js` 在 `askJson` 重试循环里依据模型所选模板调用 `validateTemplateData`，字段错误、不存在的 claimId、缺必填项会带具体错误重试（最多 3 次），不再静默丢弃结构化数据；`selectTemplateForNote` 接受模型返回的任一所选有效模板。
+- `plugin/client.js`：`TEMPLATE_IDS`/`TEMPLATE_CATALOG` 增 tutorial（绿）与 experience（琥珀），共 7 项；`templateIdOf` 修正 legacy `tutorial`→tutorial；`buildTemplateModel` 增加 `sections`（带 pre/post 位置的分组列表）与 `blocks`（背景段落），为六类模板写出分支，并保留旧笔记兼容（旧 `guidance`/`cues+excerpts` 康奈尔、旧 `{left,right}` 优缺点）。`ReadPaper` 复用既有 `.bn-rd-sec/.bn-rd-step` 等样式渲染分组、块、步骤的「提醒」行，未加 CSS、未提高字节预算。客户端文案双语同步；评测优点/缺点独立分组，不再混入分项表现；康奈尔 terms 渲染为术语+解释；时间轴 links 保留说明；拆解型疑问与边界、复盘型全部字段均可见。
+- `plugin/src/note-export.js`：`renderList` 保留 `detail`（`item.detail ?? why ?? note ?? example`），两栏 `renderTwoCol` 支持对象项与旧格式；修复标题已有句末标点时重复加冒号。Markdown/HTML 导出同步保留准备/原理/步骤提醒/避坑/优点缺点/术语/复盘字段的明细。
+- 模板页「套用到当前笔记」仍只对 `recipe` 生成确定性内容；其它模板需要模型撰写 thesis/outcome/summary 等，不允许用 claims 伪造，后端保持如实拒绝（既有契约未改）。
+
+**验证**
+
+- 单元/契约 **754 pass / 0 fail / 0 skipped**：新增模板 7 项与 recipe 指纹冻结、旧内置自动升级+`.history` 备份+自定义保留、路由（Cloudflare 教程→tutorial、科普→opinion、评测→review、经营→experience、菜谱→recipe、无匹配→null）、模型选教程模板保存并通过 `validateNote`、模型改选覆盖关键词推荐、错误 claimId 触发带错重试、6 模板真实阅读页渲染与顺序、非 recipe 模板导出保留 detail。
+- client-smoke PASS（i18n 1,630）；interaction-smoke 129 pass / 0 fail；真实 Chrome 157.0.8103.38 browser-smoke 134 pass / 0 fail / 0 page skip（9 keyboard-only 静态项 SKIP）；`client.js` 1,535,749 B / 1,572,864 B（余量 37,115 B）。
+- 用真实 Cloudflare 字幕按新教程提示词人工模拟产出的样例经 `validateTemplateData` 通过并渲染/导出为预览（明确标注是模拟样例，不是真实计费模型输出）；本机安装与真实数据升级证据见 `docs/verification/note-template-rework-2026-12-26.json`。
 
 ### 修复
 

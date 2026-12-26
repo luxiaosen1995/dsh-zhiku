@@ -74,6 +74,9 @@ export const MIN_EVIDENCE_QUOTE_LENGTH = 4
 export const EVIDENCE_AMBIGUITY_EPSILON = 0.05
 export const MANUAL_TITLE_MAX = 120
 export const PERSONAL_NOTE_MAX = 10000
+// Generous technical guard only: overview prose is content-driven and the
+// prompts no longer ask the model to compress it into a short blurb.
+export const NOTE_OVERVIEW_MAX = 12000
 
 export const ANCHOR_KINDS = Object.freeze([
   'subtitle',
@@ -1260,9 +1263,9 @@ export function validateNote(note) {
       errors.push(error('OVERVIEW_INVALID', 'note.overview', 'overview must be a non-empty string'))
     } else {
       errors.push(...checkBodyPurity(note.overview, 'note.overview').errors)
-      if ([...note.overview].length > 240) {
+      if ([...note.overview].length > NOTE_OVERVIEW_MAX) {
         errors.push(
-          error('OVERVIEW_TOO_LONG', 'note.overview', 'overview must be at most 240 characters'),
+          error('OVERVIEW_TOO_LONG', 'note.overview', 'overview exceeds the safety ceiling of ' + NOTE_OVERVIEW_MAX + ' characters'),
         )
       }
     }

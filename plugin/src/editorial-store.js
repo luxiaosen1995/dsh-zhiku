@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { hashObject } from './contracts.js'
+import { EDITORIAL_POLICY_VERSION } from './editorial-schema.js'
 
 export const ASSESSMENT_STORE_SCHEMA_VERSION = 1
 export const ASSESSMENT_STATUSES = Object.freeze(['included', 'not_worthy', 'insufficient'])
@@ -71,7 +72,7 @@ export function assessmentKeyOf({ bvid, part = 1, fingerprint }) {
 export function editorialFingerprint(input = {}) {
   return hashObject({
     policy: 'editorial',
-    policyVersion: input.policyVersion ?? 1,
+    policyVersion: input.policyVersion ?? EDITORIAL_POLICY_VERSION,
     threshold: input.threshold ?? 70,
     tier: input.tier ?? 'basic',
     provider: input.provider ?? '',
@@ -82,7 +83,7 @@ export function editorialFingerprint(input = {}) {
   })
 }
 
-function safeStrings(value, limit = 6, length = 240) {
+function safeStrings(value, limit = 24, length = 500) {
   return (Array.isArray(value) ? value : [])
     .filter((row) => typeof row === 'string' && row.trim())
     .slice(0, limit)
@@ -124,8 +125,8 @@ function cleanRecord(input, now) {
     verdict: status === 'included' ? 'worth' : status === 'not_worthy' ? 'not_worthy' : 'insufficient',
     score,
     scores: cleanScores(input.scores),
-    reasons: safeStrings(input.reasons, 6),
-    missing: safeStrings(input.missing, 6),
+    reasons: safeStrings(input.reasons, 24),
+    missing: safeStrings(input.missing, 12),
     threshold,
     rubricVersion,
     policyVersion: policyVersion === null ? 1 : policyVersion,

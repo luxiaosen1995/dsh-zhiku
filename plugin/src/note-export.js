@@ -37,8 +37,63 @@ function templateFor(note, template) {
   return id ? BUILTIN_TEMPLATE_BY_ID.get(id) || null : null
 }
 
+const TRACE_RANK = Object.freeze({ original: 4, official: 3, third_party: 2, community: 1 })
+const TRACE_LEVEL = Object.freeze({ original: '原片', official: '一手官方', third_party: '第三方长文', community: '社区讨论', unknown: '来源未分层' })
+
+/**
+ * Resolve the same source priority the reading page uses: the original human
+ * video/subtitles first, then official and third-party pages, then comments,
+ * danmaku and other community material. Returned order is the primary source
+ * first. Everything here is derived from the stored evidence, never invented.
+ */
+function sourceTraceOf(note, claimId) {
+  const claims = Array.isArray(note?.claims) ? note.claims : []
+  const claim = claims.find((row) => isPlainObject(row) && row.id === claimId)
+  if (!claim) return []
+  const anchorIds = new Set(Array.isArray(claim.anchors) ? claim.anchors : [])
+  const refIds = new Set(Array.isArray(claim.references) ? claim.references : [])
+  const items = []
+  for (const anchor of (Array.isArray(note?.anchors) ? note.anchors : [])) {
+    if (!isPlainObject(anchor) || !anchorIds.has(anchor.id)) continue
+    const level = typeof anchor.sourceLevel === 'string' && TRACE_LEVEL[anchor.sourceLevel] ? anchor.sourceLevel : 'unknown'
+    const provenance = typeof anchor.provenance === 'string' ? anchor.provenance : ''
+    const isDanmaku = anchor.kind === 'danmaku'
+    const label = isDanmaku
+      ? '弹幕'
+      : provenance && provenance !== 'human' && provenance !== 'demo' && PROVENANCE_PHRASE[provenance]
+        ? PROVENANCE_PHRASE[provenance]
+        : TRACE_LEVEL[level]
+    const time = Number.isFinite(Number(anchor.start)) ? formatDuration(Number(anchor.start)) : ''
+    items.push({ label: isDanmaku ? label : TRACE_LEVEL[level] === '原片' ? '原片' : label, time, url: typeof anchor.sourceUrl === 'string' ? anchor.sourceUrl : '', rank: TRACE_RANK[level] || 1 })
+  }
+  for (const ref of (Array.isArray(note?.references) ? note.references : [])) {
+    if (!isPlainObject(ref) || !refIds.has(ref.id)) continue
+    const level = typeof ref.sourceLevel === 'string' && TRACE_RANK[ref.sourceLevel] ? ref.sourceLevel : 'community'
+    let label = '其他引用'
+    if (ref.kind === 'comment') label = '评论'
+    else if (ref.kind === 'external') label = oneLine(ref.title || '外部网页').slice(0, 60) || '外部网页'
+    else if (ref.kind === 'description') label = '视频简介'
+    items.push({ label, time: '', url: typeof ref.sourceUrl === 'string' ? ref.sourceUrl : '', rank: TRACE_RANK[level] || 1 })
+  }
+  items.sort((left, right) => right.rank - left.rank)
+  return items
+}
+
+/** Inline attribution after a step/item: primary source name, time and raw link. */
+function claimTrace(note, claimId) {
+  const items = sourceTraceOf(note, claimId)
+  if (!items.length) return ''
+  const parts = items.map((item, index) => {
+    const lead = index === 0 ? '主来源：' : '另：'
+    const time = item.time ? ' ' + item.time : ''
+    const url = item.url ? ' ' + item.url : ''
+    return lead + item.label + time + url
+  })
+  return '（' + parts.join('；') + '）'
+}
+
 /** Citation marker for a template item that names its claim: ` [3]`. */
-function claimMarker(note, claimId) {
+function claimMarker(note, claimId, { trace = false } = {}) {
   if (typeof claimId !== 'string' || !claimId) return ''
   const claims = Array.isArray(note?.claims) ? note.claims : []
   const index = claims.findIndex((claim) => isPlainObject(claim) && claim.id === claimId)
@@ -49,7 +104,8 @@ function claimMarker(note, claimId) {
     : null
   // Pending claims have no inline citation number; do not invent a bracket
   // number that later looks like a resolved reference.
-  return cited !== null ? ` [${cited}]` : `（见结论 ${String(index + 1).padStart(2, '0')}）`
+  const base = cited !== null ? ` [${cited}]` : `（见结论 ${String(index + 1).padStart(2, '0')}）`
+  return trace ? base + claimTrace(note, claimId) : base
 }
 
 function cell(value) {
@@ -82,9 +138,14 @@ function renderList(value, note, field) {
       if (!isPlainObject(item)) return ''
       const body = oneLine(item.text ?? item.title ?? item.name ?? '')
       if (!body) return ''
-      const marker = claimMarker(note, item.claimId)
+      const marker = claimMarker(note, item.claimId, { trace: true })
+      // Explanations (reasoning, examples, why / how) are the point of the
+      // reworked templates: never drop them in the Markdown export.
+      const detail = oneLine(item.detail ?? item.why ?? item.note ?? item.example ?? '')
       const lead = field?.quote === true ? '> ' : '- '
-      return `${lead}${body}${marker}`
+      if (!detail) return `${lead}${body}${marker}`
+      const sep = field?.quote === true ? ' — ' : /[。！？!?；;]$/.test(body) ? ' ' : '：'
+      return `${lead}${body}${sep}${detail}${marker}`
     })
     .filter(Boolean)
 }
@@ -100,7 +161,7 @@ function renderSteps(value, note) {
     if (!title && !body) continue
     n += 1
     const number = Number.isFinite(Number(item.n)) ? Number(item.n) : n
-    lines.push(`${number}. **${title || '步骤 ' + number}**${body ? ' — ' + body : ''}${claimMarker(note, item.claimId)}`)
+    lines.push(`${number}. **${title || '步骤 ' + number}**${body ? ' — ' + body : ''}${claimMarker(note, item.claimId, { trace: true })}`)
     if (title && oneLine(item.detail)) lines.push(`   - 提醒：${oneLine(item.detail)}`)
   }
   return lines
@@ -119,7 +180,7 @@ function renderCautions(value, note) {
         : oneLine(item.text ?? '')
       const why = oneLine(item.reason ?? '')
       const detail = [sides, why].filter(Boolean).join(' — ')
-      return `- ${sign} **${kind}${title ? ' · ' + title : ''}**${detail ? '：' + detail : ''}${claimMarker(note, item.claimId)}`
+      return `- ${sign} **${kind}${title ? ' · ' + title : ''}**${detail ? '：' + detail : ''}${claimMarker(note, item.claimId, { trace: true })}`
     })
 }
 
@@ -163,20 +224,31 @@ function renderTable(value, note) {
   return lines
 }
 
-function renderTwoCol(value) {
+function renderTwoCol(value, note) {
   if (!isPlainObject(value)) return []
   const left = value.pros ?? value.left ?? value[Object.keys(value)[0]] ?? []
   const right = value.cons ?? value.right ?? value[Object.keys(value)[1]] ?? []
-  const toText = (item) => oneLine(isPlainObject(item) ? item.text ?? item.label ?? '' : item)
+  const toText = (item) => {
+    if (!isPlainObject(item)) return oneLine(item)
+    const body = oneLine(item.text ?? item.label ?? '')
+    const detail = oneLine(item.detail ?? item.why ?? item.note ?? '')
+    return detail ? `${body}${/[。！？!?；;]$/.test(body) ? ' ' : '：'}${detail}` : body
+  }
   const lines = []
   if (Array.isArray(left) && left.length) {
     lines.push('**优点 / 正方**', '')
-    for (const item of left) if (toText(item)) lines.push(`- ${toText(item)}`)
+    for (const item of left) {
+      const text = toText(item)
+      if (text) lines.push(`- ${text}${isPlainObject(item) ? claimMarker(note, item.claimId, { trace: true }) : ''}`)
+    }
     lines.push('')
   }
   if (Array.isArray(right) && right.length) {
     lines.push('**缺点 / 反方**', '')
-    for (const item of right) if (toText(item)) lines.push(`- ${toText(item)}`)
+    for (const item of right) {
+      const text = toText(item)
+      if (text) lines.push(`- ${text}${isPlainObject(item) ? claimMarker(note, item.claimId, { trace: true }) : ''}`)
+    }
   }
   return lines
 }
@@ -185,9 +257,10 @@ function renderScores(value, note) {
   return (Array.isArray(value) ? value : [])
     .filter(isPlainObject)
     .map((item) => {
-      const label = oneLine(item.label ?? '')
-      const score = item.score !== undefined && item.score !== null ? String(item.score) : ''
-      return `- ${label || '评分'}：${score}${item.max !== undefined ? '/' + item.max : ''}${claimMarker(note, item.claimId)}`
+      const label = oneLine(item.label ?? item.dimension ?? '')
+      const rawScore = item.score !== undefined && item.score !== null ? item.score : item.value
+      const score = rawScore !== undefined && rawScore !== null ? String(rawScore) : ''
+      return `- ${label || '评分'}：${score}${item.max !== undefined ? '/' + item.max : ''}${claimMarker(note, item.claimId, { trace: true })}`
     })
 }
 
@@ -202,7 +275,7 @@ function renderField(field, value, note) {
   else if (type === 'kv') body = renderKv(value)
   else if (type === 'list') body = renderList(value, note, field)
   else if (type === 'table') body = renderTable(value, note)
-  else if (type === 'two_col') body = renderTwoCol(value)
+  else if (type === 'two_col') body = renderTwoCol(value, note)
   else if (type === 'scores') body = renderScores(value, note)
   else if (type === 'notice') body = renderText(value, note, field)
   else if (Array.isArray(value) || isPlainObject(value)) {
@@ -370,6 +443,9 @@ function inlineMarkdown(text) {
   const formatted = escapeHtml(protectedText)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    // Source traces and the reference/source lists carry raw http(s) links.
+    // They were escaped above, so wrapping them here cannot inject markup.
+    .replace(/https?:\/\/[^\s<）】，。；、]+/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)
   return formatted.replace(/\uE000(\d+)\uE001/g, (_match, index) => escapeHtml(held[Number(index)] ?? ''))
 }
 

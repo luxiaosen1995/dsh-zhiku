@@ -1,0 +1,185 @@
+{
+  "title": "知库笔记归属落盘与工具运行稳定性修复验证（2026-12-26）",
+  "generatedAt": "2026-12-25T19:15:03.990Z",
+  "auditedSessions": [
+    "session-f8d3842c-1aa9-4a1f-b714-88b943b2bb66",
+    "session-ae98d756-ddac-4cdc-b049-36c0d2d4dd08"
+  ],
+  "rootCauses": [
+    "生成的笔记不写 collectionIds；store.saveNote 只按 collectionIds 选择目录，于是全部留在共享 notes/。",
+    "planReconcile 对缺 collectionIds 的旧笔记按本地收藏夹条目推定 prior，使 membershipChanges/noteUpdates 为空；applyReconcile 又从未写回笔记。",
+    "saveSettings 通过宿主 configEditor.edit 保存触发 Cordis 热重载，旧插件工具注册被 dispose，新注册完成前 run_code 的后续调用报 unknown tool \"bili_notes.settings\"。",
+    "bili_notes.poll 的 limit 只计成功/评估后不收的条数，失败不耗 limit；单轮可跑近 18 分钟，超过调用方 run_code 的 timeoutMs 后结果被 \"tool call aborted\" 丢弃，且工具体结束后才返回。"
+  ],
+  "codeChanges": {
+    "plugin/src/store.js": "saveNote 在 collectionIds 未提供时按未归档收藏夹条目推导归属；显式 [] 保留；失败不阻塞保存。",
+    "plugin/src/reconcile.js": "缺 collectionIds 的笔记 prior=[]；applyReconcile 将 plan.noteUpdates 经 store.saveNote(..., {version:false}) 写回并移动文件，失败/未找到笔记保留 pending/errors。",
+    "plugin/src/watch.js": "runCycle 支持 maxDurationMs（逐条开始前检查，stoppedBy=TIME_BUDGET）与调用方 AbortSignal（stoppedBy=ABORTED，提前结束间隔睡眠，释放 running 锁并写 lastCycle）。",
+    "plugin/src/tools.js": "bili_notes.poll 默认 8 分钟预算、maxDurationMs 1000–86400000 校验与说明，转发调用方 signal。",
+    "plugin/index.js": "七个可编辑设置段原子写 local/settings.json，激活时覆盖宿主配置；saveSettings 不再调用 configEditor.edit。"
+  },
+  "tests": {
+    "unit": {
+      "command": "cd plugin && node --test tests/*.test.mjs",
+      "tests": 764,
+      "pass": 764,
+      "fail": 0
+    },
+    "typecheck": "npm run typecheck -> exit 0",
+    "newSuites": [
+      "plugin/tests/note-membership.test.mjs (4)",
+      "plugin/tests/poll-budget.test.mjs (4)",
+      "plugin/tests/settings-persistence.test.mjs (1)"
+    ],
+    "updatedSuites": [
+      "plugin/tests/reconcile.test.mjs（缺字段旧笔记的预期改为尚未落位）",
+      "plugin/tests/account.test.mjs syncFavorites 用例（同步后笔记迁入首个收藏夹目录并写入 collectionIds）"
+    ],
+    "verify": {
+      "command": "node plugin/scripts/verify.mjs",
+      "passedSteps": [
+        "client syntax",
+        "unit tests",
+        "client-smoke",
+        "interaction-smoke"
+      ],
+      "failedStep": "browser-smoke",
+      "failedCases": 1,
+      "failingCase": "reading-default-off",
+      "observation": "probe: no receipt card when default expand is off；unexpected markup bn-rd-proof / bn-rd-row is-on。同一失败也出现在并发会话的 tmp/verify-persistence.log，由并发会话对阅读页的改动引起，不在本次改动文件内。"
+    }
+  },
+  "dataMigration": {
+    "backupDir": "C:/Users/78221/.dsh/backups/zhiku-before-placement-fix-20261225T190528Z",
+    "appliedAt": "2026-12-25T19:05:34.947Z",
+    "ok": true,
+    "stableOnReplan": true,
+    "savedCollections": [
+      "fav_1754825275",
+      "fav_3670210175"
+    ],
+    "updatedNotes": [
+      {
+        "noteId": "note_my3bady4_1xfmf2",
+        "collectionIds": [
+          "fav_1754825275"
+        ]
+      },
+      {
+        "noteId": "note_my3azwf3_8q00xn",
+        "collectionIds": [
+          "fav_1754825275"
+        ]
+      },
+      {
+        "noteId": "note_my389xtx_q37dpb",
+        "collectionIds": [
+          "fav_3670210175"
+        ]
+      }
+    ],
+    "pendingNoteUpdates": [],
+    "errors": [],
+    "notes": [
+      {
+        "noteId": "note_my3bady4_1xfmf2",
+        "sourceBvid": "BV1HCLm6VEp5",
+        "collectionIds": [
+          "fav_1754825275"
+        ],
+        "json": "收藏夹/fav_1754825275/notes/note_my3bady4_1xfmf2.json",
+        "markdown": "收藏夹/fav_1754825275/notes/note_my3bady4_1xfmf2.md",
+        "checks": {
+          "collectionIds": true,
+          "jsonExists": true,
+          "markdownExists": true,
+          "onlyOneJsonCopy": true,
+          "notInSharedNotes": true,
+          "kbHasExactlyOne": true,
+          "folderIsExpected": true
+        },
+        "listedInKb": 1
+      },
+      {
+        "noteId": "note_my3azwf3_8q00xn",
+        "sourceBvid": "BV1raRmBME5G",
+        "collectionIds": [
+          "fav_1754825275"
+        ],
+        "json": "收藏夹/fav_1754825275/notes/note_my3azwf3_8q00xn.json",
+        "markdown": "收藏夹/fav_1754825275/notes/note_my3azwf3_8q00xn.md",
+        "checks": {
+          "collectionIds": true,
+          "jsonExists": true,
+          "markdownExists": true,
+          "onlyOneJsonCopy": true,
+          "notInSharedNotes": true,
+          "kbHasExactlyOne": true,
+          "folderIsExpected": true
+        },
+        "listedInKb": 1
+      },
+      {
+        "noteId": "note_my389xtx_q37dpb",
+        "sourceBvid": "BV1v92pBBE48",
+        "collectionIds": [
+          "fav_3670210175"
+        ],
+        "json": "收藏夹/fav_3670210175/notes/note_my389xtx_q37dpb.json",
+        "markdown": "收藏夹/fav_3670210175/notes/note_my389xtx_q37dpb.md",
+        "checks": {
+          "collectionIds": true,
+          "jsonExists": true,
+          "markdownExists": true,
+          "onlyOneJsonCopy": true,
+          "notInSharedNotes": true,
+          "kbHasExactlyOne": true,
+          "folderIsExpected": true
+        },
+        "listedInKb": 1
+      }
+    ],
+    "collectionEntryNoteIds": [
+      {
+        "collectionId": "fav_1754825275",
+        "bvid": "BV1raRmBME5G",
+        "noteIds": [
+          "note_my3azwf3_8q00xn"
+        ],
+        "noteIdsMatch": true,
+        "mirrorMatches": true
+      },
+      {
+        "collectionId": "fav_1754825275",
+        "bvid": "BV1HCLm6VEp5",
+        "noteIds": [
+          "note_my3bady4_1xfmf2"
+        ],
+        "noteIdsMatch": true,
+        "mirrorMatches": true
+      },
+      {
+        "collectionId": "fav_3670210175",
+        "bvid": "BV1v92pBBE48",
+        "noteIds": [
+          "note_my389xtx_q37dpb"
+        ],
+        "noteIdsMatch": true,
+        "mirrorMatches": true
+      }
+    ],
+    "sharedNotesRemaining": "仅 3 份 *.transcript.json 与 .versions（设计：transcript 随笔记 id 留在共享 notes/）"
+  },
+  "install": {
+    "tarball": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.3-persistence-20261226.tgz",
+    "sha256": "ac736af4738c778bf8d98b4d2ac6a6e45639ec12cec7051b033794d4863ffb17",
+    "bytes": 857067,
+    "dependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.3-persistence-20261226.tgz",
+    "installedFilesMatchPackedTarAndRepo": true,
+    "installedCopyRegressionTests": "9 pass / 0 fail（note-membership 4、poll-budget 4、settings-persistence 1，直接对已安装目录副本运行）",
+    "liveHostStateAtVerification": "DSH 后端进程仍执行安装前缓存的 ESM 模块（旧 saveSettings 在 19:12:24Z 仍写入宿主 cordis.patch.yml，local/settings.json 尚未生成）；安装的磁盘文件已全部为新代码，需要重启 DeepSeek Harness 才载入新模块。",
+    "restartRequired": true,
+    "note": "本次先安装了 0.14.2-placement-20261226.tgz（sha256 9a36b567…）；随后并发会话 255a011a 用包含同一份修复源码的新构建 0.14.3-persistence 重新安装，覆盖为本机当前依赖。安装目录的 index.js、src/store.js、src/reconcile.js、src/watch.js、src/tools.js、src/account.js 哈希与仓库及 placement tarball 逐一相同。",
+    "installedVersion": "0.14.3"
+  }
+}

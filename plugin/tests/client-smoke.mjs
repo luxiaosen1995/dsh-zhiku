@@ -1494,6 +1494,80 @@ assert.ok(renderNode(readingQuality[0]).text.includes('正文纯净校验通过'
 assert.equal(readingQuality[0].props.open, undefined, 'the disclosure starts closed, so the paper reads clean')
 auditButtons(reading.buttons, 'reading')
 
+
+// Evidence-first notes: a closing summary and compact source traces. The primary
+// source (original human subtitles) is named inline and linked directly; all
+// other evidence (official/third-party pages, comments) stays inside a native
+// details card with its original URL and verbatim quote.
+const traceRaw = plain(note)
+traceRaw.id = 'note_source_trace_01'
+traceRaw.demo = false
+traceRaw.title = '水煮蛋：火候、时间与多信源对照'
+traceRaw.templateId = 'recipe'
+traceRaw.templateVersion = 'sha256:trace-test'
+traceRaw.claims = [
+  { id: 'claim_1', text: '先把水烧开再下鸡蛋，鸡蛋先洗净。', cite: [1], anchors: ['anchor_1'], references: ['ref_1'], unresolved: false, pendingReason: null },
+  { id: 'claim_2', text: '水开后转中小火煮约七分钟，这是原片演示的做法。', cite: [2], anchors: ['anchor_2'], references: ['ref_1', 'ref_2'], unresolved: false, pendingReason: null },
+  { id: 'claim_3', text: '油温足够高再下锅，表皮一变脆就起锅。', cite: [], anchors: [], references: ['ref_2'], unresolved: false, pendingReason: null }
+]
+traceRaw.anchors[0].provenance = 'human'
+traceRaw.anchors[0].sourceUrl = 'https://www.bilibili.com/video/BV1xx411c7mD?t=42'
+traceRaw.anchors[1].provenance = 'human'
+traceRaw.anchors[1].quote = '水烧开后下鸡蛋，转中小火煮约七分钟。'
+traceRaw.anchors[1].sourceUrl = 'https://www.bilibili.com/video/BV1xx411c7mD?t=133'
+traceRaw.references = [
+  { id: 'ref_1', kind: 'comment', title: '', quote: '水开后煮八分钟更好剥壳。', sourceUrl: 'https://www.bilibili.com/video/BV1xx411c7mD#reply-9', sourceLevel: 'community', provenance: 'unknown' },
+  { id: 'ref_2', kind: 'external', title: '鸡蛋全熟时间指南', quote: '全熟水煮蛋通常需要十至十二分钟。', sourceUrl: 'https://example.org/egg-guide', sourceLevel: 'third_party', provenance: 'ai' }
+]
+traceRaw.templateData = {
+  outcome: '水开后再下蛋，以原片演示的时间为主，同时保留其他来源的差异。',
+  ingredients: [{ category: '主料', name: '鸡蛋', amount: '两个', prep: '洗净', claimId: 'claim_1' }],
+  params: [{ label: '水煮时间', value: '原片演示约七分钟；外部资料给出十至十二分钟' }],
+  steps: [
+    { n: 1, title: '烧开水', text: '先把水烧至沸腾，再把洗净的鸡蛋下锅。', detail: '水开后再下蛋，原片里这一步最要紧。', claimId: 'claim_1' },
+    { n: 2, title: '控制时间', text: '水开后转中小火煮约七分钟。', detail: '评论区有人说八分钟更好剥壳；外部资料给出的全熟时间更久，差异保留，不取折中值。', claimId: 'claim_2' },
+    { n: 3, title: '看准时机', text: '油温足够高再下锅，表皮一变脆就起锅。', detail: '这里只示范外部来源作为主来源时的显示。', claimId: 'claim_3' }
+  ],
+  summary: '整道做法的关键，是先等水开再下蛋，并以原片演示的七分钟为主；评论区的八分钟与外部资料的十至十二分钟属于不同来源，各自的原文与链接都收在对应步骤的来源卡里。',
+  cautions: [{ kind: 'pending', title: '外部时间与原片不一致', reason: '蛋的大小和起点水温都会影响时间。', claimId: 'claim_2' }],
+  practice: { todo: [] }
+}
+const traceNote = H.normalizeNote(traceRaw)
+assert.ok(traceNote.templateData, 'normalization keeps templateData')
+const traceModel = H.buildTemplateModel(traceNote)
+assert.equal(traceModel.blocks.some((b) => b.id === 'summary' && b.text.includes('先等水开再下蛋')), true, 'recipe summary is rendered as a closing block')
+assert.equal(typeof C.ReadPaper, 'function', 'ReadPaper is exported for reading-pane regression tests')
+const traceTree = expand(ReactFake.createElement(C.ReadPaper, Object.assign({}, readingProps, { note: traceNote, model: traceModel, activeAnchor: traceNote.anchors[1], ui: { marginOpen: false, receiptOpen: false, activeClaimId: null, activeAnchorId: traceNote.anchors[1].id } })))
+const traceRendered = renderNode(traceTree)
+assert.ok(traceRendered.text.includes('收束总结'), 'closing summary label is visible')
+assert.ok(traceRendered.text.includes('各自的原文与链接都收在对应步骤的来源卡里'), 'closing summary text is rendered')
+assert.ok(traceRendered.text.includes('主来源：原片 00:42'), 'first step names the original source and time inline')
+assert.ok(traceRendered.text.includes('主来源：原片 02:13'), 'second step names the original source and time inline')
+assert.ok(traceRendered.text.includes('主来源：鸡蛋全熟时间指南'), 'an external-only step names that page as primary')
+const traceDetails = findElements(traceTree, (el) => el.type === 'details' && hasClass(el, 'bn-rd-src-more'))
+assert.equal(traceDetails.length, 4, 'each sourced step and the sourced closing caution gets one expandable source card')
+const secondCardIds = findElements(traceDetails[1], (el) => el && el.props && el.props['data-source-id']).map((el) => el.props['data-source-id'])
+assert.deepEqual(plain(secondCardIds), ['anchor_2', 'ref_2', 'ref_1'], 'source card orders original video first, then third-party page, then comment')
+const secondCardText = renderNode(traceDetails[1]).text
+assert.ok(secondCardText.includes('主来源 · 原片'), 'the card marks the primary source role')
+assert.ok(secondCardText.includes('水烧开后下鸡蛋，转中小火煮约七分钟。'), 'the card keeps the original verbatim quote')
+assert.ok(secondCardText.includes('鸡蛋全熟时间指南'), 'the external card names the actual webpage, not just “网络资料”')
+assert.ok(secondCardText.includes('https://example.org/egg-guide'), 'the external card shows its original URL as link text')
+assert.ok(secondCardText.includes('模型检索报告'), 'model-reported web evidence is labelled honestly')
+assert.ok(secondCardText.includes('水开后煮八分钟更好剥壳。'), 'comment evidence is included in the card')
+assert.ok(secondCardText.includes('https://www.bilibili.com/video/BV1xx411c7mD#reply-9'), 'comment evidence carries its original link')
+const primaryLinks = findElements(traceTree, (el) => el.type === 'a' && el.props && el.props['data-source-primary'])
+assert.equal(primaryLinks.length, 4, 'every sourced step and caution exposes a direct primary-source hyperlink')
+assert.equal(primaryLinks[0].props.href, 'https://www.bilibili.com/video/BV1xx411c7mD?t=42')
+assert.equal(primaryLinks[1].props.href, 'https://www.bilibili.com/video/BV1xx411c7mD?t=133')
+assert.equal(primaryLinks[2].props.href, 'https://example.org/egg-guide')
+assert.equal(primaryLinks[3].props.href, 'https://www.bilibili.com/video/BV1xx411c7mD?t=133', 'the closing caution keeps the same original primary-source link')
+assert.equal(primaryLinks.some((el) => el.props.target === '_blank' && el.props.rel === 'noopener noreferrer'), true, 'external source links open safely in a new tab')
+assert.ok(traceRendered.text.includes('待核原因：蛋的大小和起点水温都会影响时间。'), 'a human-written pending explanation is shown verbatim instead of collapsed into generic copy')
+assert.ok(traceRendered.text.includes('外部时间与原片不一致'), 'the closing caution title is visible')
+assert.equal(findElements(traceTree, (el) => el.type === 'details' && hasClass(el, 'bn-rd-src-more') && el.props.open === true).length, 0, 'source cards start collapsed and do not disturb reading')
+assert.equal(traceNote.claims.find((claim) => claim.id === 'claim_2').references.length, 2, 'normalization keeps every linked reference id')
+
 // ---------------------------------------------------------------------------
 // the player keeps one play control and one missing-anchor statement
 // ---------------------------------------------------------------------------
@@ -2497,6 +2571,9 @@ const settle = async () => {
 // paper shell asked for (and what it did not).
 function createWorkbenchApi(options = {}) {
   const calls = options.calls || []
+  // Reading defaults are durable backend settings since the final baseline;
+  // a fresh bootstrap must reflect the server value rather than localStorage.
+  let serverReceiptDefaultOpen = options.receiptDefaultOpen !== false
   const target = options.note || normalized
   const noteList = options.notes || [{
     id: target.id,
@@ -2523,7 +2600,7 @@ function createWorkbenchApi(options = {}) {
         snapshots: { items: [], totals: { count: 0, htmlBytes: 0, videoBytes: 0, totalBytes: 0 } },
         journal: { ok: true, totals: { entries: 0, batches: 0 }, recent: [], rollbackableBatches: [] },
         settings: {
-          receiptDefaultOpen: true,
+          receiptDefaultOpen: serverReceiptDefaultOpen,
           snapshot: { enabled: true, videoBackup: true, hotCommentsLimit: 100, videoMaxHeight: 480, videoBitrateKbps: 700 }
         }
       }
@@ -2567,11 +2644,12 @@ function createWorkbenchApi(options = {}) {
     }
     if (action === 'set_settings') {
       const snapPatch = payload && payload.snapshot && typeof payload.snapshot === 'object' ? payload.snapshot : {}
+      if (payload && typeof payload.receiptDefaultOpen === 'boolean') serverReceiptDefaultOpen = payload.receiptDefaultOpen
       return {
         ok: true,
         persisted: true,
         settings: {
-          reading: { receiptDefaultOpen: payload && payload.receiptDefaultOpen === false ? false : true },
+          reading: { receiptDefaultOpen: serverReceiptDefaultOpen },
           snapshot: Object.assign({ enabled: true, videoBackup: true, hotCommentsLimit: 100 }, snapPatch)
         }
       }
@@ -3468,7 +3546,7 @@ function buttonLabelled(tree, label) {
   await settle()
   tree = harness.render(element)
   assert.equal(pagesEl().props['data-page'], 'templates', 'the templates entry routes to the template page')
-  assert.equal(findElements(tree, (el) => el.props['data-tpl-edit'] && el.type === 'button').length, 5, 'all five templates stay editable from their cards')
+  assert.equal(findElements(tree, (el) => el.props['data-tpl-edit'] && el.type === 'button').length, 7, 'all seven built-in templates stay editable from their cards')
   assert.ok(findElements(tree, (el) => el.props['data-tpl-new'] === 'true').length === 1, 'the new-template card stays reachable')
   findElements(tree, (el) => el.props['data-tpl-edit'] === 'recipe')[0].props.onClick()
   tree = harness.render(element)
@@ -4131,8 +4209,8 @@ const paperNote = H.normalizeNote(JSON.parse(fs.readFileSync(path.resolve(here, 
   assert.deepEqual(plain(H.UI_VIEWS), ['note', 'video', 'evidence', 'web'])
   assert.deepEqual(plain(H.WEB_TABS), ['hot', 'dan', 'sub'])
   assert.deepEqual(plain(H.LIBRARY_FILTERS), ['all', 'wait', 'conf'])
-  assert.equal(H.TEMPLATE_CATALOG.length, 5, 'the five fusion templates are indexed')
-  assert.deepEqual(plain(H.TEMPLATE_CATALOG.map((item) => item.id)), ['recipe', 'opinion', 'review', 'cornell', 'timeline'])
+  assert.equal(H.TEMPLATE_CATALOG.length, 7, 'the reworked built-in templates are indexed')
+  assert.deepEqual(plain(H.TEMPLATE_CATALOG.map((item) => item.id)), ['recipe', 'tutorial', 'opinion', 'review', 'cornell', 'timeline', 'experience'])
 
   // ui state defaults + normalization + legacy split-tree migration
   const defaults = H.defaultUiState()
@@ -4193,7 +4271,9 @@ const paperNote = H.normalizeNote(JSON.parse(fs.readFileSync(path.resolve(here, 
   assert.equal(H.templateIdOf(paperNote), 'recipe', 'legacy cooking maps to the recipe template')
   assert.equal(H.templateIdOf({ template: 'review' }), 'review')
   assert.equal(H.templateIdOf({ template: 'knowledge' }), 'cornell')
-  assert.equal(H.templateIdOf({ template: 'tutorial' }), 'recipe')
+  assert.equal(H.templateIdOf({ template: 'tutorial' }), 'tutorial', 'legacy tutorial now maps to the tutorial template, not recipe')
+  assert.equal(H.templateIdOf({ template: 'cooking', templateId: 'tutorial' }), 'tutorial', 'an explicit templateId wins over legacy enum aliases')
+  assert.equal(H.templateIdOf({ template: 'tutorial', templateId: 'opinion' }), 'opinion', 'the old mis-routed note keeps rendering with its stored template')
   assert.equal(H.templateIdOf({ template: 'generic' }), 'generic')
   assert.equal(H.templateIdOf({ template: 'nonsense' }), 'generic', 'an unknown legacy template falls back to generic')
   assert.equal(H.templateIdOf({ template: 'cooking', templateId: 'timeline' }), 'timeline', 'templateId wins over the legacy enum')
@@ -4545,7 +4625,7 @@ assert.deepEqual(plain(H.accountCardOf({ status: 'ready', data: { authenticated:
   storage.set('bili-notes.ui.v1', JSON.stringify({ page: 'read', receiptDefaultOpen: false }))
   const harness = createHarness()
   activeHarness = harness
-  const api = createWorkbenchApi({ note: paperNote })
+  const api = createWorkbenchApi({ note: paperNote, receiptDefaultOpen: false })
   const element = harness.React.createElement(statefulModule.__test.components.Workbench, { t, api, focusNative: () => ({ ok: true }), onClose() {} })
   let tree = harness.render(element)
   await settle()
@@ -5658,7 +5738,7 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   storage.set('bili-notes.ui.v1', JSON.stringify({ page: 'read', activeNoteId: paperNote.id, activeClaimId: 'claim_2', activeAnchorId: 'anchor_2', receiptOpen: true }))
   const harness = createHarness()
   activeHarness = harness
-  const api = createWorkbenchApi({ calls: [], note: paperNote })
+  const api = createWorkbenchApi({ calls: [], note: paperNote, receiptDefaultOpen: false })
   const element = harness.React.createElement(statefulModule.__test.components.Workbench, {
     t, api, overlay: true, onClose() {},
     canAskNative: () => true,
@@ -5936,7 +6016,14 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   storage.delete('bili-notes.sessions.v2')
   storage.delete('bili-notes.hostView.v2')
   const norm = (value) => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-  const wsItems = [{ workspaceId: 'ws-root', path: rootPath, title: '知库', sessionIds: [] }]
+  // The backend registers the 知库 root, the B站 source and its favourite
+  // folders while reconciling poll rules; the client only consumes them.
+  const wsItems = [
+    { workspaceId: 'ws-root', path: rootPath, title: '知库', sessionIds: [] },
+    { workspaceId: 'ws-bili', path: biliPath, title: 'B站笔记', sessionIds: [] },
+    { workspaceId: 'ws-food', path: biliPath + '/收藏夹/餐饮', title: '餐饮', sessionIds: [] },
+    { workspaceId: 'ws-notes-folder', path: biliPath + '/收藏夹/笔记软件', title: '笔记软件', sessionIds: [] }
+  ]
   const rows = {}
   let current = ''
   let sessionSeq = 0
@@ -5999,9 +6086,9 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   const prepared = await companion.prepare(data)
   assert.equal(prepared.ok, true)
   assert.deepEqual(calls.groupBy, ['workspace-tree'], 'the host workspace list is switched to tree grouping once')
-  assert.equal(calls.workspaces.length, 3, 'source + two favourite folders are registered as host workspaces')
-  assert.ok(calls.workspaces.some((row) => row.path === biliPath && row.title === 'B站笔记'), 'the source folder is registered')
-  assert.ok(calls.workspaces.some((row) => row.path === biliPath + '/收藏夹/餐饮' && row.title === '餐饮'), 'the favourite folder is registered under its real folder name')
+  assert.equal(calls.workspaces.length, 0, 'opening chat never creates host workspaces; the backend reconciliation owns registration')
+  assert.ok(wsItems.some((row) => row.path === biliPath && row.title === 'B站笔记'), 'the backend-registered source workspace is reused')
+  assert.ok(wsItems.some((row) => row.path === biliPath + '/收藏夹/餐饮' && row.title === '餐饮'), 'the backend-registered favourite folder is reused under its real folder name')
   assert.ok(calls.expanded.some(([id, on]) => id === 'ws-root' && on === true), 'the 知库 workspace is expanded on entry')
 
   const first = await companion.open('kb', data)
@@ -7369,6 +7456,204 @@ assert.ok(!/section:\s*'html'/.test(source), 'the removed raw view no longer req
   assert.deepEqual(plain(scrollArgs), { block: 'start', behavior: 'smooth' }, 'jump keeps smooth block start scroll')
   const activeChip = findElements(tree, (el) => el.type === 'button' && el.props['data-settings-jump'] === 'account.watch')[0]
   assert.equal(activeChip.props['data-active'], 'true', 'clicked jump chip gets active state')
+}
+
+
+// ---------------------------------------------------------------------------
+// 2026-12 note template rework: structured sections, blocks and reminders
+// render in the real reader, not just in the model.
+// ---------------------------------------------------------------------------
+{
+  const cloneNote = (suffix, templateId, templateData, overview) => ({
+    ...paperNote,
+    id: 'note_rework_' + suffix,
+    title: '模板重做测试：' + suffix,
+    template: templateId,
+    templateId,
+    overview: overview || '',
+    templateData,
+  })
+  const tutorialData = {
+    outcome: '先在本地构建，再把 dist 目录上传 Pages，最后绑定自有域名。',
+    prerequisites: [{ text: '一个 Cloudflare 账号', detail: '用来托管 Pages 项目，邮箱注册即可。', claimId: 'claim_1' }],
+    principles: [{ text: '先本地跑通再构建，配置错误会提前暴露', detail: '开发服务器用于预览，构建产物才是要上传的静态文件。', claimId: 'claim_2' }],
+    params: [{ label: '构建命令', value: 'npm run build' }],
+    steps: [{ n: 1, title: '本地构建静态文件', text: '在项目目录运行 npm run build，等待生成 dist 目录。', detail: '应当看到 dist 目录；上传时要选它而不是源码根目录。', claimId: 'claim_3' }],
+    pitfalls: [{ text: '上传时选 dist 目录，不要选源码根目录', detail: '选错会把源码传上去，网站打不开。', claimId: 'claim_1' }],
+    practice: { todo: [{ text: '确认本地已经生成 dist 目录', done: false }] },
+    cautions: [{ kind: 'pending', title: '审核需要多久原片没说', claimId: 'claim_4' }],
+    questions: ['审核被拒以后怎么重新提交？'],
+  }
+  const opinionData = {
+    thesis: '作者认为静态博客零成本就能挂广告，但前提是内容够多。',
+    background: '很多人想用最低成本做一个能变现的个人站点。',
+    arguments: [{ text: '静态博客可以零成本托管', detail: '因为 Pages 直接托管构建后的文件，不需要自己的服务器。', claimId: 'claim_1' }],
+    boundaries: [{ text: '结论依赖内容量和审核规则', detail: '文章太少可能审核不过。', claimId: 'claim_2' }],
+    counter: [{ kind: 'conflict', title: '到底能不能持续有收益', sides: ['作者说每天有几块钱', '评论追问流量来源'], claimId: 'claim_3' }],
+    pending: [{ kind: 'pending', title: '二十篇文章是不是硬门槛', claimId: 'claim_4' }],
+    questions: ['流量主要从哪里来？'],
+  }
+  const reviewData = {
+    verdict: '预算有限、只做轻办公可以买；要长时间打游戏建议跳过。',
+    setup: [{ label: '测试时长', value: '连续使用两周' }],
+    results: [{ dimension: '续航', value: '约 8 小时', note: '屏幕亮度 150 尼特、文档办公场景', claimId: 'claim_1' }],
+    proscons: { pros: ['续航长：实测 8 小时，出差一天不用带充电器'], cons: ['高负载下风扇噪音明显：编译项目时接近 48 分贝'] },
+    scores: [{ label: '续航', score: 8, max: 10, claimId: 'claim_2' }],
+    alternatives: [{ text: '上一代产品', detail: '便宜一千元，但续航少两小时；适合只插电使用的人。', claimId: 'claim_3' }],
+    cautions: [{ kind: 'pending', title: '作者为主观体验，没有实测数据', claimId: 'claim_4' }],
+    disclosure: '原片未披露',
+  }
+  const cornellData = {
+    cues: [{ text: '为什么第二次油炸能更脆？', detail: '对应「复炸的目的」这一段', claimId: 'claim_1' }],
+    notes: [{ text: '复炸的目的', detail: '第二次油炸是为了把外壳里的水分赶出去，颜色只是判断信号。', claimId: 'claim_1' }, { text: '油温与时间', detail: '油温不是固定秒数，食材大小和含水量都会改变所需时间。', claimId: 'claim_2' }],
+    summary: '这期讲的是复炸让外壳脱水的原理，以及如何用气泡判断火候。',
+    excerpts: [{ text: '第二次下锅不是上色，是脱水。', detail: '全篇最核心的一句。', claimId: 'claim_1' }],
+    terms: [{ label: '复炸', value: '再次下高温油炸，让外壳水分蒸发、口感更脆。' }],
+    doubts: [{ text: '不同含水量的食材，油温要差多少？' }],
+    cautions: [{ kind: 'pending', title: '油温只有作者经验值', claimId: 'claim_2' }],
+    action: { todo: [{ text: '按气泡变化判断复炸时机，试做一次', done: false }], reviewDate: '2026-12-30' },
+  }
+  const timelineData = {
+    guest: [{ label: '嘉宾', value: '张三 · 十年后端工程师' }],
+    summary: '这期从个人经历聊到 Agent 工具对后端工作的影响。',
+    moments: [{ text: '开场：为什么从手写脚本转向 Agent', detail: '张三说自己最烦重复的发布流程。', claimId: 'claim_1' }],
+    quotes: [{ text: '不是让 AI 替你思考，而是让它替你做你已经想明白的事。', detail: '聊到工作边界时说的。', claimId: 'claim_2' }],
+    takeaways: [{ text: '先把流程拆到可验证的小步，再交给 Agent 执行', detail: '依据是发布脚本案例。', claimId: 'claim_1' }],
+    links: [{ text: '任务编排工具', detail: '张三提到的开源项目' }],
+    action: { todo: [{ text: '挑一条重复流程拆成可验证的小步', done: false }] },
+    cautions: [{ kind: 'pending', title: '嘉宾的收入数据为个人自述', claimId: 'claim_3' }],
+  }
+  const experienceData = {
+    outcome: '这家烤肉店从月亏六千到月赚十万，靠的是先改菜单结构再做人效和营销。',
+    background: '大哥投 70 万开烤肉店，开业后每月亏损六千。',
+    approach: [{ text: '重做菜单结构', detail: '把低毛利菜品从主推位置撤下，换成高毛利的套餐组合。', claimId: 'claim_1' }],
+    decisions: [{ text: '先削减菜单而不是先裁员', detail: '因为当时缺的是转化率而不是人手。', claimId: 'claim_2' }],
+    results: [{ text: '三个月后月利润约 10 万元（据作者称）', detail: '来自连麦时大哥的自述，未经独立核实。', claimId: 'claim_3' }],
+    pitfalls: [{ text: '只做营销活动不改毛利结构，订单越多亏得越快', detail: '前期做过打折活动，营业额上去了但利润没改善。', claimId: 'claim_3' }],
+    lessons: [{ text: '先看毛利结构，再谈营销', detail: '适用于堂食小店。', claimId: 'claim_1' }],
+    cautions: [{ kind: 'pending', title: '月赚十万是连麦自述', claimId: 'claim_3' }],
+    questions: ['改造前的人效数据是多少？'],
+  }
+  const cases = [
+    ['tutorial', tutorialData], ['opinion', opinionData], ['review', reviewData],
+    ['cornell', cornellData], ['timeline', timelineData], ['experience', experienceData],
+  ]
+  const models = {}
+  for (const [id, data] of cases) models[id] = H.buildTemplateModel(cloneNote(id, id, data))
+
+  // model shape: steps, sections, blocks, reminders
+  const tm = models.tutorial
+  assert.equal(tm.structured, true)
+  assert.equal(tm.outcomeLabelKey, 'pbiTplTutorialOutcome')
+  assert.equal(tm.stepsLabelKey, 'pbiStepTutorialSteps')
+  assert.equal(tm.steps[0].title, '本地构建静态文件')
+  assert.equal(tm.steps[0].detail, '在项目目录运行 npm run build，等待生成 dist 目录。')
+  assert.equal(tm.steps[0].note, '应当看到 dist 目录；上传时要选它而不是源码根目录。', 'step detail is kept as a reminder, not merged into the action')
+  assert.deepEqual(plain(tm.sections.map((sec) => sec.id + ':' + sec.placement)), ['prerequisites:pre', 'principles:pre', 'pitfalls:post', 'questions:post'])
+  assert.equal(tm.sections[0].items[0].title, '一个 Cloudflare 账号')
+  assert.equal(tm.sections[0].items[0].claimId, 'claim_1')
+  assert.deepEqual(plain(tm.practice.todo), ['确认本地已经生成 dist 目录'])
+  assert.ok(tm.cautions.some((c) => c.kind === 'wait' && c.title.includes('审核需要多久')), 'template caution is shown')
+
+  const om = models.opinion
+  assert.equal(om.outcomeLabelKey, 'pbiTplOpinionOutcome')
+  assert.equal(om.blocks.length, 1)
+  assert.equal(om.blocks[0].id, 'background')
+  assert.equal(om.blocks[0].placement, 'pre')
+  assert.equal(om.blocks[0].text, '很多人想用最低成本做一个能变现的个人站点。')
+  assert.deepEqual(plain(om.sections.map((sec) => sec.id)), ['boundaries', 'questions'])
+  assert.equal(om.sections[1].items[0].title, '流量主要从哪里来？')
+  assert.ok(om.cautions.some((c) => c.kind === 'conf' && c.sides.length === 2), 'conflict caution keeps both sides')
+
+  const rm = models.review
+  assert.equal(rm.steps.length, 1, 'pros/cons are no longer mixed into the results steps')
+  assert.equal(rm.steps[0].title, '约 8 小时')
+  assert.equal(rm.steps[0].detail, '续航')
+  assert.deepEqual(plain(rm.sections.map((sec) => sec.id)), ['pros', 'cons', 'alternatives'])
+  assert.match(rm.sections[0].items[0].title, /^续航长/)
+  assert.match(rm.sections[1].items[0].title, /^高负载下风扇噪音明显/)
+  assert.ok(rm.params.some((row) => row.labelKey === 'pbiDisclosure' && row.value === '原片未披露'))
+  assert.ok(rm.params.some((row) => row.label === '续航' && row.value === '8'))
+  assert.equal(H.buildTemplateModel(cloneNote('review-legacy', 'review', { results: [], proscons: { left: ['旧左：优点'], right: ['旧右：缺点'] } })).sections.map((sec) => sec.id).join(','), 'pros,cons', 'legacy {left,right} proscons still renders')
+
+  const cm = models.cornell
+  assert.equal(cm.outcomeLabelKey, 'pbiTplCornellOutcome')
+  assert.equal(cm.stepsLabelKey, 'pbiStepNotes')
+  assert.deepEqual(plain(cm.steps.map((s) => s.title)), ['复炸的目的', '油温与时间'], 'the notes column becomes the main rows when present')
+  assert.deepEqual(plain(cm.sections.map((sec) => sec.id + ':' + sec.placement)), ['cues:pre', 'excerpts:post', 'terms:post', 'doubts:post'])
+  assert.equal(cm.sections[2].items[0].title, '复炸')
+  assert.equal(cm.sections[2].items[0].detail, '再次下高温油炸，让外壳水分蒸发、口感更脆。')
+  assert.equal(cm.practice.reviewDate, '2026-12-30')
+  const cornellOldModel = H.buildTemplateModel(cloneNote('cornell-old', 'cornell', { summary: '旧摘要', cues: [{ text: '旧线索' }], excerpts: [{ text: '旧摘录' }] }))
+  assert.deepEqual(plain(cornellOldModel.steps.map((s) => s.title)), ['旧摘录', '旧线索'], 'old cue/excerpt-only notes keep their previous rows')
+
+  const tlm = models.timeline
+  assert.equal(tlm.outcome, '这期从个人经历聊到 Agent 工具对后端工作的影响。')
+  assert.equal(tlm.steps[0].title, '开场：为什么从手写脚本转向 Agent')
+  assert.deepEqual(plain(tlm.sections.map((sec) => sec.id)), ['quotes', 'takeaways', 'links'])
+  assert.equal(tlm.sections[2].items[0].title, '任务编排工具')
+  assert.equal(tlm.sections[2].items[0].detail, '张三提到的开源项目')
+
+  const em = models.experience
+  assert.equal(em.outcomeLabelKey, 'pbiTplExperienceOutcome')
+  assert.equal(em.blocks[0].id, 'background')
+  assert.equal(em.steps[0].title, '重做菜单结构')
+  assert.deepEqual(plain(em.sections.map((sec) => sec.id)), ['decisions', 'results', 'pitfalls', 'lessons', 'questions'])
+
+  // real reader render: each template's headings and detail text show up in order
+  const renderPaper = async (id, data) => {
+    storage.delete('bili-notes.ui.v1')
+    const harness = createHarness()
+    activeHarness = harness
+    const api = createWorkbenchApi({ note: cloneNote(id, id, data) })
+    const element = harness.React.createElement(statefulModule.__test.components.Workbench, { t, api, focusNative: () => ({ ok: true }), onClose() {} })
+    let tree = harness.render(element)
+    await settle()
+    await settle()
+    tree = harness.render(element)
+    await settle()
+    tree = harness.render(element)
+    return renderNode(tree).text
+  }
+  const tutorialText = await renderPaper('tutorial', tutorialData)
+  for (const key of ['pbiTplTutorialOutcome', 'pbiTplTutorialPrereq', 'pbiTplTutorialPrinciples', 'pbiStepTutorialSteps', 'pbiTplTutorialPitfalls']) assert.ok(tutorialText.includes(t(key)), 'tutorial paper shows ' + key)
+  assert.ok(tutorialText.includes('本地构建静态文件') && tutorialText.includes('npm run build'), 'tutorial step title and action are readable')
+  assert.ok(tutorialText.includes('应当看到 dist 目录；上传时要选它而不是源码根目录。'), 'tutorial judgment/reminder is rendered')
+  assert.ok(tutorialText.includes(t('pbiStepNote')), 'the reminder carries its label')
+  assert.ok(tutorialText.includes(t('pbiTplQuestions')) && tutorialText.includes('审核被拒以后怎么重新提交？'))
+  assert.ok(tutorialText.indexOf(t('pbiTplTutorialPrereq')) < tutorialText.indexOf(t('pbiStepTutorialSteps')), 'prerequisites come before steps')
+  assert.ok(tutorialText.indexOf(t('pbiStepTutorialSteps')) < tutorialText.indexOf(t('pbiTplTutorialPitfalls')), 'pitfalls come after steps')
+
+  const opinionText = await renderPaper('opinion', opinionData)
+  for (const key of ['pbiTplOpinionOutcome', 'pbiTplOpinionBackground', 'pbiStepArguments', 'pbiTplOpinionBoundaries', 'pbiTplQuestions']) assert.ok(opinionText.includes(t(key)), 'opinion paper shows ' + key)
+  assert.ok(opinionText.includes('很多人想用最低成本做一个能变现的个人站点。'), 'background block text renders')
+  assert.ok(opinionText.indexOf(t('pbiTplOpinionBackground')) < opinionText.indexOf(t('pbiStepArguments')), 'background precedes the argument chain')
+  assert.ok(opinionText.indexOf(t('pbiStepArguments')) < opinionText.indexOf(t('pbiTplOpinionBoundaries')))
+
+  const reviewText = await renderPaper('review', reviewData)
+  for (const key of ['pbiTplReviewOutcome', 'pbiStepResults', 'pbiTplReviewPros', 'pbiTplReviewCons', 'pbiDisclosure', 'pbiTplReviewAlternatives']) assert.ok(reviewText.includes(t(key)), 'review paper shows ' + key)
+  assert.ok(reviewText.includes('续航长：实测 8 小时，出差一天不用带充电器'), 'pros from {pros,cons} render')
+  assert.ok(reviewText.includes('高负载下风扇噪音明显：编译项目时接近 48 分贝'), 'cons from {pros,cons} render')
+  assert.ok(reviewText.indexOf(t('pbiStepResults')) < reviewText.indexOf(t('pbiTplReviewPros')), 'pros/cons come after results')
+  assert.ok(reviewText.indexOf(t('pbiTplReviewCons')) < reviewText.indexOf(t('pbiTplReviewAlternatives')))
+
+  const cornellText = await renderPaper('cornell', cornellData)
+  for (const key of ['pbiTplCornellOutcome', 'pbiTplCornellCues', 'pbiStepNotes', 'pbiTplCornellExcerpts', 'pbiTplCornellTerms', 'pbiTplCornellDoubts']) assert.ok(cornellText.includes(t(key)), 'cornell paper shows ' + key)
+  assert.ok(cornellText.includes('第二次油炸是为了把外壳里的水分赶出去，颜色只是判断信号。'), 'notes content renders')
+  assert.ok(cornellText.includes('复炸') && cornellText.includes('再次下高温油炸，让外壳水分蒸发、口感更脆。'), 'terms render as term + explanation')
+  assert.ok(cornellText.indexOf(t('pbiTplCornellCues')) < cornellText.indexOf(t('pbiStepNotes')), 'cues precede notes')
+  assert.ok(cornellText.indexOf(t('pbiStepNotes')) < cornellText.indexOf(t('pbiTplCornellExcerpts')), 'notes precede excerpts')
+
+  const timelineText = await renderPaper('timeline', timelineData)
+  for (const key of ['pbiTplTimelineOutcome', 'pbiStepMoments', 'pbiTplTimelineQuotes', 'pbiTplTimelineTakeaways', 'pbiTplTimelineLinks']) assert.ok(timelineText.includes(t(key)), 'timeline paper shows ' + key)
+  assert.ok(timelineText.includes('任务编排工具') && timelineText.includes('张三提到的开源项目'), 'timeline links (title + description) render')
+
+  const experienceText = await renderPaper('experience', experienceData)
+  for (const key of ['pbiTplExperienceOutcome', 'pbiTplExperienceBackground', 'pbiStepExperience', 'pbiTplExperienceDecisions', 'pbiTplExperienceResults', 'pbiTplExperiencePitfalls', 'pbiTplExperienceLessons']) assert.ok(experienceText.includes(t(key)), 'experience paper shows ' + key)
+  assert.ok(experienceText.includes('大哥投 70 万开烤肉店，开业后每月亏损六千。'), 'background block renders')
+  assert.ok(experienceText.includes('三个月后月利润约 10 万元（据作者称）'), 'results render')
+  assert.ok(experienceText.indexOf(t('pbiTplExperienceBackground')) < experienceText.indexOf(t('pbiStepExperience')), 'background precedes approach')
+  assert.ok(experienceText.indexOf(t('pbiStepExperience')) < experienceText.indexOf(t('pbiTplExperienceDecisions')), 'decisions come after approach')
 }
 
 console.log('client-smoke: PASS')

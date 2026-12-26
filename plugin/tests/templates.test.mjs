@@ -27,6 +27,7 @@ import {
   validateTemplateData,
 } from '../src/templates.js'
 import { TEMPLATE_ID_RE, validateNote } from '../src/contracts.js'
+import { sha256 } from '../src/contracts.js'
 import {
   PathError,
   assertTemplateId,
@@ -91,11 +92,13 @@ const CLAIMS = [
   { id: 'claim_5', text: '拍粉会让壳变厚，反而容易回软。' },
 ]
 
-test('seedDefaultTemplates writes five templates + prompts and is idempotent', (t) => {
+test('seedDefaultTemplates writes every built-in template + prompt and is idempotent', (t) => {
   const paths = makePaths(t)
   const first = seedDefaultTemplates(paths, { now: FIXED_NOW })
   assert.equal(first.ok, true)
-  assert.equal(first.created.length, 5)
+  assert.equal(first.created.length, DEFAULT_TEMPLATES.length)
+  assert.equal(DEFAULT_TEMPLATES.length, 7, 'recipe + tutorial + opinion + review + cornell + timeline + experience')
+  for (const id of ['tutorial', 'experience']) assert.ok(DEFAULT_TEMPLATE_IDS.includes(id), `${id} is a built-in`)
   assert.deepEqual([...first.created].sort(), [...DEFAULT_TEMPLATE_IDS].sort())
   assert.deepEqual(first.skipped, [])
 
@@ -113,7 +116,7 @@ test('seedDefaultTemplates writes five templates + prompts and is idempotent', (
   assert.equal(second.ok, true)
   assert.deepEqual(second.created, [])
   assert.deepEqual(second.updated, [])
-  assert.equal(second.skipped.length, 5)
+  assert.equal(second.skipped.length, DEFAULT_TEMPLATES.length)
 
   // User edits survive re-seeding.
   fs.writeFileSync(templatePromptFile(paths, 'recipe'), '# 自定义提示\n', 'utf8')
@@ -122,7 +125,7 @@ test('seedDefaultTemplates writes five templates + prompts and is idempotent', (
 
   const listed = listTemplates(paths)
   assert.equal(listed.ok, true)
-  assert.equal(listed.templates.length, 5)
+  assert.equal(listed.templates.length, DEFAULT_TEMPLATES.length)
   assert.deepEqual(listed.errors, [])
   for (const row of listed.templates) {
     assert.equal(row.valid, true)
@@ -130,7 +133,6 @@ test('seedDefaultTemplates writes five templates + prompts and is idempotent', (
     assert.match(row.version, /^sha256:[0-9a-f]{64}$/)
     assert.ok(row.when.length > 0)
   }
-  assert.equal(DEFAULT_TEMPLATES.length, 5)
   assert.equal(DEFAULT_TEMPLATE_IDS.includes('custom'), false)
 })
 
@@ -145,23 +147,25 @@ test('recipe template keeps prototype field blueprint and a Chinese prompt', (t)
   assert.equal(read.template.prompt, 'recipe.prompt.md')
   assert.deepEqual(
     read.template.fields.map((field) => field.key),
-    ['outcome', 'ingredients', 'params', 'steps', 'cautions', 'practice'],
+    ['outcome', 'ingredients', 'params', 'steps', 'summary', 'cautions', 'practice'],
   )
   assert.deepEqual(read.template.fields.map((field) => field.type), [
     'text',
     'ingredients',
     'kv',
     'steps',
+    'text',
     'cautions',
     'checklist',
   ])
   assert.equal(read.template.fields.find((field) => field.key === 'outcome').label, '一句话要点')
   assert.equal(read.template.fields.find((field) => field.key === 'ingredients').type, 'ingredients')
-  assert.equal(read.template.fields.find((field) => field.key === 'ingredients').max, 200)
-  assert.equal(read.template.fields.find((field) => field.key === 'params').max, 50)
-  assert.equal(read.template.fields.find((field) => field.key === 'steps').max, 100)
+  assert.equal(read.template.fields.find((field) => field.key === 'ingredients').max, undefined)
+  assert.equal(read.template.fields.find((field) => field.key === 'params').max, undefined)
+  assert.equal(read.template.fields.find((field) => field.key === 'steps').max, undefined)
+  assert.equal(read.template.fields.find((field) => field.key === 'summary').type, 'text')
   assert.match(read.prompt, /调料/)
-  assert.match(read.prompt, /同一种调料在不同阶段有不同用途时/)
+  assert.match(read.prompt, /同一种调料在不同阶段用途或用量不同/)
   assert.equal(read.prompt.includes('最多 24 项'), false, 'ingredient count is no longer capped at 24')
   assert.equal(read.prompt.includes('6–12 步'), false, 'step count is no longer capped at 12')
   assert.equal(read.version, templateVersionOf(read.template))
@@ -179,7 +183,7 @@ test('untouched legacy recipe default is upgraded, customised recipe stays untou
   const first = seedDefaultTemplates(paths)
   assert.equal(first.ok, true)
   assert.deepEqual(first.updated, ['recipe'])
-  assert.equal(first.created.length, 4, 'the other four templates are still created fresh')
+  assert.equal(first.created.length, DEFAULT_TEMPLATES.length - 1, 'every other built-in template is still created fresh')
   const upgraded = readTemplate(paths, 'recipe')
   assert.equal(upgraded.ok, true)
   assert.ok(upgraded.template.fields.some((field) => field.key === 'ingredients'))
@@ -196,8 +200,9 @@ test('untouched legacy recipe default is upgraded, customised recipe stays untou
   assert.equal(firstV2.ok, true)
   assert.deepEqual(firstV2.updated, ['recipe'], '0.9.8 untouched recipe is upgraded to 0.9.9')
   const upgradedV2 = readTemplate(v2Paths, 'recipe')
-  assert.equal(upgradedV2.template.fields.find((field) => field.key === 'ingredients').max, 200)
-  assert.equal(upgradedV2.template.fields.find((field) => field.key === 'steps').max, 100)
+  assert.equal(upgradedV2.template.fields.find((field) => field.key === 'ingredients').max, undefined)
+  assert.equal(upgradedV2.template.fields.find((field) => field.key === 'steps').max, undefined)
+  assert.ok(upgradedV2.template.fields.some((field) => field.key === 'summary'))
   assert.match(upgradedV2.prompt, /调料/)
   assert.equal(seedDefaultTemplates(v2Paths).updated.length, 0)
 
@@ -339,9 +344,19 @@ test('validateTemplateData checks required fields, counts, claimIds and caution 
   const tooManyParams = recipeData({
     params: Array.from({ length: 51 }, (_, index) => ({ label: `参数${index}`, value: 'x' })),
   })
-  const maxResult = validateTemplateData(recipe, tooManyParams, CLAIMS)
-  assert.equal(maxResult.ok, false)
-  assert.ok(maxResult.errors.some((row) => row.code === 'TEMPLATE_FIELD_MAX'))
+  const manyParams = validateTemplateData(recipe, tooManyParams, CLAIMS)
+  assert.equal(manyParams.ok, true, 'built-in recipes no longer cap key parameters at 50: ' + JSON.stringify(manyParams.errors))
+  const manySteps = validateTemplateData(recipe, recipeData({ steps: Array.from({ length: 180 }, (_, index) => ({ n: index + 1, text: '第 ' + (index + 1) + ' 步的具体操作', claimId: 'claim_1' })) }), CLAIMS)
+  assert.equal(manySteps.ok, true, 'built-in recipes no longer cap steps at 100: ' + JSON.stringify(manySteps.errors))
+  const manyIngredients = validateTemplateData(recipe, recipeData({ ingredients: Array.from({ length: 210 }, (_, index) => ({ category: '调料', name: '调料' + index, amount: '一撮', prep: '调味', claimId: 'claim_1' })) }), CLAIMS)
+  assert.equal(manyIngredients.ok, true, 'built-in recipes no longer cap ingredients at 200: ' + JSON.stringify(manyIngredients.errors))
+  const boundedCustom = {
+    id: 'bounded_custom', name: '自定义有界', kind: '自定义',
+    fields: [{ key: 'items', label: '条目', type: 'list', max: 2 }],
+  }
+  const bounded = validateTemplateData(boundedCustom, { items: ['a', 'b', 'c'] }, CLAIMS)
+  assert.equal(bounded.ok, false, 'a custom template may still choose its own cap')
+  assert.ok(bounded.errors.some((row) => row.code === 'TEMPLATE_FIELD_MAX'))
 
   const wrongType = validateTemplateData(recipe, recipeData({ params: { 主料: '鸡腿' } }), CLAIMS)
   assert.equal(wrongType.ok, false)
@@ -368,8 +383,7 @@ test('validateTemplateData checks required fields, counts, claimIds and caution 
     recipeData({ ingredients: Array.from({ length: 201 }, (_, index) => ({ category: '调料', name: `料${index}`, amount: '适量', prep: '备好' })) }),
     CLAIMS,
   )
-  assert.equal(tooManyIngredients.ok, false)
-  assert.ok(tooManyIngredients.errors.some((row) => row.code === 'TEMPLATE_FIELD_MAX' && row.path === 'templateData.ingredients'))
+  assert.equal(tooManyIngredients.ok, true, 'the built-in recipe no longer rejects a 201st ingredient: ' + JSON.stringify(tooManyIngredients.errors))
 
   const dataNotObject = validateTemplateData(recipe, 'plain text', CLAIMS)
   assert.equal(dataNotObject.ok, false)
@@ -402,7 +416,7 @@ test('cornell quote:false summary rejects copied claim text but allows excerpts'
 
   const shortOverlap = validateTemplateData(
     cornell,
-    { summary: '作者说复炸是为了脱水，不是为了上色。' },
+    { summary: '作者说复炸是为了脱水，不是为了上色。', notes: [{ text: '复炸的目的', detail: '第二次油炸是为了赶走外壳的水分，颜色只是附带信号。', claimId: 'claim_1' }] },
     claims,
   )
   assert.equal(shortOverlap.ok, true)
@@ -413,6 +427,7 @@ test('cornell quote:false summary rejects copied claim text but allows excerpts'
       summary: '作者认为第二次油炸的意义在于蒸发外壳水分，颜色只是附带信号。',
       excerpts: [{ text: '复炸不是给它上色，是把壳里最后那点水赶出去，脆度才立得住。', claimId: 'claim_1' }],
       cues: [{ text: '复炸到底为了什么？', claimId: 'claim_1' }],
+      notes: [{ text: '复炸的目的', detail: '第二次油炸是为了赶走外壳的水分，颜色只是附带信号。', claimId: 'claim_1' }],
       action: { todo: [{ text: '按油泡判断试一次', done: false }] },
     },
     claims,
@@ -707,4 +722,137 @@ test('validateNote accepts v2 template/snapshot fields and rejects broken ones',
   // Seal/rehash keeps working with the added fields.
   const sealed = structuredClone(v2)
   assert.equal(validateNote(sealed).ok, true)
+})
+
+test('evidence-first rework updates every built-in prompt and removes all small count caps', (t) => {
+  const paths = makePaths(t)
+  seedDefaultTemplates(paths)
+  const recipe = readTemplate(paths, 'recipe')
+  assert.deepEqual(recipe.template.fields.map((f) => f.key), ['outcome', 'ingredients', 'params', 'steps', 'summary', 'cautions', 'practice'])
+  assert.equal(recipe.template.fields.find((f) => f.key === 'summary').type, 'text')
+  assert.match(recipe.prompt, /总—分—总/)
+  assert.match(recipe.prompt, /收束全篇/)
+  assert.equal(recipe.prompt.includes('bili_notes.run'), false, 'the recipe prompt is pure filling guidance, not legacy tool routing')
+  for (const id of ['recipe', 'tutorial', 'opinion', 'review', 'cornell', 'timeline', 'experience']) {
+    const read = readTemplate(paths, id)
+    assert.equal(read.ok, true, id + ' reads')
+    assert.equal(read.builtin, true)
+    assert.equal(read.prompt.includes('## 写深写全的总则'), true, id + ' carries shared depth guidance')
+    assert.equal(read.prompt.includes('不设条数、字数上限'), true, id + ' explicitly removes item/word caps')
+    assert.equal(read.prompt.includes('用自己的话'), true, id + ' asks for organized own words')
+    for (const field of read.template.fields) {
+      assert.equal(Number.isInteger(field.max), false, id + '.' + field.key + ' has no built-in count ceiling')
+    }
+  }
+  const tutorial = readTemplate(paths, 'tutorial')
+  assert.deepEqual(tutorial.template.fields.map((f) => f.key), ['outcome', 'prerequisites', 'principles', 'params', 'steps', 'summary', 'pitfalls', 'practice', 'cautions', 'questions'])
+  assert.equal(tutorial.template.fields.find((f) => f.key === 'steps').required, true)
+  assert.equal(tutorial.template.fields.find((f) => f.key === 'summary').type, 'text')
+  assert.match(tutorial.prompt, /严格按「总—分—总」/)
+  assert.match(tutorial.prompt, /照着做成/)
+  assert.match(tutorial.prompt, /一步步能照做/)
+  assert.match(tutorial.prompt, /预期结果/)
+  assert.equal(tutorial.prompt.includes('3–5'), false)
+  const experience = readTemplate(paths, 'experience')
+  assert.deepEqual(experience.template.fields.map((f) => f.key), ['outcome', 'background', 'approach', 'decisions', 'results', 'pitfalls', 'lessons', 'cautions', 'questions'])
+  assert.match(experience.prompt, /可迁移的经验/)
+  const opinion = readTemplate(paths, 'opinion').template
+  assert.ok(opinion.fields.some((f) => f.key === 'background'))
+  assert.ok(opinion.fields.some((f) => f.key === 'boundaries'))
+  assert.match(readTemplate(paths, 'opinion').prompt, /论点.*细化|论证链/s)
+  const review = readTemplate(paths, 'review').template
+  assert.ok(review.fields.some((f) => f.key === 'alternatives'))
+  assert.equal(review.fields.find((f) => f.key === 'setup').max, undefined)
+  assert.equal(review.fields.find((f) => f.key === 'scores').max, undefined)
+  const cornell = readTemplate(paths, 'cornell').template
+  assert.ok(cornell.fields.some((f) => f.key === 'notes' && f.required === true))
+  assert.equal(cornell.fields.find((f) => f.key === 'cues').max, undefined)
+  assert.equal(cornell.fields.find((f) => f.key === 'summary').quote, false)
+  const timeline = readTemplate(paths, 'timeline').template
+  assert.equal(timeline.fields.find((f) => f.key === 'moments').max, undefined)
+  assert.ok(timeline.fields.some((f) => f.key === 'takeaways'))
+})
+
+test('untouched first-rework defaults upgrade in place with history backups; customised copies stay', (t) => {
+  const ids = ['recipe', 'tutorial', 'opinion', 'review', 'cornell', 'timeline', 'experience']
+  const paths = makePaths(t)
+  const legacyDir = path.join(HERE, 'fixtures', 'legacy-builtins-v3')
+  for (const id of ids) {
+    fs.copyFileSync(path.join(legacyDir, id + '.json'), templateFile(paths, id))
+    fs.copyFileSync(path.join(legacyDir, id + '.prompt.md'), templatePromptFile(paths, id))
+  }
+  const first = seedDefaultTemplates(paths, { now: FIXED_NOW })
+  assert.equal(first.ok, true, JSON.stringify(first.errors))
+  assert.deepEqual([...first.updated].sort(), [...ids].sort())
+  assert.deepEqual(first.created, [])
+  assert.deepEqual(first.skipped, [])
+  for (const id of ids) {
+    const upgraded = readTemplate(paths, id)
+    assert.equal(upgraded.ok, true, id + ' valid after upgrade')
+    assert.equal(upgraded.version, templateVersionOf(DEFAULT_TEMPLATES.find((row) => row.id === id)))
+    assert.equal(upgraded.template.fields.every((field) => field.max === undefined), true, id + ' caps stay lifted')
+    assert.ok(upgraded.prompt.includes('不设条数、字数上限'), id + ' gets the rewritten prompt')
+    const backups = fs.readdirSync(paths.templatesHistoryDir).filter((name) => name.startsWith(id + '-'))
+    assert.equal(backups.some((name) => name.endsWith('.json')), true, id + ' old JSON backed up')
+    assert.equal(backups.some((name) => name.endsWith('.md')), true, id + ' old prompt backed up')
+  }
+  assert.deepEqual(seedDefaultTemplates(paths, { now: FIXED_NOW }).updated, [], 'second seed is idempotent')
+
+  const customPaths = makePaths(t)
+  for (const id of ids) {
+    fs.copyFileSync(path.join(legacyDir, id + '.json'), templateFile(customPaths, id))
+    fs.copyFileSync(path.join(legacyDir, id + '.prompt.md'), templatePromptFile(customPaths, id))
+  }
+  fs.writeFileSync(templatePromptFile(customPaths, 'recipe'), '# 我改过的做法提示\n保留我的版本。\n', 'utf8')
+  const edited = JSON.parse(fs.readFileSync(templateFile(customPaths, 'tutorial'), 'utf8'))
+  edited.name = '我的教程型'
+  fs.writeFileSync(templateFile(customPaths, 'tutorial'), JSON.stringify(edited, null, 2) + '\n', 'utf8')
+  const seeded = seedDefaultTemplates(customPaths, { now: FIXED_NOW })
+  assert.deepEqual(seeded.updated.sort(), ['cornell', 'experience', 'opinion', 'review', 'timeline'])
+  assert.equal(fs.readFileSync(templatePromptFile(customPaths, 'recipe'), 'utf8'), '# 我改过的做法提示\n保留我的版本。\n')
+  assert.equal(readTemplate(customPaths, 'tutorial').template.name, '我的教程型')
+})
+
+test('untouched pre-rework built-ins upgrade in place with a history backup; customised copies stay', (t) => {
+  const paths = makePaths(t)
+  const legacyDir = path.join(HERE, 'fixtures', 'legacy-builtins-v1')
+  for (const id of ['opinion', 'review', 'cornell', 'timeline']) {
+    fs.copyFileSync(path.join(legacyDir, `${id}.json`), templateFile(paths, id))
+    fs.copyFileSync(path.join(legacyDir, `${id}.prompt.md`), templatePromptFile(paths, id))
+  }
+  const first = seedDefaultTemplates(paths, { now: FIXED_NOW })
+  assert.equal(first.ok, true, JSON.stringify(first.errors))
+  assert.deepEqual([...first.updated].sort(), ['cornell', 'opinion', 'review', 'timeline'])
+  assert.deepEqual([...first.created].sort(), ['experience', 'recipe', 'tutorial'])
+  assert.deepEqual(first.skipped, [])
+  for (const id of ['opinion', 'review', 'cornell', 'timeline']) {
+    const upgraded = readTemplate(paths, id)
+    assert.equal(upgraded.ok, true, `${id} still valid after upgrade`)
+    assert.equal(upgraded.template.id, id)
+    const backups = fs.readdirSync(paths.templatesHistoryDir).filter((name) => name.startsWith(`${id}-`))
+    assert.equal(backups.some((name) => name.endsWith('.json')), true, `${id} old JSON backed up`)
+    assert.equal(backups.some((name) => name.endsWith('.md')), true, `${id} old prompt backed up`)
+  }
+  assert.ok(readTemplate(paths, 'opinion').template.fields.some((f) => f.key === 'background'))
+  assert.ok(readTemplate(paths, 'review').template.fields.some((f) => f.key === 'alternatives'))
+  assert.ok(readTemplate(paths, 'cornell').template.fields.some((f) => f.key === 'notes'))
+  assert.ok(readTemplate(paths, 'timeline').template.fields.some((f) => f.key === 'takeaways'))
+  const second = seedDefaultTemplates(paths, { now: FIXED_NOW })
+  assert.deepEqual(second.updated, [])
+  assert.equal(second.skipped.length, DEFAULT_TEMPLATES.length)
+
+  // A customised pair is never overwritten automatically.
+  const customPaths = makePaths(t)
+  for (const id of ['opinion', 'review', 'cornell', 'timeline']) {
+    fs.copyFileSync(path.join(legacyDir, `${id}.json`), templateFile(customPaths, id))
+    fs.copyFileSync(path.join(legacyDir, `${id}.prompt.md`), templatePromptFile(customPaths, id))
+  }
+  fs.writeFileSync(templatePromptFile(customPaths, 'opinion'), '# 我改过的拆解提示\n保留我的版本。\n', 'utf8')
+  const editedJson = JSON.parse(fs.readFileSync(templateFile(customPaths, 'review'), 'utf8'))
+  editedJson.name = '我的评测型'
+  fs.writeFileSync(templateFile(customPaths, 'review'), JSON.stringify(editedJson, null, 2) + '\n', 'utf8')
+  const customSeed = seedDefaultTemplates(customPaths, { now: FIXED_NOW })
+  assert.deepEqual([...customSeed.updated].sort(), ['cornell', 'timeline'], 'only untouched pairs are upgraded')
+  assert.equal(fs.readFileSync(templatePromptFile(customPaths, 'opinion'), 'utf8'), '# 我改过的拆解提示\n保留我的版本。\n')
+  assert.equal(readTemplate(customPaths, 'review').template.name, '我的评测型')
 })

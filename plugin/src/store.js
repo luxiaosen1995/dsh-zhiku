@@ -32,6 +32,7 @@ import {
   writeFileAtomic,
 } from './contracts.js'
 import {
+  collectionIdsForNote,
   normalizeCollection,
   toCollectionSummary,
   validateCollection,
@@ -703,6 +704,22 @@ export function createStore(options = {}) {
       })
     }
     const next = candidate
+    // A note generated without an explicit membership follows its video's
+    // favourite folders. Only a missing field is derived: an explicit
+    // collectionIds (including []) is authoritative and is what reconciliation
+    // writes when a video moves between or leaves folders.
+    if (next.collectionIds === undefined) {
+      try {
+        const active = listCollections()
+          .filter((row) => !(isPlainObject(row.local) && typeof row.local.archivedAt === 'string'))
+          .map((row) => getCollection(row.id))
+          .filter((collection) => isPlainObject(collection))
+        const ids = collectionIdsForNote(active, next)
+        if (ids.length > 0) next.collectionIds = ids
+      } catch {
+        // Membership derivation is best-effort; it must never block a note save.
+      }
+    }
     const derived = deriveNoteQuality(next, { schemaValid: true })
     next.quality = {
       ...(isPlainObject(next.quality) ? next.quality : {}),

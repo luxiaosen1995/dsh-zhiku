@@ -13,6 +13,7 @@ import { test } from 'node:test'
 import {
   ASSESSMENT_THRESHOLD,
   EDITORIAL_DIMENSIONS,
+  EDITORIAL_POLICY_VERSION,
   callEditorialModel,
   editorialCapabilities,
   editorialSettingsOf,
@@ -805,7 +806,7 @@ test('web tier rejects invalid model external evidence with precise paths and ne
     { item: { ...base, url: 'http://169.254.169.254/latest' }, pattern: /私网/ },
     { item: { ...base, url: 'https://example.org/' + 'a'.repeat(2100) }, pattern: /过长/ },
     { item: { channel: 'external', quote: '合法引文字段' }, pattern: /url 必须是字符串/ },
-    { item: { ...base, quote: '   ' }, pattern: /长度须为 2–500 字/ },
+    { item: { ...base, quote: '   ' }, pattern: /长度须为 2–2000 字/ },
     { item: { ...base, quote: '合\u0000法引文' }, pattern: /quote 含控制字符/ },
     { item: { ...base, title: 'x'.repeat(161) }, pattern: /title 过长/ },
     { item: { ...base, title: '标题\u0007' }, pattern: /title 含控制字符/ },
@@ -1463,4 +1464,192 @@ test('host-follow synthesis inherits the host current effort and never sends a s
     assert.equal(result.editorial.profiles[stage].model, MODEL)
   }
   assert.equal(made.store.listNotes().length, 1)
+})
+
+// ---------------------------------------------------------------------------
+// Model-chosen note templates (2026-12 rework)
+// ---------------------------------------------------------------------------
+const DRAFT_TUTORIAL = {
+  title: '辣子鸡的切配、泡椒与复炸顺序',
+  overview: '按视频字幕整理成能照做的三步：切块备料、泡软辣椒、高温复炸。',
+  claims: DRAFT_BASIC.claims,
+  templateId: 'tutorial',
+  templateData: {
+    outcome: '先把带皮鸡块切好，泡软辣椒再下锅，最后用高温复炸让外皮酥脆。',
+    prerequisites: [{ text: '带皮鸡腿肉，切成大小接近的块', detail: '带皮能保住口感，小块更容易受热均匀。', claimId: 'claim_1' }],
+    principles: [{ text: '辣椒先泡软再下锅，味道更容易出来', detail: '泡软以后下锅更顺手，也更不容易炒糊。', claimId: 'claim_2' }],
+    steps: [
+      { n: 1, title: '切块备料', text: '选带皮鸡腿肉切成大小接近的块。', detail: '切好后大小应当接近，之后受热才均匀。', claimId: 'claim_1' },
+      { n: 2, title: '泡软辣椒', text: '把干辣椒提前泡软，再下锅炒。', detail: '泡软后更容易出味。', claimId: 'claim_2' },
+      { n: 3, title: '高温复炸', text: '第一遍炸熟后升高油温，再下锅复炸一次。', detail: '复炸后外皮应当更酥脆。', claimId: 'claim_3' },
+    ],
+    pitfalls: [{ text: '不要省略复炸这一步', detail: '不复炸外皮不够酥脆。', claimId: 'claim_3' }],
+    practice: { todo: [{ text: '按顺序完成切块、泡椒和复炸', done: false }] },
+  },
+}
+
+function tutorialTitleRoutes() {
+  return makeRoutes().map(([pattern, response]) => {
+    if (!String(pattern).includes('web-interface')) return [pattern, response]
+    const body = JSON.parse(JSON.stringify(response.body))
+    body.data.title = '零基础教程：用 Cloudflare Pages 搭建自己的博客'
+    return [pattern, { ...response, body }]
+  })
+}
+
+test('the model sees every template guide and its chosen tutorial templateData is validated and saved', async (t) => {
+  const { orchestrator, model } = makeOrchestrator(t, { routes: tutorialTitleRoutes(), responses: [WORTH, DRAFT_TUTORIAL] })
+  const result = await orchestrator.run({ request: BVID + ' 做成证据笔记' })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.created, true)
+  assert.equal(result.note.templateId, 'tutorial')
+  assert.equal(result.note.template, 'tutorial')
+  assert.equal(result.note.templateData.steps.length, 3)
+  assert.equal(result.note.templateData.steps[2].title, '高温复炸')
+  assert.equal(result.note.templateData.steps[0].claimId, 'claim_1')
+  assert.equal(validateNote(result.note).ok, true, JSON.stringify(validateNote(result.note).errors))
+  const synth = JSON.stringify(model.calls[1])
+  assert.ok(synth.includes('===== 模板 id：tutorial'), 'tutorial guide is offered')
+  assert.ok(synth.includes('===== 模板 id：recipe'), 'recipe guide is offered')
+  assert.ok(synth.includes('===== 模板 id：experience'), 'experience guide is offered')
+  assert.ok(synth.includes('选与内容、用户意图最贴合的一套'), 'the model is told it may choose the genre')
+  assert.ok(synth.includes('「tutorial」只是按标题猜的推荐值'), 'the keyword pick is only a recommendation')
+})
+
+test('the model can override a keyword recommendation; invalid templateData triggers a corrective retry', async (t) => {
+  const badStep = { ...DRAFT_TUTORIAL.templateData.steps[0], claimId: 'claim_999' }
+  const bad = { ...DRAFT_TUTORIAL, templateData: { ...DRAFT_TUTORIAL.templateData, steps: [badStep] } }
+  const { orchestrator, model } = makeOrchestrator(t, { responses: [WORTH, bad, DRAFT_TUTORIAL] })
+  const result = await orchestrator.run({ request: BVID + ' 做成证据笔记' })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.created, true)
+  assert.equal(result.note.templateId, 'tutorial', 'the model chose tutorial even though the title keywords recommend recipe')
+  assert.equal(result.note.templateData.steps.length, 3)
+  assert.equal(validateNote(result.note).ok, true)
+  assert.equal(model.calls.length, 3, 'assessment + one rejected synthesis + one corrected synthesis')
+  assert.ok(JSON.stringify(model.calls[2]).includes('上次输出未通过校验'), 'the retry prompt carries the schema errors')
+  assert.ok(JSON.stringify(model.calls[2]).includes('claim_999'), 'the unknown claimId is reported back to the model')
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12 evidence-first revision: calibrated judging, own-words synthesis
+// ---------------------------------------------------------------------------
+
+test('policy v2 prompt tells the judge to separate jokes and community nitpicks from factual errors and to search before judging', () => {
+  assert.equal(EDITORIAL_POLICY_VERSION, 2)
+  const assessment = buildAssessmentPrompt({ video: { title: '试吃：换碗多的家常菜' }, transcriptRows: [], danmaku: [], comments: [] }, { tier: 'web', threshold: 60 })
+  const system = assessment.system
+  for (const needle of ['开玩笑', '反讽', '故意混淆事实', '标题与正文严重货不对板', '换碗太频繁', '步骤麻烦', '评论区和弹幕只是观众反应', '通常不扣分', '缺外链不等于没依据', '不因没附论文', '各维是独立的正向依据', '从宽校准']) {
+    assert.ok(system.includes(needle), 'assessment rubric missing: ' + needle)
+  }
+  assert.ok(system.includes('reasons 按判断需要写足'), 'reasons are no longer capped at an arbitrary number')
+  assert.equal(/理由 1[–-]4 条/.test(system), false)
+  assert.ok(system.includes('实际使用你自带的网络搜索能力'), 'web tier must search rather than rely on memory')
+  assert.ok(system.includes('时长、温度、用量、版本、型号、条件'), 'search angles cover procedure parameters')
+  assert.ok(system.includes('不得凭记忆、训练数据或猜测'), 'web sources cannot be invented from memory')
+  assert.ok(system.includes('≥60 分为值得'))
+  const normalised = normaliseAssessment(WORTH)
+  assert.equal(normalised.assessment.rubricVersion, 2)
+  const base = { threshold: 60, tier: 'basic', provider: ROUTE, model: MODEL, bvid: BVID, part: 1, materialHash: 'm1' }
+  assert.notEqual(
+    editorialFingerprint({ ...base, policyVersion: 1 }),
+    editorialFingerprint(base),
+    'old negative verdicts under policy v1 have a different fingerprint and are re-judged under v2',
+  )
+})
+
+test('synthesis prompt requires pulling all key information first, organizing it into own prose, and naming/checking the primary source', () => {
+  const built = buildSynthesisPrompt({ video: { title: '水煮蛋怎么煮' }, transcriptRows: [], danmaku: [], comments: [] }, {
+    tier: 'web', templateId: 'tutorial', templatePrompt: 'GUIDE', templateChoice: 'forced',
+  })
+  const system = built.system
+  for (const needle of [
+    '第一步 · 先拉取全部关键信息', '第二步 · 整理之后再写正文',
+    '不是把 claims 原样搬过去', '不是复制原句', '也不是只换近义词复述',
+    '“网络资料”四个字', '整段网页、评论堆进正文', '实际读到的网页原文关键句',
+    '原链接完整地址', '原链接', 'url', 'quote', '至少给出一条',
+    'B站原片的人工字幕', '主来源', 'AI 转写或自动翻译', '评论区、弹幕是社区经验与旁证',
+    '不设条数、字数上限', '不设上限', '不要求省略', '不要把原片里的每个数字自动当成谣言',
+  ]) {
+    assert.ok(system.includes(needle), 'synthesis contract missing: ' + needle)
+  }
+  assert.ok(system.includes('水煮蛋') && system.includes('评论') && system.includes('10–12 分钟'), 'the boiling-egg worked example is present')
+  for (const oldCap of ['6–90 字', 'claims 至少 3 条', 'claim.text 长度须为 6–90', '≤240 字']) {
+    assert.equal(system.includes(oldCap), false, 'old content cap should be gone: ' + oldCap)
+  }
+})
+
+test('a specific number stated by the original human video is a resolved, cited claim with the video as primary source', async (t) => {
+  const draft = {
+    title: '辣子鸡带皮切块的尺寸',
+    overview: '按原片人工字幕整理鸡腿肉带皮切块的尺寸与理由，视频本身就是主来源。',
+    claims: [
+      { text: '鸡腿肉带皮切成约两厘米见方，大小均匀才更容易受热一致。', evidence: [{ channel: 'transcript', quote: SUB_ROWS[0].content }] },
+    ],
+    templateId: 'recipe',
+    templateData: {
+      outcome: '带皮鸡腿肉切成约两厘米见方，再下锅就能受热更均匀。',
+      ingredients: [{ category: '主料', name: '带皮鸡腿肉', amount: '适量', prep: '切成约两厘米见方的块', claimId: 'claim_1' }],
+      params: [],
+      steps: [{ n: 1, title: '切块', text: '把带皮鸡腿肉切成约两厘米见方的块。', detail: '大小一致受热才均匀。', claimId: 'claim_1' }],
+      summary: '这一步的关键是尺寸：约两厘米见方，原片给出的数值有字幕原文可回查。',
+      cautions: [],
+      practice: { todo: [] },
+    },
+    conflicts: [],
+  }
+  const { orchestrator, store, model } = makeOrchestrator(t, { responses: [WORTH, draft] })
+  const result = await orchestrator.run({ request: BVID + ' 切块尺寸怎么做' })
+  assert.equal(result.ok, true, JSON.stringify({ code: result.code, errors: result.errors, message: result.message }))
+  assert.equal(result.created, true)
+  const note = result.note
+  assert.equal(validateNote(note).ok, true, JSON.stringify(validateNote(note).errors))
+  const claim = note.claims.find((row) => row.id === 'claim_1')
+  assert.equal(claim.unresolved, false, 'original human subtitles are authoritative for what the video teaches')
+  assert.equal(claim.cite.length, 1, 'the step keeps its inline time citation')
+  assert.equal(claim.anchors.length, 1)
+  assert.equal(note.anchors[0].sourceUrl.includes('?t=12'), true)
+  assert.equal(note.pending.length, 0)
+  assert.equal(note.templateData.steps[0].claimId, 'claim_1')
+  assert.equal(note.templateData.steps[0].title, '切块')
+  assert.equal(note.sources.some((row) => row.level === 'original' && row.url.includes(BVID)), true, 'the video itself is listed as the original source')
+  assert.equal(model.calls.length, 2)
+})
+
+test('a number only asserted by a comment stays pending community evidence and still keeps its original link', async (t) => {
+  const draft = {
+    title: '辣子鸡切块尺寸的社区补充',
+    overview: '原片只演示切法，评论区有人给出两厘米的大小经验；这条属于社区参考。',
+    claims: [
+      { text: '评论区有人建议切成两厘米大小，据称受热更均匀。', evidence: [{ channel: 'comment', id: 'c_1', quote: REPLIES[0].content.message }] },
+    ],
+    templateId: 'recipe',
+    templateData: {
+      outcome: '评论区有人建议按两厘米大小切，受热更均匀；这只是社区经验。',
+      ingredients: [{ category: '主料', name: '带皮鸡腿肉', amount: '适量', prep: '切块', claimId: 'claim_1' }],
+      params: [],
+      steps: [{ n: 1, title: '按社区经验切块', text: '评论区有人建议切成两厘米大小。', detail: '属于评论区个人经验，尚待核实。', claimId: 'claim_1' }],
+      summary: '这里的尺寸来自评论区，只作参考，不代表原片已经证实。',
+      cautions: [{ kind: 'pending', title: '两厘米的尺寸仅来自评论', claimId: 'claim_1' }],
+      practice: { todo: [] },
+    },
+    conflicts: [],
+  }
+  const { orchestrator, model } = makeOrchestrator(t, { responses: [WORTH, draft], config: editorialConfig('community', true, true) })
+  const result = await orchestrator.run({ request: BVID + ' 评论里说的切块尺寸' })
+  assert.equal(result.ok, true, JSON.stringify({ code: result.code, errors: result.errors, message: result.message }))
+  assert.equal(result.created, true)
+  const note = result.note
+  assert.equal(validateNote(note).ok, true, JSON.stringify(validateNote(note).errors))
+  const claim = note.claims.find((row) => row.id === 'claim_1')
+  assert.equal(claim.unresolved, true, 'a number supplied only by an unverified community comment is not promoted to settled fact')
+  assert.equal(claim.cite.length, 0)
+  assert.equal(claim.references.includes('ref_1'), true)
+  const reference = note.references.find((row) => row.id === 'ref_1')
+  assert.equal(reference.kind, 'comment')
+  assert.equal(/^https?:\/\//.test(reference.sourceUrl), true, 'comment evidence keeps a real http(s) original link')
+  assert.equal(reference.sourceUrl.includes(BVID), true)
+  assert.equal(reference.quote, REPLIES[0].content.message)
+  assert.equal(note.pending.some((row) => row.claimId === 'claim_1'), true)
+  assert.equal(model.calls.length, 2)
 })
