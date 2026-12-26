@@ -20,6 +20,11 @@ import {
   validateEditorialPatch,
   validateEditorialProfilePatch,
 } from './editorial.js'
+import {
+  editorialModelPolicy,
+  editorialModelPolicyDigest,
+  recordModelPolicyEvent,
+} from './model-policy.js'
 
 export async function applySettingsPatch(payload, options = {}) {
   const {
@@ -31,6 +36,7 @@ export async function applySettingsPatch(payload, options = {}) {
     autoSync = null,
     describeSettings = (value) => value,
     mergeSettingsView = defaultMerge,
+    auditActor = 'user-settings',
   } = options || {}
   if (!isPlainObject(payload)) fail('INVALID_SETTINGS', 'settings update 需要对象', 400)
 
@@ -288,6 +294,7 @@ export async function applySettingsPatch(payload, options = {}) {
         if (typeof saveSettings !== 'function') {
           fail('SETTINGS_UNAVAILABLE', '当前宿主没有提供配置写入能力', 409)
         }
+        const policyBefore = patch.editorial ? editorialModelPolicyDigest(config, editorialCtx ?? {}) : null
         let saved
         try {
           saved = await saveSettings(patch)
@@ -314,6 +321,16 @@ export async function applySettingsPatch(payload, options = {}) {
         const merged = isPlainObject(saved?.settings)
           ? saved.settings
           : mergeSettingsView(config, patch)
+        if (patch.editorial && policyBefore) {
+          const policyAfter = editorialModelPolicyDigest(merged, editorialCtx ?? {})
+          if (policyAfter !== policyBefore) {
+            recordModelPolicyEvent(store?.paths, {
+              kind: 'model-policy-change', actor: auditActor, operation: 'settings.update',
+              beforeDigest: policyBefore, afterDigest: policyAfter,
+              policy: editorialModelPolicy(merged, editorialCtx ?? {}),
+            })
+          }
+        }
         return {
           ok: true,
           persisted: saved?.persisted !== false,

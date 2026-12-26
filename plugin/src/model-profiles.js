@@ -212,7 +212,7 @@ function validateModel(value, stage) {
 /** Strict structural validation (no host/network access). */
 function validateRuntimePatch(value) {
   if (!isPlainObject(value)) return invalid('INVALID_EDITORIAL_RUNTIME', 'editorial.runtime 必须是对象')
-  const allowed = new Set(['concurrency', 'modelTimeoutRetries', 'validationRetries', 'retryBackoffMs', 'circuitBreakerThreshold', 'circuitBreakerCooldownMs', 'fallbackModels'])
+  const allowed = new Set(['concurrency', 'modelTimeoutRetries', 'validationRetries', 'retryBackoffMs', 'circuitBreakerThreshold', 'circuitBreakerCooldownMs', 'fallbackEnabled', 'fallbackModels', 'maxModelCallsPerRun', 'maxModelCallsPerBatch'])
   const bad = Object.keys(value).filter((key) => !allowed.has(key))
   if (bad.length) return invalid('INVALID_EDITORIAL_RUNTIME', '不支持的 editorial.runtime 设置：' + bad.join(', '))
   if (!Object.keys(value).length) return invalid('INVALID_EDITORIAL_RUNTIME', 'editorial.runtime 没有可保存的设置')
@@ -231,10 +231,18 @@ function validateRuntimePatch(value) {
       !intRange('validationRetries', 0, 3, '必须是 0–3 的整数（输出校验失败的额外重试次数）') ||
       !intRange('retryBackoffMs', 0, 60000, '必须是 0–60000 的整数（重试基础退避毫秒）') ||
       !intRange('circuitBreakerThreshold', 0, 10, '必须是 0–10 的整数（0 关闭熔断，否则连续失败多少次熔断）') ||
-      !intRange('circuitBreakerCooldownMs', 1000, 600000, '必须是 1000–600000 的整数（熔断冷却毫秒）')) {
+      !intRange('circuitBreakerCooldownMs', 1000, 600000, '必须是 1000–600000 的整数（熔断冷却毫秒）') ||
+      !intRange('maxModelCallsPerRun', 1, 32, '必须是 1–32 的整数（单条笔记成文/判断的模型调用预算）') ||
+      !intRange('maxModelCallsPerBatch', 1, 5000, '必须是 1–5000 的整数（单轮轮询批次的模型调用预算）')) {
     const msg = out.__error
     delete out.__error
     return invalid('INVALID_EDITORIAL_RUNTIME', msg)
+  }
+  if (Object.hasOwn(value, 'fallbackEnabled')) {
+    if (typeof value.fallbackEnabled !== 'boolean') {
+      return invalid('INVALID_EDITORIAL_RUNTIME', 'editorial.runtime.fallbackEnabled 必须是布尔值（仅用户显式开启后才允许按备用列表切换模型）')
+    }
+    out.fallbackEnabled = value.fallbackEnabled
   }
   if (Object.hasOwn(value, 'fallbackModels')) {
     if (!Array.isArray(value.fallbackModels) || value.fallbackModels.length > 4) {

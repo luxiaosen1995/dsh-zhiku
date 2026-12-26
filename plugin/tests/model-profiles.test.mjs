@@ -85,7 +85,8 @@ test('default settings expose independent stage model, team and prompt fields; n
     },
     runtime: {
       concurrency: 3, modelTimeoutRetries: 2, validationRetries: 2, retryBackoffMs: 3000,
-      circuitBreakerThreshold: 3, circuitBreakerCooldownMs: 180000, fallbackModels: [],
+      circuitBreakerThreshold: 3, circuitBreakerCooldownMs: 180000, fallbackEnabled: false, fallbackModels: [],
+      maxModelCallsPerRun: 8, maxModelCallsPerBatch: 200,
     },
   })
   assert.equal(Object.isFrozen(DEFAULT_EDITORIAL_SETTINGS.assessment.model), true)

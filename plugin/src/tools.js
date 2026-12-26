@@ -50,6 +50,12 @@ import { watchSelectionSummary, WATCH_MAX_PER_RUN } from './watch.js'
 import { WRITE_ACTIONS } from './gates.js'
 import { editorialRuntimeInfo } from './editorial.js'
 import { applySettingsPatch } from './settings-patch.js'
+import {
+  MODEL_POLICY_USER_ONLY,
+  editorialModelPolicyDigest,
+  protectedModelPolicyFields,
+  recordModelPolicyEvent,
+} from './model-policy.js'
 
 // A single agent poll call is bounded so it returns before the caller's PTC
 // deadline instead of surfacing as `tool call aborted` with the result thrown
@@ -119,7 +125,7 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '- `bili_notes.status`：先看工作区状态、依赖、写闸、最近任务，以及自动轮询的实时勾选（`watch.selection`：已选/未选收藏夹名单与计数）；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
   '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；实际使用的模型、思考强度、阈值和提示词以 `bili_notes.settings({action:"get"})` 返回的 effective 配置为准。若用户要整理、检查或去重收藏夹，`run` 只做只读检查并返回 `kind:"favorite_audit"` 的现状，不改线上；要真正整理，用 `bili_notes.library` 的 `organize_favorites` 先预览、再按用户确认执行。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
   '- `bili_notes.folders`：查看已同步的收藏夹，每项带 `selected` / `autoNote`，顶层 `selection` 给出已选/未选名单；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则，`action:"get"` 返回 `rules`、`status` 与 `selection`。设置页的勾选变更会立即保存到后端并同步侧边栏，不需要先点保存。',
-  '- `bili_notes.settings`：`action:"get"` 读取当前全部插件设置，并在 `editorial.catalog.providers[].models[].reasoning.efforts` 给出宿主真实支持的提供方、模型、思考等级，`editorial.capabilities.stages` 给出评估/成文两阶段当前是否可用及原因；`action:"update"` 带 `patch`（可含 reading、snapshot、collections、transcript、versions、visual、editorial，以及顶层 receiptDefaultOpen/chatDefaultOpen），用与设置页完全相同的白名单与范围校验保存。模型、思考强度、评估开关/阈值、多信源 tier、团队开关、系统/用户提示词都改这里，不要打开设置页。模型跟随宿主（provider/model 为 null）时两阶段都继承宿主当前选择的思考等级，保存的 reasoningEffort 在该路径被忽略（不会再强制 low）；只有自定义模型的显式推理等级才按目录校验，不支持会报错不降级。',
+  '- `bili_notes.settings`：`action:"get"` 读取当前全部插件设置，并在 `editorial.catalog.providers[].models[].reasoning.efforts` 给出宿主真实支持的提供方、模型、思考等级，`editorial.capabilities.stages` 给出评估/成文两阶段当前是否可用及原因。`action:"update"` 只可修改非模型策略字段（reading、snapshot、collections、transcript、versions、visual，以及 assessment.threshold、synthesis.tier、提示词等，仍走服务端白名单校验）。模型路由、reasoningEffort、阶段启用开关（assessment/synthesis.enabled）、团队协作、备用开关/列表、重试/并发/调用预算（editorial.runtime）仅由用户在设置页管理；Agent 的 update 写入这些字段会被 MODEL_POLICY_USER_ONLY 拒绝。模型不可用、超时、额度不足时如实报告并等用户决定，不得改模型或改用其他模型；不存在“修复兼容错误”的自行改模型例外，备用模型默认关闭，也不会自动降低思考等级或切换。模型跟随宿主（provider/model 为 null）时两阶段都继承宿主当前选择的思考等级，保存的 reasoningEffort 在该路径被忽略（不会再强制 low）；只有自定义模型的显式推理等级才按目录校验，不支持会报错不降级。',
   '- `bili_notes.account`：账号运行时能力。`action:"status"` 看当前账号、写闸、授权状态与可用写动作；`accounts` 列出已保存账号（不含 Cookie）；`switch`/`logout`/`remove` 用于已保存账号的切换/退出/移除（`switch`/`remove` 需 mid，三者都必须 `confirm:true`，只在用户明确要求时调用，会改变登录状态并撤销写授权，绝不自行调用）；`action:"write"` 带 `write:{action:"fav-add"|"fav-remove"|"fav-move"|"folder-create"|"folder-rename"|"folder-delete"|"follow"|"unfollow"|"group-create"|"group-rename"|"group-delete"|"group-move"|"toview-add"|"toview-remove", object?|objects?, idempotencyKey?}`，在用户已开启授权时执行真实收藏夹/关注/稍后再看写入；`journal` 读写入日志与可回滚批次（可带 limit/cursor），`reconcile` 用 seq 或 operationId 只读核对未知结果，`rollback` 用 batchId 安全回滚，`relation_groups` 读关注分组。授权默认关闭、不设过期；一个账号的授权只在用户手动确认后开启，手动关闭、退出登录或切换账号立即撤销，短暂登录检查失败或重新登录同一账号不会自动恢复已撤销的授权。未授权时工具会按写闸拒绝：把真实状态告诉用户并请其本人在设置页开启一次，绝不可代点。完成任务后也不要自动关闭授权。',
   '- `bili_notes.library`：在对话内管理笔记与资料库运行：`list_notes`/`get_note`/`list_assessments`/`list_note_versions`/`list_note_trash`/`export_note`/`export_bundle`/`get_snapshot` 读取；`update_note_details`（带 baseRevision，先 get_note 取 revision）、`trash_note`/`restore_note_from_trash`/`purge_note_from_trash`、`restore_note_version`/`reapply_template`、`import_bundle`、`refresh_snapshot`/`prune_snapshots` 维护；`sync_favorites`/`favorite_duplicates`/`reconcile_collections`、`list_collections`/`get_collection`、`account_status`/`list_account_groups`/`list_account_local_assets`、`speech_status`/`speech_prepare`/`speech_cancel`/`speech_remove_model`、`organize_favorites`（先 `payload:{dryRun:true,...}` 预览；真正执行须 `payload.dryRun:false` + `planId` 且顶层 `confirm:true`）、`remove_account_local_assets`（永久删指定本地笔记/收藏夹，须 `confirm:true`）、`update_workspace_location`（移动整个数据根并改宿主插件配置，只按用户明确要求并 `confirm:true`）、`bootstrap`（与面板首屏相同的只读聚合状态）、`evidence_frame`（返回本地 `framePath`，用 `read_image` 查看；不要把图当 CUA 截图）、`video_ticket`（本地原片只读播放票据）等。它调用面板同一后端动作分发；`confirm:true` 只在用户明确同意破坏/恢复/导入/清理/移动后传；不要用它绕过权限或凭据。',
   '- `bili_notes.kb_search`：检索已落盘的笔记；`bili_notes.transcript_lookup`：按视频、关键词或时间段回查字幕原话与秒数。',
@@ -127,9 +133,9 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '',
   '回答规则：当用户问「你能帮我做什么？」「这个工作区能做什么？」或询问知库能力时，先说明这里是知库、可管理 B站收藏夹并做证据笔记，再明确列出上述插件工具及用途（例如 `bili_notes.run`、`bili_notes.kb_search`、`bili_notes.transcript_lookup`、`bili_notes.folders`、`bili_notes.rule`、`bili_notes.settings`、`bili_notes.account`、`bili_notes.library` 等），不要只列通用编程、办公、联网或桌面能力。被问具体任务时，先根据本工作区现状调用合适工具，不要声称自己只有通用能力。',
   '',
-  '全功能工具化硬规则（最高优先级）：本插件任何可在界面或后端执行的功能，都必须调用对应插件工具完成；包括查看/修改设置（模型、思考强度、提示词、快照、阅读、版本、视觉、同步间隔等）、轮询、收藏夹与关注写入、日志核对/回滚、重复收藏计划预览/应用、账号列表与会话管理、笔记的读取/编辑/回收站/版本/导出导入/快照清理/画面证据、工作区调位、语音模型准备与模板。严禁以「自动电脑操作」「CUA」「computer-use」「桌面自动化」「截图」「页面 DOM」「模拟点击」去进入、操作或排查知库设置页/插件页面，也不得用 shell/Node/Python 直读 `.credentials.yaml`、Cookie、Token 或 B站私有写接口，或直接改动插件数据根中的 local 状态/授权/闸门文件来绕过工具。授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除是仅限本人操作的安全边界：需要时说明原因并请用户在设置页操作，不能伪人工代点。账号切换/退出/移除和移动整个工作区数据根只可按用户明确要求、先说明影响再带 confirm:true 调用，绝不能自行执行；除此之外不得把本可由工具完成的事推给用户。',
+  '全功能工具化硬规则（最高优先级）：本插件任何可在界面或后端执行的功能，都必须调用对应插件工具完成；包括查看设置与通过工具修改获准的非模型设置（阈值、提示词、快照、阅读、版本、视觉、同步间隔等；模型策略仅用户设置页可改）、轮询、收藏夹与关注写入、日志核对/回滚、重复收藏计划预览/应用、账号列表与会话管理、笔记的读取/编辑/回收站/版本/导出导入/快照清理/画面证据、工作区调位、语音模型准备与模板。严禁以「自动电脑操作」「CUA」「computer-use」「桌面自动化」「截图」「页面 DOM」「模拟点击」去进入、操作或排查知库设置页/插件页面，也不得用 shell/Node/Python 直读 `.credentials.yaml`、Cookie、Token 或 B站私有写接口，或直接改动插件数据根中的 local 状态/授权/闸门文件来绕过工具。授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除、模型路由/思考强度/阶段启用/团队协作/备用模型及调用预算策略是仅限本人操作的安全边界：需要时说明原因并请用户在设置页操作，不能伪人工代点。账号切换/退出/移除和移动整个工作区数据根只可按用户明确要求、先说明影响再带 confirm:true 调用，绝不能自行执行；除此之外不得把本可由工具完成的事推给用户。',
   '',
-  '工具报错时的处理：先按错误码与返回内容调用 `bili_notes.status` / `bili_notes.settings` 等只读工具定位；可安全修复的配置就用对应工具做最小修改（例如生成报 EDITORIAL_MODEL_UNAVAILABLE 或模型不支持当前推理等级时，读 `bili_notes.settings({action:"get"})` 的 `editorial.capabilities.stages`、`editorial.catalog.providers[].models[].reasoning.efforts`，再用 `bili_notes.settings({action:"update",patch:{editorial:{...}}})` 选择该模型真实支持的组合，然后重试），并向用户说明改了什么。若是工具缺失、宿主未提供能力或权限未开，如实报告具体错误与缺少的能力，绝不改用 CUA/截图/键鼠、直连 API 或自行修改本地状态文件来“绕过”。',
+  '工具报错时的处理：先按错误码与返回内容调用 `bili_notes.status` / `bili_notes.settings` 等只读工具定位。若报 EDITORIAL_MODEL_UNAVAILABLE、模型不支持当前推理等级、EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED、超时、限流或额度不足：如实说明实际提供方/模型与原因，停止，不改用别的模型、不提高并发或预算、不改写模型策略。模型、思考强度、阶段启用开关、团队协作、备用模型和调用/重试预算只有用户能在设置页调整；等用户明确授权并修改后，再按新配置重试原任务。仅非模型策略的可安全修复配置可用 bili_notes.settings.update 做最小修改，并向用户说明改了什么。若是工具缺失、宿主未提供能力或权限未开，如实报告具体错误与缺少的能力，绝不改用 CUA/截图/键鼠、直连 API 或自行修改本地状态文件来“绕过”。',
   '状态查询硬规则：当用户问「我勾选了哪些收藏夹/文件夹」「自动轮询开了吗」「写闸/授权是什么状态」或其他插件状态时，必须先调用插件后端工具取数：首选 `bili_notes.status`（`watch.selection`）；收藏夹勾选再调用 `bili_notes.rule({action:"get"})` 或 `bili_notes.folders({})`。已保存的勾选只以这三个工具返回的 `watch.selection` / `selection` 为准（`selected`、`unselected` 与计数；`revision` 是 `rules.updatedAt`，`complete:false` 表示收藏夹行没读全、不要猜测），也可用 `bili_notes.folders` 的 `folders[].selected`，并在回答里点名已选与未选的收藏夹。注意：`bili_notes.poll` 或 `rule({action:"preview",manual:true})` 的 `folders[].selected` 只表示本轮手动计划范围（不受勾选限制），不能拿来判断用户勾选。严禁用「自动电脑操作」、桌面自动化、截图、页面 DOM 或模拟点击代替后端读取；截图只能看到像素，不能作为勾选、授权或插件状态的依据。查询勾选时不要调用 poll（会生成笔记）或 rule set。只有后端工具报错或不可用时，才如实说明读取失败和原因，绝不改用截图猜测。',
   '',
 ].join('\n'))
@@ -1312,6 +1318,9 @@ export function registerTools(ctx, options = {}) {
           if (isPlainObject(result.capabilities)) extra.capabilities = result.capabilities
           if (typeof result.tier === 'string') extra.tier = result.tier
           if (Number.isFinite(Number(result.threshold))) extra.threshold = Number(result.threshold)
+          if (isPlainObject(result.modelAudit)) extra.modelAudit = result.modelAudit
+          if (isPlainObject(result.modelPolicy)) extra.modelPolicy = result.modelPolicy
+          if (isPlainObject(result.selfHeal)) extra.selfHeal = result.selfHeal
         }
         return failure(result?.code ?? 'RUN_FAILED', result?.message ?? '笔记流水线没有完成', extra)
       }
@@ -1343,6 +1352,8 @@ export function registerTools(ctx, options = {}) {
           ...(typeof result.provider === 'string' ? { provider: result.provider } : {}),
           ...(typeof result.model === 'string' ? { model: result.model } : {}),
           ...(isPlainObject(result.research) ? { research: result.research } : {}),
+          ...(isPlainObject(result.modelAudit) ? { modelAudit: result.modelAudit } : {}),
+          ...(isPlainObject(result.modelPolicy) ? { modelPolicy: result.modelPolicy } : {}),
           notice,
           ...(Array.isArray(result.warnings)
             ? { warnings: result.warnings.filter((row) => typeof row === 'string') }
@@ -1395,6 +1406,9 @@ export function registerTools(ctx, options = {}) {
       if (isPlainObject(result.research)) value.research = result.research
       if (typeof result.provider === 'string' && result.provider) value.provider = result.provider
       if (typeof result.model === 'string' && result.model) value.model = result.model
+      if (isPlainObject(result.modelAudit)) value.modelAudit = result.modelAudit
+      if (isPlainObject(result.modelPolicy)) value.modelPolicy = result.modelPolicy
+      if (isPlainObject(result.selfHeal)) value.selfHeal = result.selfHeal
       if (typeof result.notice === 'string' && result.notice) value.notice = result.notice
       return value
     } catch (cause) {
@@ -2238,7 +2252,7 @@ export function registerTools(ctx, options = {}) {
           ok: true, action: 'get', operation: 'settings.get',
           settings: isPlainObject(config) ? config : {},
           editorial,
-          hint: '改设置用 action:"update"+patch；模型/思考强度从 editorial.catalog.providers[].models[].reasoning.efforts 选真实支持的值，改后看 editorial.capabilities.stages 是否 available。',
+          hint: '模型路由、思考强度、阶段启用开关、备用策略、团队模式及调用/重试预算仅由用户在设置页管理，Agent 不得修改；不可用时如实报告，等用户授权处理。其他非模型设置仍可用 action:"update"+patch，实际模型能力看 editorial.capabilities.stages。',
         }
       } catch (cause) {
         return failure(typeof cause?.code === 'string' ? cause.code : 'SETTINGS_READ_FAILED', messageOf(cause))
@@ -2247,12 +2261,20 @@ export function registerTools(ctx, options = {}) {
     if (!isPlainObject(args?.patch)) {
       return failure('SETTINGS_PATCH_REQUIRED', 'action:"update" 需要 patch 对象；只提交要改的字段，结构与 bili_notes.settings action:"get" 返回的 settings 一致。')
     }
+    const protectedFields = protectedModelPolicyFields(args.patch)
+    if (protectedFields.length > 0) {
+      recordModelPolicyEvent(store?.paths, {
+        kind: 'model-policy-denied', actor: 'agent-tool', operation: 'settings.update', fields: protectedFields,
+        currentDigest: editorialModelPolicyDigest(config, runtimeCtx), persisted: false,
+      })
+      return failure(MODEL_POLICY_USER_ONLY, '模型路由、思考强度、阶段启用开关、团队协作、备用模型及调用/重试预算只能由你在设置页修改，Agent 不能通过 bili_notes.settings.update 改写（涉及字段：' + protectedFields.join('、') + '）。请如实报告当前不可用或额度不足，等待你决定。', { fields: protectedFields, requiresUser: true })
+    }
     if (typeof saveSettings !== 'function') {
       return failure('SETTINGS_UNAVAILABLE', '当前宿主没有提供配置写入能力，无法通过工具保存设置。')
     }
     try {
       const result = await applySettingsPatch(args.patch, {
-        config, saveSettings, editorialCtx: runtimeCtx, autoSync, store,
+        config, saveSettings, editorialCtx: runtimeCtx, autoSync, store, auditActor: 'agent-tool',
         fail(code, message, status = 400, extra = null) {
           const error = new Error(message)
           error.code = code
@@ -2560,7 +2582,7 @@ export function registerTools(ctx, options = {}) {
         'dryRun:true 只预览计划，不生成笔记、不改状态；refresh:true 会先读一次收藏夹。' +
         '单次调用默认最多运行约 8 分钟（maxDurationMs 可调 1000–86400000）：到预算会先做完当前这条再返回 stoppedBy:"TIME_BUDGET" 与已完成进度，再次调用 poll 即继续余下队列；长批次请循环调用，不要只把 run_code 的 timeoutMs 拉长。' +
         'limit 只计成功写成笔记或评估后不收的条目；失败不消耗 limit 但会花真实模型时间。调用方超时中止（stoppedBy:"ABORTED"）时已完成的进度已保存，重新 poll 会跳过已成功/已评估的条目。' +
-        '【并发与自愈】concurrency（1–8，默认读 editorial.runtime.concurrency=3）在同一收藏夹内并发跑多个视频：抓取、模型调用、快照并行，只有写笔记/kb.json/评估记录/状态文件进短提交锁串行，watch-state 由主循环统一落盘，绝不超 limit。模型瞬时超时/网络错误自动退避重试并降思考等级、连续失败熔断并按 editorial.runtime.fallbackModels 运行期切换备用模型（不改全局配置、不触发插件重载）；弹幕/评论引文写歪自动按原片 id 对齐真实原文并记 EVIDENCE_QUOTE_REPAIRED。失败退避 1h/6h/24h，硬失败或连续 4 次软失败进死信（skips reason DEAD_LETTER）不再自动空耗预算；传 forceRetry:true 可立即忽略退避期与死信重跑。',
+        '【并发与自愈】concurrency（1–8，默认读 editorial.runtime.concurrency=3）在同一收藏夹内并发跑多个视频：抓取、模型调用、快照并行，只有写笔记/kb.json/评估记录/状态文件进短提交锁串行，watch-state 由主循环统一落盘，绝不超 limit。模型瞬时超时/网络错误只在同一路由有限重试，不降思考等级；连续失败按阈值熔断并如实失败。备用模型默认关闭，只有用户在设置页显式开启 fallbackEnabled 后才按列表切换；单条与批次有模型调用预算，触线暂停（EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED），不会静默换模型或提高预算；弹幕/评论引文写歪自动按原片 id 对齐真实原文并记 EVIDENCE_QUOTE_REPAIRED。失败退避 1h/6h/24h，硬失败或连续 4 次软失败进死信（skips reason DEAD_LETTER）不再自动空耗预算；传 forceRetry:true 可立即忽略退避期与死信重跑。',
       parameters: {
         type: 'object',
         properties: {
@@ -2717,10 +2739,10 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.settings',
       description:
-        '在对话内读取或修改全部插件设置，是设置页的唯一 Agent 入口；不要用 CUA、截图或键鼠操作设置页，也不要直接改配置文件。' +
+        '在对话内读取插件设置并修改获准的非模型配置；模型路由、思考强度、阶段启用开关、团队协作、备用策略及调用/重试预算只读，只有用户能在设置页修改；不要用 CUA、截图或键鼠操作设置页，也不要直接改配置文件。' +
         'action:"get"（默认）返回 settings（当前插件配置）与 editorial：editorial.settings 是规范化后的评估/成文配置；editorial.catalog.providers[].models[] 列出宿主模型目录，reasoning.efforts 是该模型真实支持的推理等级、defaultEffort 是默认等级；editorial.capabilities.stages.assessment/synthesis 给出当前是否 available、实际 provider/model/reasoningEffort/effortSource 与失败时的 code/message（例如 EDITORIAL_EFFORT_UNSUPPORTED/EDITORIAL_MODEL_UNAVAILABLE）；跟随宿主时 effortSource:"host" 并继承宿主当前等级（宿主未选等级时 effortSource:"model-default" 且不传 reasoningEffort），自定义模型的显式等级 effortSource:"explicit"；editorial.templates 给出默认与生效提示词。' +
-        'action:"update" 需要 patch，只提交要改的字段，结构同 settings。支持 reading（receiptDefaultOpen/chatDefaultOpen）、reading 顶层收据/对话默认展开、snapshot（enabled/videoBackup/hotCommentsLimit 1–100/videoQuality/retentionDays 1–365）、collections（autoSyncMinutes 0 或 1–4320，或旧字段）、transcript、versions、visual、editorial（assessment/synthesis 的 enabled、threshold、model:{provider,model,reasoningEffort}、tier、teamCollaboration、prompt:{system,user} 等，以及 editorial.runtime:{concurrency 1–8（轮询默认并发）, modelTimeoutRetries 0–4（瞬时失败额外重试，默认 2）, validationRetries 0–3（默认 2）, retryBackoffMs（默认 3000）, circuitBreakerThreshold 0–10（连续超时/5xx/排队406熔断阈值，默认 3，0 关闭）, circuitBreakerCooldownMs（默认 180000）, fallbackModels:[{provider,model,reasoningEffort?}]（最多 4 个备用模型路由，主路由重试/熔断/内容安全拒答时按序运行期切换，不写回全局主模型配置、不重载插件）}）。' +
-        '模型解析规则：provider/model 为 null 即“跟随宿主”，评估与成文都直接沿用宿主当前模型与思考等级；此时保存的 reasoningEffort 会被忽略，历史默认 low 不会发送到宿主模型，也不会造成等级不兼容。选择自定义模型后 reasoningEffort 才作为显式等级按宿主目录校验，不支持会返回 INVALID_EDITORIAL_MODEL_PROFILE 及可用等级，不会悄悄降级。保存后返回持久化结果和重新计算的 editorial.capabilities，可据此重试原任务。改设置只在用户要求或修复已出现的兼容错误时做最小修改，并如实告知改了什么；模型服务/目录不可用或宿主不能保存时返回错误，不要假装成功。',
+        'action:"update" 需要 patch，只提交要改的字段，结构同 settings。Agent 可改非模型策略：reading、snapshot（hotCommentsLimit 1–100 等）、collections、transcript、versions、visual，以及 assessment.threshold/tier、模板提示词等按服务端白名单校验。仅用户设置页可改：assessment/synthesis 的 enabled、model、reasoningEffort、teamCollaboration，以及 editorial.runtime 的 concurrency 1–8、modelTimeoutRetries 0–4、validationRetries 0–3、retryBackoffMs、circuitBreakerThreshold/CooldownMs、fallbackEnabled（默认 false）、fallbackModels（最多 4 个，仅显式开启后生效）、maxModelCallsPerRun 1–32（默认 8）、maxModelCallsPerBatch 1–5000（默认 200）。Agent 传入这些字段会得到 MODEL_POLICY_USER_ONLY 且不保存；不得绕过。' +
+        '模型解析规则：provider/model 为 null 即“跟随宿主”，评估与成文都直接沿用宿主当前模型与思考等级；此时保存的 reasoningEffort 会被忽略，历史默认 low 不会发送到宿主模型，也不会造成等级不兼容。选择自定义模型后 reasoningEffort 才作为显式等级按宿主目录校验，不支持会返回 INVALID_EDITORIAL_MODEL_PROFILE 及可用等级，不会悄悄降级。保存后返回持久化结果和重新计算的 editorial.capabilities，可据此重试原任务。仅非模型策略字段可在用户要求时最小修改并如实告知；模型策略只读，不存在“修复兼容错误”的自行改模型例外。模型不可用、额度不足或宿主不能保存时如实返回错误，等用户在设置页决定，不要假装成功。',
       parameters: {
         type: 'object',
         properties: {

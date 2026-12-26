@@ -79,6 +79,8 @@ test('bili_notes.settings get proves host-follow inherits host effort (ignoring 
     return { ok: true, persisted: true, settings: JSON.parse(JSON.stringify(config)) }
   }
   const h = makeTools(t, { config, extra: { editorialCtx, saveSettings } })
+  const runtimeBefore = JSON.stringify(config.editorial.runtime ?? null)
+  const assessmentModelBefore = JSON.stringify(config.editorial.assessment?.model ?? null)
   const got = await h.run('bili_notes.settings', { action: 'get' })
   assert.equal(got.ok, true, JSON.stringify(got))
   const stage = got.editorial.capabilities.stages.synthesis
@@ -93,22 +95,38 @@ test('bili_notes.settings get proves host-follow inherits host effort (ignoring 
   assert.deepEqual(model.reasoning.efforts.map((row) => row.id), ['high', 'xhigh', 'max'])
   assert.equal(model.reasoning.defaultEffort, 'high')
 
-  const bad = await h.run('bili_notes.settings', {
-    action: 'update', patch: { editorial: { assessment: { model: { provider: 'host', model: 'host-m', reasoningEffort: 'low' } } } },
-  })
-  assert.equal(bad.ok, false)
-  assert.equal(bad.error.code, 'INVALID_EDITORIAL_MODEL_PROFILE')
-  assert.equal(bad.error.message.includes('可用等级：high、xhigh、max'), true)
-  assert.equal(saves, 0, 'invalid model/effort combination is not persisted')
-
-  const lowCustom = await h.run('bili_notes.settings', {
-    action: 'update', patch: { editorial: { synthesis: { model: { provider: 'host', model: 'host-m', reasoningEffort: 'low' } } } },
-  })
-  assert.equal(lowCustom.ok, false, 'an explicit custom low is not silently inherited or downgraded')
-  assert.equal(lowCustom.error.code, 'INVALID_EDITORIAL_MODEL_PROFILE')
-  assert.equal(lowCustom.error.message.includes('可用等级：high、xhigh、max'), true)
-  assert.equal(saves, 0)
-
+  // Model policy is user-only: even a schema-valid model/effort/team/runtime change is denied.
+  const deniedAttempts = [
+    ['stage model', { editorial: { assessment: { model: { provider: 'host', model: 'host-m', reasoningEffort: 'low' } } } }],
+    ['synthesis effort', { editorial: { synthesis: { model: { provider: 'host', model: 'host-m', reasoningEffort: 'low' } } } }],
+    ['reset model to host', { editorial: { synthesis: { model: { provider: null, model: null, reasoningEffort: null } } } }],
+    ['team collaboration', { editorial: { assessment: { teamCollaboration: true } } }],
+    ['disabling assessment changes spend authorization', { editorial: { assessment: { enabled: false } } }],
+    ['enabling synthesis changes spend authorization', { editorial: { synthesis: { enabled: true } } }],
+    ['fallback opt-in/list', { editorial: { runtime: { fallbackEnabled: true, fallbackModels: [{ provider: 'host', model: 'host-m', reasoningEffort: 'low' }] } } }],
+    ['call budgets', { editorial: { runtime: { maxModelCallsPerRun: 16, maxModelCallsPerBatch: 300 } } }],
+    ['retry policy', { editorial: { runtime: { modelTimeoutRetries: 0, circuitBreakerThreshold: 0 } } }],
+    ['concurrency', { editorial: { runtime: { concurrency: 5 } } }],
+    ['mixed allowed+protected', { reading: { receiptDefaultOpen: false }, editorial: { assessment: { threshold: 70 }, synthesis: { model: { provider: 'host', model: 'host-m', reasoningEffort: 'high' } } } }],
+  ]
+  for (const [label, payload] of deniedAttempts) {
+    const denied = await h.run('bili_notes.settings', { action: 'update', patch: payload })
+    assert.equal(denied.ok, false, label + ' must be denied')
+    assert.equal(denied.error.code, 'MODEL_POLICY_USER_ONLY', label + ': ' + JSON.stringify(denied))
+    assert.equal(denied.requiresUser, true, label)
+    assert.ok(denied.fields.length > 0, label + ' identifies the protected fields')
+  }
+  assert.equal(saves, 0, 'no denied model-policy attempt is persisted, including mixed patches')
+  assert.equal(config.editorial.synthesis.model.reasoningEffort, 'low', 'legacy saved config is unchanged')
+  assert.equal(JSON.stringify(config.editorial.assessment?.model ?? null), assessmentModelBefore, 'assessment model stays as normalized/original')
+  assert.equal(JSON.stringify(config.editorial.runtime ?? null), runtimeBefore, 'runtime policy (including orchestrator defaults) is unchanged')
+  assert.equal(config.reading, undefined, 'mixed patch is rejected atomically')
+  const auditFile = path.join(h.paths.localDir, 'model-policy-audit.ndjson')
+  assert.equal(fs.existsSync(auditFile), true, 'denials are recorded in the plugin audit log')
+  const auditRows = fs.readFileSync(auditFile, 'utf8').trim().split(String.fromCharCode(10)).map((line) => JSON.parse(line))
+  assert.equal(auditRows.length, deniedAttempts.length)
+  assert.equal(auditRows.every((row) => row.kind === 'model-policy-denied' && row.actor === 'agent-tool' && row.persisted === false), true)
+  assert.ok(auditRows.at(-1).fields.includes('editorial.synthesis.model'), 'mixed denial records the protected field')
   const invalidRange = await h.run('bili_notes.settings', { action: 'update', patch: { snapshot: { hotCommentsLimit: 0 } } })
   assert.equal(invalidRange.ok, false)
   assert.equal(invalidRange.error.code, 'INVALID_HOT_COMMENTS_LIMIT')
@@ -118,22 +136,23 @@ test('bili_notes.settings get proves host-follow inherits host effort (ignoring 
     action: 'update',
     patch: {
       reading: { receiptDefaultOpen: false },
-      editorial: { synthesis: { model: { provider: 'host', model: 'host-m', reasoningEffort: 'high' } }, assessment: { threshold: 70 } },
+      editorial: { assessment: { threshold: 70 }, synthesis: { prompt: { user: '非模型提示词 {{evidenceJson}}' } } },
     },
   })
   assert.equal(updated.ok, true, JSON.stringify(updated))
   assert.equal(saves, 1)
   assert.equal(updated.persisted, true)
   assert.equal(updated.settings.reading.receiptDefaultOpen, false)
-  assert.equal(updated.settings.editorial.synthesis.model.reasoningEffort, 'high')
+  assert.equal(updated.settings.editorial.assessment.threshold, 70)
+  assert.equal(updated.settings.editorial.synthesis.model.reasoningEffort, 'low', 'model config remains the original host-follow entry')
   const fixed = updated.editorial.capabilities.stages.synthesis
   assert.equal(fixed.available, true)
-  assert.equal(fixed.reasoningEffort, 'high')
-  assert.equal(fixed.effortSource, 'explicit')
-  assert.equal(fixed.inheritedFromHost, undefined)
+  assert.equal(fixed.reasoningEffort, 'high', 'still inherits host effort; Agent did not change it')
+  assert.equal(fixed.effortSource, 'host')
   assert.equal(fixed.fallbackFrom, undefined)
   const assessed = updated.editorial.capabilities.stages.assessment
   assert.equal(assessed.config.threshold, 70)
+  assert.equal(updated.editorial.settings.synthesis.tier, 'web', 'siblings survive a partial editorial update')
   assert.equal(updated.editorial.settings.synthesis.tier, 'web', 'siblings survive a partial editorial update')
 })
 
@@ -370,7 +389,11 @@ test('workspace guidance makes in-dialog plugin tools mandatory and forbids CUA,
     'bili_notes.account',
     '严禁以「自动电脑操作」「CUA」「computer-use」「桌面自动化」「截图」「页面 DOM」「模拟点击」',
     '不得用 shell/Node/Python 直读 `.credentials.yaml`、Cookie、Token 或 B站私有写接口',
-    '授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除是仅限本人操作的安全边界',
+    '授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除、模型路由/思考强度/阶段启用/团队协作/备用模型及调用预算策略是仅限本人操作的安全边界',
+    'MODEL_POLICY_USER_ONLY',
+    'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED',
+    '不改用别的模型、不提高并发或预算、不改写模型策略',
+    '不存在“修复兼容错误”的自行改模型例外',
     '两阶段都继承宿主当前选择的思考等级',
     '保存的 reasoningEffort 在该路径被忽略（不会再强制 low）',
     'organize_favorites',
@@ -385,4 +408,44 @@ test('workspace guidance makes in-dialog plugin tools mandatory and forbids CUA,
   assert.equal(TOOL_NAMES.includes('bili_notes.settings'), true)
   assert.equal(TOOL_NAMES.includes('bili_notes.account'), true)
   assert.equal(TOOL_NAMES.includes('bili_notes.library'), true)
+})
+
+test('bili_notes.run surfaces modelPolicy and complete modelAudit on success, skipped and budget/authorization failures', async (t) => {
+  const audit = { runId: 'sha256:test', policyDigest: 'digest-a', budget: { runUsed: 1, runLimit: 8, batchUsed: 1, batchLimit: 200 }, calls: [{ stage: 'assessment', provider: 'magpie', model: 'actual-m', reasoningEffort: 'high', ok: true, usage: { inputTokens: 11, outputTokens: 7 } }] }
+  const policy = { digest: 'digest-a', fallbackEnabled: false, assessment: { provider: 'magpie', model: 'planned-m' }, synthesis: { provider: 'magpie', model: 'planned-m' } }
+  const heal = { retries: 0, routeSwitches: 0, effortSteps: 0, modelCalls: 1, routeHistory: [] }
+  const responses = [
+    { ok: true, mode: 'live', created: true, noteId: 'note_1', provider: 'magpie', model: 'actual-m', synthesis: { provider: 'magpie', model: 'actual-m', configuredProvider: 'magpie', configuredModel: 'planned-m' }, modelPolicy: policy, modelAudit: audit, selfHeal: heal },
+    { ok: true, mode: 'skipped', created: false, provider: 'magpie', model: 'actual-m', reason: { code: 'BELOW_THRESHOLD' }, threshold: 60, notice: '未达阈值', modelPolicy: policy, modelAudit: audit },
+    { ok: false, code: 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED', message: '本条笔记的模型调用预算已用完', retryable: false, provider: 'magpie', model: 'planned-m', modelPolicy: policy, modelAudit: audit, selfHeal: heal },
+    { ok: false, code: 'AUTHORIZED_ROUTE_CHANGED', message: '模型授权策略发生变化', retryable: false, provider: 'magpie', model: 'planned-m', modelAudit: audit, selfHeal: heal },
+  ]
+  const seen = []
+  const h = makeTools(t, { orchestrator: { mode: 'live', async run(input) { seen.push(input); return responses.shift() } } })
+  const created = await h.run('bili_notes.run', { request: '关于辣子鸡的教程' })
+  assert.equal(created.ok, true, JSON.stringify(created))
+  assert.deepEqual(created.modelAudit, audit)
+  assert.deepEqual(created.modelPolicy, policy)
+  assert.deepEqual(created.selfHeal, heal)
+  assert.equal(created.model, 'actual-m', 'actual fallback/route model is reported')
+  assert.equal(created.synthesis.configuredModel, 'planned-m')
+  const skipped = await h.run('bili_notes.run', { request: '再看一个视频' })
+  assert.equal(skipped.ok, true)
+  assert.equal(skipped.mode, 'skipped')
+  assert.deepEqual(skipped.modelAudit, audit, 'skipped result still accounts for the assessment call')
+  assert.deepEqual(skipped.modelPolicy, policy)
+  const budget = await h.run('bili_notes.run', { request: '第三个视频' })
+  assert.equal(budget.ok, false)
+  assert.equal(budget.error.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(budget.retryable, false)
+  assert.deepEqual(budget.modelAudit, audit)
+  assert.deepEqual(budget.modelPolicy, policy)
+  assert.deepEqual(budget.selfHeal, heal)
+  const drift = await h.run('bili_notes.run', { request: '第四个视频' })
+  assert.equal(drift.ok, false)
+  assert.equal(drift.error.code, 'AUTHORIZED_ROUTE_CHANGED')
+  assert.equal(drift.retryable, false)
+  assert.deepEqual(drift.modelAudit, audit)
+  assert.equal(drift.modelPolicy, undefined, 'old lease has no refreshed authorization for a rejected run')
+  assert.equal(seen.length, 4)
 })

@@ -110,6 +110,15 @@ import {
   editorialTeamCapability as editorialTeamCapabilityOf,
 } from './editorial.js'
 import {
+  AUTHORIZED_ROUTE_CHANGED,
+  EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED,
+  createModelPolicyLease,
+  verifyModelPolicyLease,
+  recordModelCall,
+  recordModelPolicyEvent,
+  sanitizeModelUsage,
+} from './model-policy.js'
+import {
   editorialFingerprint,
   findAssessment,
   listAssessments,
@@ -117,7 +126,6 @@ import {
 } from './editorial-store.js'
 import {
   classifyModelFailure,
-  lowerEffortRoute,
   repairDraftEvidence,
   createModelCircuitBreaker,
   saveEditorialDraft,
@@ -1754,7 +1762,6 @@ export function createOrchestrator(options = {}) {
     }
     return breaker
   }
-  const effortListCache = new Map()
 
   // Short-TTL cache for fetched source material so a retry of the same video
   // re-uses already downloaded metadata, subtitles, danmaku and comments.
@@ -1950,7 +1957,15 @@ export function createOrchestrator(options = {}) {
     }
   }
 
-  async function executeEditorial({ request, intent, ctx, templateId = null, signal = null }) {
+  async function executeEditorial({ request, intent, ctx, templateId = null, signal = null, modelPolicyLease = null }) {
+    const policyGuard = verifyModelPolicyLease(modelPolicyLease, config, ctx)
+    if (!policyGuard.ok) {
+      recordModelPolicyEvent(store.paths, { kind: 'authorized-route-changed', actor: 'runtime', operation: 'run', expectedDigest: modelPolicyLease?.digest ?? null, actualDigest: policyGuard.digest ?? null, persisted: false })
+      return fail(AUTHORIZED_ROUTE_CHANGED, policyGuard.message, { retryable: false, provider: null, model: null, tier: editorialTierOf(editorialSettingsOf(config)), nothingWritten: true })
+    }
+    const runId = sha256(String(now().getTime()) + '|' + Math.random()).slice(0, 16)
+    const callRecords = []
+    let runModelCalls = 0
     const settings = editorialSettingsOf(config)
     const runtime = settings.runtime
     const tier = editorialTierOf(settings)
@@ -1974,7 +1989,7 @@ export function createOrchestrator(options = {}) {
       }
       const resolved = await resolveStageRouteCached(ctx, settings[stage].model, stage, signal)
       if (!resolved.ok) {
-        const notice = label + '模型当前不可用（不是视频不值得）：' + resolved.message + ' [提供方 ' + String(resolved.provider ?? '未配置') + ' / 模型 ' + String(resolved.model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”记录；请用 bili_notes.settings 查看可用模型/推理等级并调整这一阶段的配置（或由用户在设置页修改）。'
+        const notice = label + '模型当前不可用（不是视频不值得）：' + resolved.message + ' [提供方 ' + String(resolved.provider ?? '未配置') + ' / 模型 ' + String(resolved.model ?? '未配置') + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”记录；模型、思考强度与备用策略只能由用户在设置页修改；Agent 可只读查看可用目录并如实报告，不得自行调整或换模型。'
         return fail('EDITORIAL_MODEL_UNAVAILABLE', label + '模型当前不可用：' + resolved.message, {
           capabilities: baseCaps, warnings, provider: resolved.provider ?? null, model: resolved.model ?? null,
           retryable: resolved.code === 'EDITORIAL_MODEL_UNAVAILABLE' || resolved.code === 'EDITORIAL_CATALOG_UNAVAILABLE',
@@ -2018,6 +2033,21 @@ export function createOrchestrator(options = {}) {
       stages,
     }
     const assessmentMeta = stages.assessment ?? primaryMeta
+    let assessmentActual = assessmentMeta
+    function modelAuditView() {
+      return {
+        runId, policyDigest: modelPolicyLease.digest,
+        budget: {
+          runUsed: runModelCalls, runLimit: runtime.maxModelCallsPerRun,
+          batchUsed: Number.isInteger(modelPolicyLease?.budget?.used) ? modelPolicyLease.budget.used : null,
+          batchLimit: Number.isInteger(modelPolicyLease?.budget?.maxCalls) ? modelPolicyLease.budget.maxCalls : runtime.maxModelCallsPerBatch,
+        },
+        calls: callRecords.map((row) => ({ ...row })),
+      }
+    }
+    function modelPolicyView() {
+      return { digest: modelPolicyLease.digest, fallbackEnabled: runtime.fallbackEnabled === true, assessment: profiles.assessment, synthesis: profiles.synthesis }
+    }
     const cacheProfiles = {
       assessment: assessmentMeta.profileFingerprint,
       ...(stages.synthesis ? { synthesis: stages.synthesis.profileFingerprint } : {}),
@@ -2031,12 +2061,13 @@ export function createOrchestrator(options = {}) {
       const label = stageLabels[stageKey] ?? '编辑'
       const isUnavailable = code === 'EDITORIAL_MODEL_UNAVAILABLE' || code === 'EDITORIAL_TEAM_UNAVAILABLE'
       const isValidation = code === 'EDITORIAL_OUTPUT_INVALID'
+      const isPolicyStop = code === AUTHORIZED_ROUTE_CHANGED || code === EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED
       const lead = isValidation
         ? label + '输出未通过编辑校验（不是视频不值得）'
         : (isUnavailable ? label + '模型当前不可用（不是视频不值得）' : label + '模型调用失败（不是视频不值得）')
       const effort = result?.reasoningEffort ?? meta?.reasoningEffort ?? '模型默认'
       const collaboration = meta?.teamCollaboration === true ? '团队协作' : '直连'
-      return lead + '：' + detail + ' [提供方 ' + String(result?.provider ?? meta?.provider ?? '未配置') + ' / 模型 ' + String(result?.model ?? meta?.model ?? '未配置') + ' / 推理等级 ' + String(effort) + ' / ' + collaboration + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”负面记录；内容没有被判定为低价值。' + (isValidation ? '请查看下面的具体校验错误定位问题；' : '') + '可稍后直接重试。'
+      return lead + '：' + detail + ' [提供方 ' + String(result?.provider ?? meta?.provider ?? '未配置') + ' / 模型 ' + String(result?.model ?? meta?.model ?? '未配置') + ' / 推理等级 ' + String(effort) + ' / ' + collaboration + ' / 档位 ' + tier + ']。本次未生成笔记、快照或原片备份，也未写入“未收录”负面记录；内容没有被判定为低价值。' + (isPolicyStop ? '本次不会改用其他模型或提高预算；请用户核对模型授权与调用预算后再继续。' : ((isValidation ? '请查看下面的具体校验错误定位问题；' : '') + '可稍后直接重试。'))
     }
 
     async function askJson({
@@ -2050,7 +2081,8 @@ export function createOrchestrator(options = {}) {
         route: { ...meta.route },
         profileFingerprint: meta.profileFingerprint,
       }]
-      for (const fb of runtime.fallbackModels ?? []) {
+      // A saved fallback list is dormant unless the human explicitly enabled it.
+      for (const fb of (runtime.fallbackEnabled === true ? runtime.fallbackModels ?? [] : [])) {
         try {
           const resolved = await resolveStageRouteCached(ctx, fb, modelStage, signal)
           if (resolved.ok && !candidates.some((c) => routeKey(c.route) === routeKey(resolved.route))) {
@@ -2075,10 +2107,11 @@ export function createOrchestrator(options = {}) {
       // Never start another transport retry once the stage has already spent
       // 1.5x its single-call timeout budget: keeps worst-case bounded.
       const canStartRetry = () => !signal?.aborted && Date.now() - startedWallMs < timeoutMs * 1.5
-      const healStats = { retries: 0, routeSwitches: 0, effortSteps: 0, quoteRepairs: 0, quoteDrops: 0 }
+      const healStats = { retries: 0, routeSwitches: 0, effortSteps: 0, quoteRepairs: 0, quoteDrops: 0, modelCalls: 0, fallbackEnabled: runtime.fallbackEnabled === true, routeHistory: [] }
 
       function buildFailure(fields, retryableOverride) {
         const failed = {
+          ok: false,
           ...fields,
           provider: fields.provider ?? currentRoute.provider ?? meta.provider,
           model: fields.model ?? currentRoute.model ?? meta.model,
@@ -2125,6 +2158,14 @@ export function createOrchestrator(options = {}) {
         if (signal?.aborted) {
           return buildFailure({ code: 'EDITORIAL_MODEL_ABORTED', message: stage + '模型调用已取消。', requestSent: false }, false)
         }
+        const leaseCheck = verifyModelPolicyLease(modelPolicyLease, config, ctx)
+        if (!leaseCheck.ok) {
+          recordModelPolicyEvent(store.paths, {
+            kind: 'authorized-route-changed', actor: 'runtime', operation: 'model-call', runId,
+            stage: modelStage, expectedDigest: modelPolicyLease?.digest ?? null, actualDigest: leaseCheck.digest ?? null, persisted: false,
+          })
+          return buildFailure({ code: AUTHORIZED_ROUTE_CHANGED, message: leaseCheck.message, retryable: false, requestSent: false }, false)
+        }
         if (!breaker.canUse(currentRoute, modelStage)) {
           const nextIdx = findUsableCandidate(true)
           if (nextIdx >= 0) {
@@ -2137,7 +2178,23 @@ export function createOrchestrator(options = {}) {
             }, true)
           }
         }
+        const batchUsed = Number.isInteger(modelPolicyLease?.budget?.used) ? modelPolicyLease.budget.used : 0
+        const batchMax = Number.isInteger(modelPolicyLease?.budget?.maxCalls) ? modelPolicyLease.budget.maxCalls : runtime.maxModelCallsPerBatch
+        const budgetHit = runModelCalls >= runtime.maxModelCallsPerRun ? 'run' : (batchUsed >= batchMax ? 'batch' : null)
+        if (budgetHit) {
+          const limit = budgetHit === 'run' ? runtime.maxModelCallsPerRun : batchMax
+          const used = budgetHit === 'run' ? runModelCalls : batchUsed
+          return buildFailure({
+            code: EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED, retryable: false, requestSent: false,
+            budget: { scope: budgetHit, limit, used, runUsed: runModelCalls, batchUsed },
+            message: (budgetHit === 'run' ? '本条笔记' : '本批任务') + '的模型调用预算已用完（' + used + ' / ' + limit + ' 次），已停止调用并暂停，不会自动改用其他模型或提高预算。请用户核对模型配置和预算后决定是否继续。',
+          }, false)
+        }
 
+        // Reserve before dispatch so concurrent runs sharing a batch lease cannot overspend.
+        runModelCalls += 1
+        if (modelPolicyLease?.budget) modelPolicyLease.budget.used += 1
+        const callStartedMs = Date.now()
         const called = await callEditorialModel(ctx, {
           system,
           prompt: currentPrompt,
@@ -2148,6 +2205,26 @@ export function createOrchestrator(options = {}) {
           teamCollaboration: false,
           ...(signal ? { signal } : {}),
         })
+        if (called.requestSent !== true) {
+          runModelCalls = Math.max(0, runModelCalls - 1)
+          if (modelPolicyLease?.budget) modelPolicyLease.budget.used = Math.max(0, modelPolicyLease.budget.used - 1)
+        } else {
+          const durationMs = Math.max(0, Date.now() - callStartedMs)
+          healStats.modelCalls += 1
+          const callAudit = {
+            kind: 'model-call', runId, policyDigest: modelPolicyLease.digest, bvid: bvid ?? null,
+            stage: modelStage, attempt: healStats.modelCalls,
+            provider: currentRoute.provider, model: currentRoute.model, reasoningEffort: currentRoute.reasoningEffort ?? null,
+            plannedProvider: meta.route?.provider ?? null, plannedModel: meta.route?.model ?? null,
+            fallback: activeIdx > 0, routeSwitches: healStats.routeSwitches,
+            requestSent: true, ok: called.ok === true, code: called.ok === true ? null : String(called.code ?? 'EDITORIAL_MODEL_FAILED'),
+            ...(Number.isFinite(Number(called.httpStatus)) ? { httpStatus: Number(called.httpStatus) } : {}),
+            durationMs, usage: sanitizeModelUsage(called.usage),
+          }
+          callRecords.push(callAudit)
+          healStats.routeHistory.push({ provider: callAudit.provider, model: callAudit.model, reasoningEffort: callAudit.reasoningEffort, stage: modelStage, fallback: callAudit.fallback, ok: callAudit.ok, durationMs })
+          recordModelCall(store.paths, callAudit)
+        }
 
         if (!called.ok) {
           const cls = classifyModelFailure(called)
@@ -2160,6 +2237,11 @@ export function createOrchestrator(options = {}) {
             routeSource: meta.source,
           }
           if (cls.kind === 'aborted') {
+            return buildFailure(failureFields, false)
+          }
+          if (cls.kind === 'effort_unsupported') {
+            // Never silently remove or lower an authorized effort to make a call fit.
+            await persistDraft(called.code, called.message, [called.message])
             return buildFailure(failureFields, false)
           }
           if (cls.kind === 'content_safety') {
@@ -2175,8 +2257,9 @@ export function createOrchestrator(options = {}) {
             return buildFailure(failureFields, true)
           }
 
-          // Transient same-route retry (with backoff, optional effort step-down,
-          // and switching to an untried fallback route when the current one keeps failing).
+          // Bounded transient retry on the SAME authorized route and effort.
+          // No silent effort step-down. A switch is possible only when the user
+          // explicitly enabled fallbackEnabled and included another route.
           if (cls.retrySameRoute && transportLeft > 0 && canStartRetry()) {
             transportLeft -= 1
             healStats.retries += 1
@@ -2188,18 +2271,6 @@ export function createOrchestrator(options = {}) {
               switchCandidate(nextIdx)
             }
             if (waitMs > 0) await sleepWithSignal(waitMs, signal)
-            if (cls.lowerEffort) {
-              if (cls.kind === 'effort_unsupported') {
-                currentRoute = { provider: currentRoute.provider, model: currentRoute.model }
-                healStats.effortSteps += 1
-              } else {
-                const lowered = await lowerEffortRoute(ctx, currentRoute, { signal, cache: effortListCache })
-                if (lowered) {
-                  currentRoute = lowered
-                  healStats.effortSteps += 1
-                }
-              }
-            }
             continue
           }
 
@@ -2578,7 +2649,16 @@ export function createOrchestrator(options = {}) {
         },
       })
       if (!answer.ok) {
-        return { ...answer, warnings, retryable: answer.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && answer.code !== 'EDITORIAL_MODEL_ABORTED' }
+        return { ...answer, warnings, modelAudit: modelAuditView(), modelPolicy: modelPolicyView(), retryable: answer.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && answer.code !== 'EDITORIAL_MODEL_ABORTED' && answer.code !== AUTHORIZED_ROUTE_CHANGED && answer.code !== EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED }
+      }
+      // The actual route can be the explicitly enabled fallback, not the planned primary.
+      assessmentActual = {
+        ...assessmentMeta,
+        provider: answer.provider ?? assessmentMeta.provider,
+        model: answer.model ?? assessmentMeta.model,
+        reasoningEffort: answer.reasoningEffort ?? null,
+        profileFingerprint: answer.profileFingerprint ?? assessmentMeta.profileFingerprint,
+        ...(answer.selfHeal ? { selfHeal: answer.selfHeal } : {}),
       }
       if (answer.value.insufficient) {
         const record = {
@@ -2594,20 +2674,22 @@ export function createOrchestrator(options = {}) {
           rubricVersion: EDITORIAL_POLICY_VERSION,
           policyVersion: EDITORIAL_POLICY_VERSION,
           tier,
-          provider: assessmentMeta.provider,
-          model: assessmentMeta.model,
-          reasoningEffort: assessmentMeta.reasoningEffort ?? null,
+          provider: assessmentActual.provider,
+          model: assessmentActual.model,
+          reasoningEffort: assessmentActual.reasoningEffort ?? null,
           teamCollaboration: assessmentMeta.teamCollaboration === true,
           templateHash: assessmentMeta.templateHash,
-          profileFingerprint: assessmentMeta.profileFingerprint,
+          profileFingerprint: assessmentActual.profileFingerprint,
           fingerprint,
           reasonCode: 'MODEL_INSUFFICIENT_MATERIAL',
         }
         const written = await runSerialized(() => recordAssessment(store.paths, record, { now }))
         if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
         return skipResult(written.ok ? written.record : record, {
-          usedModel: { provider, model },
+          usedModel: { provider: assessmentActual.provider, model: assessmentActual.model },
           ...(researchSummary ? { research: researchSummary } : {}),
+          modelAudit: modelAuditView(),
+          modelPolicy: modelPolicyView(),
         })
       }
       assessment = answer.value.assessment
@@ -2624,20 +2706,22 @@ export function createOrchestrator(options = {}) {
           rubricVersion: assessment.rubricVersion,
           policyVersion: EDITORIAL_POLICY_VERSION,
           tier,
-          provider: assessmentMeta.provider,
-          model: assessmentMeta.model,
-          reasoningEffort: assessmentMeta.reasoningEffort ?? null,
+          provider: assessmentActual.provider,
+          model: assessmentActual.model,
+          reasoningEffort: assessmentActual.reasoningEffort ?? null,
           teamCollaboration: assessmentMeta.teamCollaboration === true,
           templateHash: assessmentMeta.templateHash,
-          profileFingerprint: assessmentMeta.profileFingerprint,
+          profileFingerprint: assessmentActual.profileFingerprint,
           fingerprint,
           reasonCode: 'BELOW_THRESHOLD',
         }
         const written = await runSerialized(() => recordAssessment(store.paths, record, { now }))
         if (!written.ok) addWarning(warnings, 'ASSESSMENT_RECORD_FAILED')
         return skipResult(written.ok ? written.record : record, {
-          usedModel: { provider, model },
+          usedModel: { provider: assessmentActual.provider, model: assessmentActual.model },
           ...(researchSummary ? { research: researchSummary } : {}),
+          modelAudit: modelAuditView(),
+          modelPolicy: modelPolicyView(),
         })
       }
     }
@@ -2750,7 +2834,7 @@ export function createOrchestrator(options = {}) {
         return mapped
       },
     })
-    if (!synthAnswer.ok) return { ...synthAnswer, warnings, retryable: true }
+    if (!synthAnswer.ok) return { ...synthAnswer, warnings, modelAudit: modelAuditView(), modelPolicy: modelPolicyView(), retryable: synthAnswer.retryable === true }
     const draft = synthAnswer.value
     const citedExternalRefs = draft.references.filter((row) => row.kind === 'external' && typeof row.sourceUrl === 'string' && row.sourceUrl)
     const citedExternalUrls = new Set(citedExternalRefs.map((row) => row.sourceUrl))
@@ -3005,12 +3089,12 @@ export function createOrchestrator(options = {}) {
       rubricVersion: EDITORIAL_POLICY_VERSION,
       policyVersion: EDITORIAL_POLICY_VERSION,
       tier,
-      provider: assessmentMeta.provider,
-      model: assessmentMeta.model,
-      reasoningEffort: assessmentMeta.reasoningEffort ?? null,
+      provider: assessmentActual.provider,
+      model: assessmentActual.model,
+      reasoningEffort: assessmentActual.reasoningEffort ?? null,
       teamCollaboration: assessmentMeta.teamCollaboration === true,
       templateHash: assessmentMeta.templateHash,
-      profileFingerprint: assessmentMeta.profileFingerprint,
+      profileFingerprint: assessmentActual.profileFingerprint,
       fingerprint,
       reasonCode: 'INCLUDED',
       noteId: finalNote.id,
@@ -3030,6 +3114,8 @@ export function createOrchestrator(options = {}) {
       teamCollaboration: primaryMeta.teamCollaboration === true,
       profileFingerprint: synthAnswer.profileFingerprint ?? primaryMeta.profileFingerprint,
       ...(synthAnswer.selfHeal ? { selfHeal: synthAnswer.selfHeal } : {}),
+      modelPolicy: modelPolicyView(),
+      modelAudit: modelAuditView(),
       modelProfiles: profiles,
       noteId: finalNote.id,
       notePath: saved.jsonPath,
@@ -3051,9 +3137,11 @@ export function createOrchestrator(options = {}) {
       synthesis: {
         enabled: settings.synthesis.enabled === true,
         tier,
-        provider,
-        model,
-        reasoningEffort: stages.synthesis?.reasoningEffort ?? null,
+        provider: synthAnswer.provider ?? provider,
+        model: synthAnswer.model ?? model,
+        reasoningEffort: synthAnswer.reasoningEffort ?? stages.synthesis?.reasoningEffort ?? null,
+        configuredProvider: provider,
+        configuredModel: model,
         teamCollaboration: stages.synthesis?.teamCollaboration === true,
         templateHash: stages.synthesis?.templateHash ?? null,
         profileFingerprint: stages.synthesis?.profileFingerprint ?? null,
@@ -4227,8 +4315,11 @@ export function createOrchestrator(options = {}) {
       overview,
       claims,
       signal = null,
+      modelPolicyLease = null,
     } = {}) {
       const ctx = { ...baseCtx, ...(isPlainObject(runCtx) ? runCtx : {}) }
+      // Manual runs get a fresh single-route lease; a poll batch passes one shared lease.
+      const activeModelPolicyLease = isPlainObject(modelPolicyLease) ? modelPolicyLease : createModelPolicyLease(config, ctx)
       const normalized = normalizeRequest(request)
       if (!normalized) {
         return fail('REQUEST_REQUIRED', 'bili_notes.run needs a one-sentence request')
@@ -4320,6 +4411,7 @@ export function createOrchestrator(options = {}) {
               ctx,
               templateId: normalizedTemplateId,
               signal,
+              modelPolicyLease: activeModelPolicyLease,
             })
           } catch (cause) {
             return fail('PIPELINE_FAILED', String(cause?.message ?? cause))
@@ -4355,6 +4447,11 @@ export function createOrchestrator(options = {}) {
           return fail('PIPELINE_FAILED', String(cause?.message ?? cause))
         }
       })
+    },
+
+    /** Freeze the user-authorized model policy for one poll batch. */
+    modelPolicyLease() {
+      return createModelPolicyLease(config, baseCtx)
     },
 
     /** Last snapshot summary recorded for one note (used by poll/rule tools). */

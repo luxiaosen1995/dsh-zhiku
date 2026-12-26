@@ -21,6 +21,7 @@
 
 import { safeJsonRead, safeJsonWrite } from './contracts.js'
 import { stopCodeOf, stopDelayMs } from './error-codes.js'
+import { AUTHORIZED_ROUTE_CHANGED, EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED } from './model-policy.js'
 
 // Re-exported so existing callers keep one import site for the stop vocabulary.
 export { WATCH_STOP_CODES } from './error-codes.js'
@@ -2130,6 +2131,9 @@ export function createWatch(options = {}) {
       return invalid('INVALID_CONCURRENCY', 'concurrency 必须是 1 到 8 的整数')
     }
     const concurrency = effectiveConcurrency
+    // One human-authorized policy lease covers the entire poll batch. Every
+    // model call checks it, and the shared budget counts dispatched calls.
+    const modelPolicyLease = typeof orchestrator?.modelPolicyLease === 'function' ? orchestrator.modelPolicyLease() : null
     const forceRetry = options.forceRetry === true
 
     const startedDate = nowDate()
@@ -2393,7 +2397,7 @@ export function createWatch(options = {}) {
               }
               failedInFolder += 1
               failed.push({ bvid, code, message })
-              const fatalConfigCode = !demoResult && (code === 'EDITORIAL_MODEL_UNAVAILABLE' || code === 'EDITORIAL_TEAM_UNAVAILABLE' || code === 'EDITORIAL_TEMPLATE_INVALID') ? code : null
+              const fatalConfigCode = !demoResult && (code === 'EDITORIAL_MODEL_UNAVAILABLE' || code === 'EDITORIAL_TEAM_UNAVAILABLE' || code === 'EDITORIAL_TEMPLATE_INVALID' || code === AUTHORIZED_ROUTE_CHANGED || code === EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED) ? code : null
               const stop = demoResult || fatalConfigCode ? null : stopCodeOf(result)
               if (fatalConfigCode) {
                 stoppedBy = fatalConfigCode
@@ -2427,6 +2431,7 @@ export function createWatch(options = {}) {
                 request: entry.bvid,
                 allowDemo: false,
                 ...(signal ? { signal } : {}),
+                ...(modelPolicyLease ? { modelPolicyLease } : {}),
               }))
               .catch((cause) => ({
                 ok: false,

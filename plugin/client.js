@@ -1865,7 +1865,7 @@ window.__ModuleLoader__.load({
       aiEffortFollowHostCurrent: '跟随宿主当前等级', aiEffortFollowHostNamed: '跟随宿主当前等级（{effort}）',
       aiReasoningHelp: '跟随宿主时，判断与成文都沿用宿主当前选择的思考等级；只有选择自定义模型后才能指定思考强度。',
       aiSaveModel: '保存模型设置', aiSaving: '正在保存…', aiModelSaved: '模型设置已保存', aiModelSaveFailed: '保存模型设置失败，原设置未变。', aiChooseModel: '请先选择有可用模型的提供方和模型。',
-      rtSetTitle: '批处理并发与备用模型', rtSetConcurrencyName: '默认并发数', rtSetConcurrencyDesc: '同一收藏夹内同时生成笔记的数量（1–8），保存后立即生效，不修改模型。', rtSetConcurrencyInvalid: '并发数需为 1–8 的整数。', rtSetFallbackName: '兜底备用模型', rtSetFallbackDesc: '主模型持续超时、限流或内容安全拒答时，按顺序切换备用模型继续生成；不修改保存的主模型。最多 4 个，留空则不切换其它模型。', rtSetAddFallback: '添加备用模型', rtSetRemoveFallback: '移除', rtSetEffortFollow: '模型默认思考', rtSetProviderLabel: '备用模型提供方', rtSetModelLabel: '备用模型', rtSetEffortLabel: '备用模型思考等级', rtSetSave: '保存', rtSetSaving: '正在保存…', rtSetSaved: '已保存', rtSetSaveFailed: '保存失败，请重试', rtSetNeedModel: '请为每条备用模型选择提供方和模型。',
+      rtSetTitle: '批处理并发与备用模型', rtSetConcurrencyName: '默认并发数', rtSetConcurrencyDesc: '同一收藏夹内同时生成笔记的数量（1–8），保存后立即生效，不修改模型。', rtSetConcurrencyInvalid: '并发数需为 1–8 的整数。', rtSetFallbackName: '兜底备用模型（默认关闭）', rtSetFallbackEnabledLabel: '允许主模型失败时自动切换备用模型', rtSetFallbackDesc: '默认关闭，仅由用户在这里显式勾选并保存后生效。开启后，主模型超时、限流或内容安全拒答时才按顺序尝试列表中的模型；不会修改主模型。最多 4 个，关闭或留空时不切换其它模型。', rtSetAddFallback: '添加备用模型', rtSetRemoveFallback: '移除', rtSetEffortFollow: '模型默认思考', rtSetProviderLabel: '备用模型提供方', rtSetModelLabel: '备用模型', rtSetEffortLabel: '备用模型思考等级', rtSetSave: '保存', rtSetSaving: '正在保存…', rtSetSaved: '已保存', rtSetSaveFailed: '保存失败，请重试', rtSetNeedModel: '请为每条备用模型选择提供方和模型。',
       aiTeamHeading: '团队协作（由宿主运行）', aiTeamToggle: '允许该功能使用团队协作', aiTeamAvailableNote: '当前宿主报告团队协作可用；开启后由宿主在任务工作区内运行子任务。',
       aiTeamUnavailable: '当前宿主不可用：{reason}。开关已禁用，不能在这里开启。', aiTeamReasonFallback: '未报告可用的团队运行入口',
       aiTeamSavedInactive: '配置里仍保留开启值，但当前宿主不会运行团队协作，界面不将其显示为已启用。',
@@ -3388,7 +3388,7 @@ window.__ModuleLoader__.load({
       aiEffortFollowHostCurrent: 'Inherit host’s current effort', aiEffortFollowHostNamed: 'Inherit host’s current effort ({effort})',
       aiReasoningHelp: 'On host default, both assessment and synthesis inherit the host’s current reasoning effort. An explicit effort can be chosen only with a custom model.',
       aiSaveModel: 'Save model settings', aiSaving: 'Saving…', aiModelSaved: 'Model settings saved', aiModelSaveFailed: 'Could not save model settings; the previous settings are unchanged.', aiChooseModel: 'Choose a provider and a model it offers first.',
-      rtSetTitle: 'Batch concurrency & fallback models', rtSetConcurrencyName: 'Default concurrency', rtSetConcurrencyDesc: 'How many videos in one folder are turned into notes at once (1–8). Takes effect immediately without changing model settings.', rtSetConcurrencyInvalid: 'Concurrency must be a whole number from 1 to 8.', rtSetFallbackName: 'Fallback models', rtSetFallbackDesc: 'When the primary model keeps timing out, is rate-limited, or refuses for content safety, switch to these models in order. Saved main model settings stay unchanged. Up to 4; empty means no model switch.', rtSetAddFallback: 'Add fallback model', rtSetRemoveFallback: 'Remove', rtSetEffortFollow: 'Model default effort', rtSetProviderLabel: 'Fallback provider', rtSetModelLabel: 'Fallback model', rtSetEffortLabel: 'Fallback effort', rtSetSave: 'Save', rtSetSaving: 'Saving…', rtSetSaved: 'Saved', rtSetSaveFailed: 'Save failed, please retry', rtSetNeedModel: 'Choose a provider and model for every fallback row.',
+      rtSetTitle: 'Batch concurrency & fallback models', rtSetConcurrencyName: 'Default concurrency', rtSetConcurrencyDesc: 'How many videos in one folder are turned into notes at once (1–8). Takes effect immediately without changing model settings.', rtSetConcurrencyInvalid: 'Concurrency must be a whole number from 1 to 8.', rtSetFallbackName: 'Fallback models (off by default)', rtSetFallbackEnabledLabel: 'Allow automatic fallback when the primary model fails', rtSetFallbackDesc: 'Off by default. It works only after the user explicitly ticks this option here and saves. When enabled, these models are tried in order only after timeout, rate limiting, or a content-safety refusal; the saved main model is never changed. Up to 4; when disabled or empty no other model is called.', rtSetAddFallback: 'Add fallback model', rtSetRemoveFallback: 'Remove', rtSetEffortFollow: 'Model default effort', rtSetProviderLabel: 'Fallback provider', rtSetModelLabel: 'Fallback model', rtSetEffortLabel: 'Fallback effort', rtSetSave: 'Save', rtSetSaving: 'Saving…', rtSetSaved: 'Saved', rtSetSaveFailed: 'Save failed, please retry', rtSetNeedModel: 'Choose a provider and model for every fallback row.',
       aiTeamHeading: 'Team collaboration (run by the host)', aiTeamToggle: 'Allow team collaboration for this feature', aiTeamAvailableNote: 'This host reports team collaboration as available. When enabled, the host runs subtasks inside the task workspace.',
       aiTeamUnavailable: 'Unavailable on this host: {reason}. The switch is disabled and cannot be turned on here.', aiTeamReasonFallback: 'no safe team runner was reported',
       aiTeamSavedInactive: 'The stored configuration still says on, but this host cannot run team collaboration; the UI does not show it as enabled.',
@@ -20969,6 +20969,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
       const [providers, setProviders] = useState([])
       const [concDraft, setConcDraft] = useState(String(initConc))
       const [rows, setRows] = useState(() => Array.isArray(initRt.fallbackModels) ? initRt.fallbackModels.map((r) => ({ provider: toText(r.provider, ''), model: toText(r.model, ''), effort: toText(r.reasoningEffort, '') })) : [])
+      const [fallbackEnabledDraft, setFallbackEnabledDraft] = useState(initRt.fallbackEnabled === true)
       const [concBusy, setConcBusy] = useState(false)
       const [fbBusy, setFbBusy] = useState(false)
       const [concError, setConcError] = useState('')
@@ -20985,6 +20986,7 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
           const rt = isObject(res.settings) && isObject(res.settings.runtime) ? res.settings.runtime : null
           if (rt) {
             if (Number.isInteger(rt.concurrency)) setConcDraft(String(rt.concurrency))
+            setFallbackEnabledDraft(rt.fallbackEnabled === true)
             if (Array.isArray(rt.fallbackModels)) setRows(rt.fallbackModels.map((r) => ({ provider: toText(r.provider, ''), model: toText(r.model, ''), effort: toText(r.reasoningEffort, '') })))
           }
           setProviders(aiProvidersOf(res))
@@ -21041,9 +21043,10 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
         const payloadRows = rows.map((r) => (r.effort ? { provider: r.provider, model: r.model, reasoningEffort: r.effort } : { provider: r.provider, model: r.model }))
         setFbBusy(true); setFbError(''); setFbOk(false)
         try {
-          const res = await Promise.resolve(api('set_settings', { editorial: { runtime: { fallbackModels: payloadRows } } }))
+          const res = await Promise.resolve(api('set_settings', { editorial: { runtime: { fallbackModels: payloadRows, fallbackEnabled: fallbackEnabledDraft === true } } }))
           const rt = rtOf(res)
           if (!rt || res.ok === false) { setFbError(errText(res, t('rtSetSaveFailed'))); return }
+          if (typeof rt.fallbackEnabled === 'boolean') setFallbackEnabledDraft(rt.fallbackEnabled)
           if (Array.isArray(rt.fallbackModels)) setRows(rt.fallbackModels.map((r) => ({ provider: toText(r.provider, ''), model: toText(r.model, ''), effort: toText(r.reasoningEffort, '') })))
           setFbOk(true)
         } catch (err) { setFbError(aiErrorText(err, t, t('rtSetSaveFailed'))) } finally { setFbBusy(false) }
@@ -21094,6 +21097,10 @@ className:"bn-lib-empty-title"},e("pbiLibEmptyTitle")),h("p",{className:"bn-lib-
           concError ? h('p', { className: 'bn-set-inline-error', role: 'alert', 'data-runtime-concurrency-error': 'true' }, concError) : null,
           h('div', { className: 'bn-ai-head', style: { marginTop: 10 } }, h('span', null, t('rtSetFallbackName'))),
           h('p', { className: 'bn-ai-note' }, t('rtSetFallbackDesc')),
+          h('label', { className: 'bn-ai-field', style: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 } },
+            h('input', { type: 'checkbox', checked: fallbackEnabledDraft === true, style: { width: 24, height: 24, minWidth: 24, flex: '0 0 24px', margin: 0, cursor: 'pointer' }, 'data-setting': 'runtimeFallbackEnabled', 'aria-label': t('rtSetFallbackEnabledLabel'), disabled: fbBusy, onChange: (e) => { setFallbackEnabledDraft(Boolean(e.target.checked)); setFbOk(false); setFbError('') } }),
+            h('span', null, t('rtSetFallbackEnabledLabel'))
+          ),
           rows.map((r, i) => renderRow(r, i)),
           h('div', { className: 'bn-ai-actions', style: { marginTop: 8 } },
             h('button', { type: 'button', className: 'bn-pg-btn', 'data-setting': 'runtimeFallbackAdd', disabled: fbBusy || rows.length >= 4, onClick: addRow }, t('rtSetAddFallback')),

@@ -2,7 +2,9 @@
 
 把 B 站收藏夹里的视频变成**可回查原片秒数的本地证据笔记**，也在 DeepSeek Harness（DSH）里整理你的收藏夹。一篇笔记可以整合同一视频的字幕或转写、弹幕、评论，以及联网档由模型自带搜索返回的外部网页引用。
 
-当前源码版本：**0.14.4**（本机构建，未推送、未发布）· 公开 Release 仍是 **0.14.0** · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 分发，不发布到 npm。
+当前源码版本：**0.14.5**（已推送 main、未发 Release；本机构建 0.14.5 已装入本机 desktop profile） · 公开 Release 仍是 **0.14.0** · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 分发，不发布到 npm。
+
+> **0.14.5 模型授权修复。** 模型路由、思考等级、阶段启用、团队开关、备用策略与调用/重试预算只由用户在设置页修改，Agent 的 `bili_notes.settings.update` 对这些字段一律返回 `MODEL_POLICY_USER_ONLY` 且不保存。手动运行和整轮轮询冻结授权摘要，运行中变化即停；不再自动降低思考等级或静默切备用。备用默认关闭，仅用户勾选「允许主模型失败时自动切换备用模型」并保存后生效。插件独立审计见第 5.1 节。
 
 完整介绍、真机截图、开发与验证说明见[项目主页](https://github.com/luxiaosen1995/dsh-zhiku#readme)。
 
@@ -69,7 +71,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 | `bili_notes.transcript_lookup` | 按视频与时间回查原话 |
 | `bili_notes.rule` / `bili_notes.conventions` / `bili_notes.skills` | 查看、预览或编辑轮询间隔与 1–99 上限的规则，以及约定与用户技能 |
 | `bili_notes.folders` / `bili_notes.catalog` | 已同步收藏夹、方向目录与可用能力 |
-| `bili_notes.settings` | `get` 读全部设置、宿主模型目录/真实支持的思考等级、判断/成文可用性与回退原因；`update` 经统一白名单/范围校验保存模型、思考强度、提示词、阈值、多信源档位、快照、阅读、同步间隔等；可编辑段保存到数据目录 `local/settings.json`，即时生效且不重载插件 |
+| `bili_notes.settings` | `get` 读全部设置、宿主模型目录/真实支持的思考等级、判断/成文可用性与回退原因；`update` 只保存非模型字段（提示词、阈值、多信源档位、快照、阅读、同步间隔等）。阶段启用、模型、思考等级、团队、备用策略及整个 `editorial.runtime` 仅用户可写；Agent 请求会整包拒绝并留审计；合法段保存到 `local/settings.json`，即时生效且不重载插件 |
 | `bili_notes.account` | `status` 看账号/写闸/授权；`write` 在用户已开启授权时走真实 `writeAction` 执行收藏夹、视频、关注、分组、稍后再看写入（含 `fav-move`/批量/幂等键），仍受写闸、串行队列、抖动、日志、读回保护；`journal`/`reconcile`/`rollback` 审计与回滚、`relation_groups` 读分组；未授权只如实拒绝，不能代开、代点或绕过 |
 | `bili_notes.library` | 经面板同一后端 dispatcher 管理资料库：读取/导出/编辑笔记、回收站、历史版本、重新套用模板、快照刷新与清理、bundle 导出导入、收藏夹同步/重复检查、账号状态与分组/本地资产读取、语音模型准备/取消/移除；按后端要求确认，action 白名单不含权限/凭据/设置/账号写入 |
 | `bili_notes.templates` | 查看与校验模板 |
@@ -95,16 +97,18 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 批量转笔记默认开启同收藏夹并发 3：抓取、模型调用与快照下载在锁外并行，只有写笔记/`kb.json`/评估记录/`watch-state.json` 进短提交锁串行（共享内存状态由主协调循环统一更新），`limit` 按在途预留不会超上限；同一 BVID 并发请求共享同一流水线，重试时复用 15 分钟内的成功材料缓存。
 
 自愈机制（无需外部 agent 写重试循环）：
-- **模型瞬时失败自动重试 + 思考降档**：超时、网络/5xx、空回复、max-tokens 截断、排队 406（`WaitingInLine`）默认额外重试 2 次（指数退避），超时/截断/空回复自动把本次重试的推理等级降一档（不改保存的设置）。单阶段耗时超过 1.5 倍单次超时后不再发起新瞬时重试，防重试失控。
-- **区分两类 406**：排队 406 退避重试；内容安全 406（如 `content safety`/`Session blocked`）不向同一模型重发原 prompt、不计入熔断，优先切换 `fallbackModels` 备用模型路由。
-- **熔断与备用模型链**：按 `阶段:provider/model` 统计连续上游故障（默认 3 次熔断 180 秒，半开恢复）。配了 `fallbackModels` 后主模型熔断/限流/内容安全拒答自动运行期切换备用路由继续跑，**不改持久化主模型设置、不重载插件**。
+- **模型瞬时失败有限重试，不降档**：超时、网络/5xx、空回复、max-tokens 截断、排队 406（`WaitingInLine`）默认额外重试 2 次（指数退避），每次都在同一授权路由、同一思考等级上重试；不再自动降低推理等级，等级不受支持如实失败。单阶段耗时超过 1.5 倍单次超时后不再发起新瞬时重试。每次实际发出的请求（含失败）都计入运行预算并写审计。
+- **区分两类 406**：排队 406 退避重试；内容安全 406（如 `content safety`/`Session blocked`）不向同一模型重发原 prompt、不计入熔断。只有用户显式开启备用时才尝试备用候选，默认直接如实失败并保留草稿。
+- **熔断与用户显式开启的备用列表**：按 `阶段:provider/model` 统计连续上游故障（默认 3 次熔断 180 秒，半开恢复）。备用默认关闭，旧存盘有 `fallbackModels` 但缺 `fallbackEnabled:true` 也不会调用。仅用户在设置页勾选并保存后，主模型熔断/限流/内容安全拒答才按列表尝试备用；仍受同一租约、同一预算约束，不改持久化主模型、不重载插件。
+- **授权租约与硬预算**：每次手动 `run` 或整轮 `poll` 开始时冻结模型策略摘要（规范化阶段启用/路由/团队/备用/运行时预算及宿主当前选择）。每个真实请求发送前重新验证；任何字段或宿主选择变化即返回 `AUTHORIZED_ROUTE_CHANGED`、不派发下一请求，poll 整批暂停。单条默认最多 8 次、整批默认最多 200 次；预算在派发前预留，仅 `requestSent!==true` 时归还，触线返回 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED` 且不会自动换模型或加预算。
+- **独立审计**：数据根 `local/model-policy-audit.ndjson` 记录策略变更前后摘要、Agent 越权拒绝、租约漂移；`local/model-calls.ndjson` 每次真实模型请求一条，记录 `runId`、`policyDigest`、阶段、尝试、实际/规划提供方与模型、思考等级、`fallback`、`requestSent`、结果码/HTTP 状态、耗时和数值清洗后的 `usage`。不写提示词、凭据、原始响应或其他 usage 字段。审计写失败不抛入模型执行。该审计只覆盖知库自身编辑模型调用，不替代 DSH 宿主的用量账本。
 - **引文确定性修复与失败草稿**：弹幕/评论引文写歪时对齐到该 id 的真实原文 `row.text`（或反查正确 id），无法救回的多余社区旁证在该 claim 仍有 ≥1 条合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，绝不伪造引文或自动降 `tier`；最终失败的草稿落盘 `local/drafts/<bvid>.json`，下次成功自动清除。
 - **死信与强制重试**：硬失败（`retryable:false`）或连续 4 次软失败进入死信（`skips` 返回 `DEAD_LETTER`），普通轮询不再反复空耗预算；传 `forceRetry:true` 立即重跑，`dryRun:true` 同样可预览。
 - **取消即停且不记过**：`signal` 贯通到模型流和退避 sleep，`EDITORIAL_MODEL_ABORTED` 不写失败退避、不消耗 `limit`。
 
-`editorial.runtime` 既可使用设置页界面，也可用工具修改，二者均持久化到 `local/settings.json` 并即时生效（不重载插件）。设置页路径：「设置 → 笔记操作 → 判断与信源 → 批处理并发与备用模型」折叠卡：可直接修改默认并发数（1–8），或添加最多 4 条兜底备用模型（下拉选提供方/模型/思考等级，点保存后写盘并回读服务端结果）；保存失败时保留草稿并显示具体原因。
+`editorial.runtime` **只能由用户在设置页界面修改**，持久化到 `local/settings.json` 并即时生效（不重载插件）。设置页路径：「设置 → 笔记操作 → 判断与信源 → 批处理并发与备用模型」折叠卡：可改默认并发数（1–8），在“兜底备用模型（默认关闭）”中勾选「允许主模型失败时自动切换备用模型」后再增删最多 4 条备用模型（下拉选提供方/模型/思考等级，点保存后写盘并回读服务端结果）。只保存休眠列表不生效；用户勾选才启用，取消勾选保存即关闭。保存失败时保留草稿并显示具体原因；用户策略变更会记入审计。
 
-工具修改示例：`bili_notes.settings({action:'update', patch:{editorial:{runtime:{...}}}})`：
+Agent 写入该对象的任何字段都会整包失败且不保存：`bili_notes.settings({action:'update', patch:{editorial:{runtime:{concurrency:4}}}})` → `ok:false`、`MODEL_POLICY_USER_ONLY`、`requiresUser:true`，并追加 `model-policy-denied` 审计；混合合法非模型字段的请求也不会部分保存。用户可写字段如下：
 
 | 字段 | 默认 | 范围 | 说明 |
 |---|---|---|---|
@@ -114,9 +118,12 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 | `retryBackoffMs` | 3000 | 0–60000 | 瞬时失败基础退避毫秒 |
 | `circuitBreakerThreshold` | 3 | 0–10 | 连续上游故障熔断阈值（0 关闭） |
 | `circuitBreakerCooldownMs` | 180000 | 1000–600000 | 熔断冷却毫秒 |
-| `fallbackModels` | `[]` | 最多 4 项 | 备用路由 `[{provider, model, reasoningEffort?}]`，默认空则不换其它模型 |
+| `fallbackEnabled` | `false` | 布尔值 | 显式开启备用；缺省/false/非布尔 true 均按关闭归一化 |
+| `fallbackModels` | `[]` | 最多 4 项 | 备用路由 `[{provider, model, reasoningEffort?}]`；默认关闭时列表仅休眠保存 |
+| `maxModelCallsPerRun` | 8 | 1–32 | 单条笔记跨阶段及重试的硬调用上限 |
+| `maxModelCallsPerBatch` | 200 | 1–5000 | 整轮轮询共享的硬调用上限 |
 
-长批次示例（一次调用跑 30 分钟、并发 3，已配好备用模型时自动兜底）：
+长批次示例（一次调用跑 30 分钟、并发 3；每轮仍严格受批次预算约束，仅当用户已显式开启备用时才可能切换）：
 ```json
 { "folderIds": ["1754825275"], "concurrency": 3, "maxDurationMs": 1800000, "limit": 99 }
 ```
@@ -144,7 +151,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 
 
 - **全功能 Agent 工具化与禁 CUA（0.14.0 之后、已推送 main 的修复；尚未另发 Release）。** 复盘 一次本地问题会话（会话标识不公开）：勾选没问题；Agent 已用 `bili_notes.status/folders/rule` 读到已选收藏夹，失败点是宿主默认模型 `qwenwork/kimi-k3.2-flash` 不支持成文默认 `low` 导致 `EDITORIAL_MODEL_UNAVAILABLE`，而当时没有设置工具，旧指引也只禁止 CUA 查状态，于是它去点设置页。更早一轮还因没有账号写入工具而读凭据直连 B 站写接口。现在：
-  - `bili_notes.settings`：把 HTTP `set_settings` 的白名单与范围校验抽到共享 `settings-patch.js`，`get` 返回全部设置、`editorial.catalog` 的提供方/模型/`reasoning.efforts`、判断与成文 stages 可用性/实际模型/思考等级/`effortSource`；`update` 经同一校验持久化模型、思考强度、提示词、阈值、多信源 tier、快照、阅读、同步等全部设置，保存后重新计算能力。跟随宿主（`provider/model=null`）时两阶段继承宿主当前等级并忽略保存值；只有自定义显式等级才校验报错。
+  - `bili_notes.settings`：把 HTTP `set_settings` 的白名单与范围校验抽到共享 `settings-patch.js`，`get` 返回全部设置、`editorial.catalog` 的提供方/模型/`reasoning.efforts`、判断与成文 stages 可用性/实际模型/思考等级/`effortSource`；**0.14.5 已收紧：当前 `update` 只持久化获准的非模型字段（提示词、阈值、多信源 tier、快照、阅读、同步等）；模型、思考等级、阶段启用、团队、备用/调用预算只能由用户设置页写，Agent 请求返回 `MODEL_POLICY_USER_ONLY` 且不保存。** `get` 仍只读全部配置与能力。跟随宿主（`provider/model=null`）时两阶段继承宿主当前等级并忽略保存值；只有自定义显式等级才校验报错。
   - `bili_notes.account`：`status`、`accounts`（已保存账号，不含 Cookie）、`switch`/`logout`/`remove`（真实会话变更，均须顶层 `confirm:true` 且仅在用户明确要求时调用）、`write`（只调用注入的 `account.writeAction`，写授权未开时原样返回 `TOTAL_GATE_OFF` 等写闸拒绝，不代开、不绕过；仍经过串行队列、2–5 秒抖动、意图/完成日志、读回、幂等与熔断）、`journal`、`reconcile`、`rollback`、`relation_groups`。会话切换/退出/移除必须用户明确要求并顶层 `confirm:true`；没有暴露 enable/revoke grant、gate、Cookie、二维码登录、语音 key 写入/清除等仅本人安全边界。
   - `bili_notes.library`：通过 HTTP handler 暴露的同一 `dispatchAction` 完成资料库与运行维护（白名单 36 个动作）：`bootstrap`（首屏聚合只读）、`list/get/export` 笔记、编辑/回收站/版本/重新套用模板、快照/原片播放票据/`evidence_frame`（工具把后端 JPEG 写到数据根 `local/agent-evidence-frames/`，仅返回 `framePath` 与提示，由 `read_image` 查看，不把 base64 灌进文本）、bundle 导出导入、收藏夹同步/重复检查/`organize_favorites`（`dryRun:true` 只读预览，应用需 `dryRun:false`+`planId`+顶层 `confirm:true`）、`list/get_collection`、账号状态/关注分组/本地资产读取、`remove_account_local_assets`（顶层 `confirm:true`）、`update_workspace_location`（移动整个数据根并改宿主配置，只在用户明确要求时顶层 `confirm:true`）、语音模型准备/取消/移除。权限、凭据、设置、轮询、账号写入与账号会话动作不在本工具内；后端要求确认的动作会注入 `payload.confirm`，失败/部分成功按真实结果返回。
   - 指引：`WORKSPACE_GUIDANCE` 与工具说明从“禁止 CUA 查状态”升级为“一切插件功能、设置、排障只走对应插件工具”，明确禁止 CUA/桌面自动化/截图/DOM/模拟键鼠进入设置页或插件页、禁止 shell/Node/Python 读 `.credentials.yaml`/Cookie/直连 B 站写接口或改 local 状态文件；工具报错先读 status/settings，能用工具修的最小修，不能修如实报告。权限开关、Cookie/二维码登录、语音密钥仍仅本人操作；账号会话变更与工作区搬移必须用户明确要求并确认；完成后不得自动关闭授权。

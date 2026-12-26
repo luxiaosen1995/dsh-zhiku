@@ -20,7 +20,11 @@ export const DEFAULT_EDITORIAL_RUNTIME = Object.freeze({
   retryBackoffMs: 3000,
   circuitBreakerThreshold: 3,
   circuitBreakerCooldownMs: 180000,
+  // Explicit user opt-in only. A populated list is dormant unless enabled.
+  fallbackEnabled: false,
   fallbackModels: Object.freeze([]),
+  maxModelCallsPerRun: 8,
+  maxModelCallsPerBatch: 200,
 })
 
 export function normalizeEditorialRuntime(raw) {
@@ -43,7 +47,10 @@ export function normalizeEditorialRuntime(raw) {
     retryBackoffMs: bounded(input.retryBackoffMs, 0, 60000, DEFAULT_EDITORIAL_RUNTIME.retryBackoffMs),
     circuitBreakerThreshold: bounded(input.circuitBreakerThreshold, 0, 10, DEFAULT_EDITORIAL_RUNTIME.circuitBreakerThreshold),
     circuitBreakerCooldownMs: bounded(input.circuitBreakerCooldownMs, 1000, 600000, DEFAULT_EDITORIAL_RUNTIME.circuitBreakerCooldownMs),
+    fallbackEnabled: input.fallbackEnabled === true,
     fallbackModels,
+    maxModelCallsPerRun: bounded(input.maxModelCallsPerRun, 1, 32, DEFAULT_EDITORIAL_RUNTIME.maxModelCallsPerRun),
+    maxModelCallsPerBatch: bounded(input.maxModelCallsPerBatch, 1, 5000, DEFAULT_EDITORIAL_RUNTIME.maxModelCallsPerBatch),
   }
 }
 

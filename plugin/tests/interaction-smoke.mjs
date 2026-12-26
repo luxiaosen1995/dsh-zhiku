@@ -4376,7 +4376,7 @@ await test('设置 · 判断与信源: 阈值失焦不提交，非法值拦截�
 })
 
 await test('设置 · 批处理并发与备用模型: 懒加载目录、并发校验保存、备用模型增删改、失败保留草稿与错误就地显示', async () => {
-  let serverRt = { concurrency: 3, modelTimeoutRetries: 2, validationRetries: 2, retryBackoffMs: 3000, circuitBreakerThreshold: 3, circuitBreakerCooldownMs: 180000, fallbackModels: [] }
+  let serverRt = { concurrency: 3, modelTimeoutRetries: 2, validationRetries: 2, retryBackoffMs: 3000, circuitBreakerThreshold: 3, circuitBreakerCooldownMs: 180000, fallbackEnabled: false, fallbackModels: [], maxModelCallsPerRun: 8, maxModelCallsPerBatch: 200 }
   let rejectNextFallback = false
   let aiCalls = 0
   const providers = [
@@ -4428,6 +4428,13 @@ await test('设置 · 批处理并发与备用模型: 懒加载目录、并发�
   eq(serverRt.concurrency, 5, 'server runtime concurrency persisted as 5')
   assert(x.runtime.elements().some((el) => el.props && el.props['data-saved'] === 'runtimeConcurrency'), 'concurrency saved indicator shown')
 
+  // Human-only opt-in: default is unchecked even though the list may have been saved earlier.
+  const fbEnabledPred = (el) => el.tag === 'input' && el.props['data-setting'] === 'runtimeFallbackEnabled'
+  const fbEnabledEl = x.runtime.elements().find(fbEnabledPred)
+  assert(fbEnabledEl, 'fallback opt-in checkbox rendered')
+  eq(fbEnabledEl.props.checked, false, 'fallback switch defaults unchecked')
+  eq(fbEnabledEl.props.type, 'checkbox', 'fallback opt-in is an explicit checkbox')
+
   await click(x, by('data-setting', 'runtimeFallbackAdd'), 'add fallback row')
   await x.runtime.settle(x.root)
   assert(x.runtime.elements().some((el) => el.props && el.props['data-fallback-row'] === '0'), 'fallback row 0 rendered')
@@ -4451,15 +4458,33 @@ await test('设置 · 批处理并发与备用模型: 懒加载目录、并发�
   await pause(10)
   await x.runtime.settle(x.root)
   eq(JSON.stringify(serverRt.fallbackModels), JSON.stringify([{ provider: 'qwen-token-plan-cn', model: 'deepseek-v4.1-flash-1214', reasoningEffort: 'low' }]), 'fallback route persisted exactly')
+  eq(serverRt.fallbackEnabled, false, 'saving a dormant list without ticking the checkbox never arms fallback')
   assert(x.runtime.elements().some((el) => el.props && el.props['data-saved'] === 'runtimeFallback'), 'fallback saved indicator shown')
+  eq(x.runtime.elements().find(fbEnabledPred).props.checked, false, 'checkbox remains unchecked after dormant save')
+  const dormantSave = callsOf(x, 'set_settings').filter((c) => c.payload.editorial && c.payload.editorial.runtime && Array.isArray(c.payload.editorial.runtime.fallbackModels)).at(-1)
+  eq(dormantSave.payload.editorial.runtime.fallbackEnabled, false, 'dormant save explicitly sends fallbackEnabled:false')
 
-  // Remove row and save empty list (clears fallback back to off).
+  // Explicitly opt in as the user and save again: only this arms the same list.
+  await change(x, fbEnabledPred, { __target: { checked: true } }, 'tick fallback opt-in')
+  await click(x, by('data-setting', 'runtimeFallbackSave'), 'save opt-in with existing list')
+  await pause(10)
+  await x.runtime.settle(x.root)
+  eq(serverRt.fallbackEnabled, true, 'ticking the checkbox persists explicit opt-in')
+  eq(JSON.stringify(serverRt.fallbackModels), JSON.stringify([{ provider: 'qwen-token-plan-cn', model: 'deepseek-v4.1-flash-1214', reasoningEffort: 'low' }]), 'opt-in save preserves the route')
+  eq(x.runtime.elements().find(fbEnabledPred).props.checked, true, 'checkbox reflects user opt-in')
+  const armedSave = callsOf(x, 'set_settings').filter((c) => c.payload.editorial && c.payload.editorial.runtime && Array.isArray(c.payload.editorial.runtime.fallbackModels)).at(-1)
+  eq(armedSave.payload.editorial.runtime.fallbackEnabled, true, 'armed save sends explicit fallbackEnabled:true')
+
+  // Remove row, explicitly turn fallback off and save: both list and switch return to dormant defaults.
   await click(x, by('data-fallback-remove', '0'), 'remove fallback row')
   await x.runtime.settle(x.root)
-  await click(x, by('data-setting', 'runtimeFallbackSave'), 'save empty fallback list')
+  await change(x, fbEnabledPred, { __target: { checked: false } }, 'turn fallback opt-in off')
+  await click(x, by('data-setting', 'runtimeFallbackSave'), 'save empty fallback list and opt-in off')
   await pause(10)
   await x.runtime.settle(x.root)
   eq(JSON.stringify(serverRt.fallbackModels), JSON.stringify([]), 'empty fallback list saved')
+  eq(serverRt.fallbackEnabled, false, 'explicitly disabled fallback persisted')
+  eq(x.runtime.elements().find(fbEnabledPred).props.checked, false, 'checkbox reflects persisted opt-out')
   eq(serverRt.concurrency, 5, 'saving fallback list preserves concurrency setting')
   eq(x.runtime.errors.length, 0, 'no runtime errors in concurrency/fallback flow')
 })

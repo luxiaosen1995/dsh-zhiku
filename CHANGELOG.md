@@ -2,6 +2,44 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [0.14.5] — 模型授权收口：Agent 只读、租约冻结、预算硬停与独立审计（2026-12-26，已推送 main、未发 Release；本机构建 0.14.5 已装入本机 desktop profile）
+
+### 事故根因
+
+- 事后核查目标会话与账本确认：会话所选主模型本身未变，但知库工作区 Agent 通过 `bili_notes.settings.update` 自主改写了评估/成文/备用模型和思考等级，真实直连调用消耗了额度。原指引把“修复兼容错误/模型不可用”授权给 Agent，并把工具描述成可改全部设置；运行时又会在超时/截断时自动降思考等级、在主模型失败时按已存列表自动换备用，旧回执还把备用路由写成规划主模型，宿主账本也不统计插件直连调用。
+
+### P0：收回 Agent 模型写权限，默认不降级、不静默换模型
+
+- **用户专属字段**：新增 `plugin/src/model-policy.js`。`bili_notes.settings.update` 在任何保存/校验前检查 `assessment/synthesis` 的 `enabled`、`model`（含思考等级）与 `teamCollaboration`，以及整个 `editorial.runtime`（并发、重试、熔断、备用开关/列表、单条与批次调用预算）。命中即整包返回 `MODEL_POLICY_USER_ONLY`、`requiresUser:true`、保护字段列表，**不部分保存**；合法非模型设置（如提示词、阈值、tier、快照、阅读）仍可按白名单更新。脚本/其他 Agent 无法通过此工具获得模型写入能力。
+- **默认关闭备用**：`DEFAULT_EDITORIAL_RUNTIME` 增 `fallbackEnabled:false`、`fallbackModels:[]`、`maxModelCallsPerRun:8`、`maxModelCallsPerBatch:200`。旧存盘即使留有非空 `fallbackModels`，没有严格布尔 `fallbackEnabled:true` 也不得进入候选；只有用户显式开启才按原列表尝试。`fallbackEnabled:'true'`、`1` 等不视为真。备用列表关闭时仍可休眠保存，不再等于自动授权。
+- **删除静默降档**：`askJson` 瞬时失败只在同一授权路由、同一思考等级有限重试；不再调用 `lowerEffortRoute`，超时/截断/空回复失败重试不降低 `reasoningEffort`；显式不支持的等级直接非重试失败并保留草稿。熔断、同路由瞬时重试、引文修复、草稿落盘仍保留。
+- **冻结每次运行/整轮 poll 的授权**：`createModelPolicyLease` 对规范化模型策略（阶段启用、实际路由含宿主当前选择、团队开关、备用策略、重试/并发/预算）取 SHA-256。`orchestrator.run` 每次得到独立租约；`watch.runCycle` 为一整轮 poll 生成一个共享租约并传给每个任务。入口与每个真实模型请求发送前都验证摘要，运行中改配置、改宿主选择或预算字段即返回 `AUTHORIZED_ROUTE_CHANGED`、`retryable:false`、不派发下一请求，poll 记为 `stoppedBy` 并停止后续派发。等待中的在飞请求不被强行断言未发送。
+- **硬预算**：单条上限防跨阶段与重试超支；批次上限由共享租约跨越多个任务/并发 worker 合计。每次派发前预留计数，仅 `requestSent!==true` 归还；已发出的失败/内容安全/超时尝试也消耗预算。触线返回 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED`、`requestSent:false`、`retryable:false` 及 `budget.scope/limit/used`，不会切备用或提高预算。
+- **回执如实**：统一 `buildFailure` 明确 `ok:false`；顶层实际 `provider/model` 与 `synthesis.provider/model/reasoningEffort` 报告真实出口，另保留 `configuredProvider/configuredModel` 作规划对照。评估/跳过记录的提供方、模型、档位与指纹使用实际评估路由，不再把备用或规划值冒充实际值。`bili_notes.run` 在成功、跳过、预算/授权失败三类回执透传 `modelPolicy`、`modelAudit`、可用时的 `selfHeal`。
+- **系统指引同步**：`WORKSPACE_GUIDANCE`、工具描述、超时/不可用回执一律说明阶段启用/模型/思考等级/团队/备用/预算仅用户设置页可改；删除“Agent 可修兼容错误自行换模型/降档”的授权，要求保留已发生事实、如实报错并等用户决定。
+
+### P1：显式用户开关、独立审计与可回滚持久化
+
+- **设置页**：备用模型面板新增原生 checkbox「允许主模型失败时自动切换备用模型」（`data-setting:"runtimeFallbackEnabled"`，中英文案同步），初始与读回均严格取 `fallbackEnabled===true`。保存列表时同一请求显式发送 `{fallbackEnabled,fallbackModels}`；只保存休眠列表不会生效，用户勾选再保存才武装，取消勾选保存即关闭，失败保留草稿与开关原值。
+- **用户通道保留**：HTTP `set_settings → applySettingsPatch → saveSettings` 仍可由用户修改全部运行策略并冷激活读回；HTTP 标记审计 `actor:user-settings-ui`。旧盘无新字段自动归一为关闭/默认预算。
+- **策略审计** `local/model-policy-audit.ndjson`：用户策略实际变化记 `model-policy-change`（变更前后摘要、脱敏策略、actor）；Agent 被拒记 `model-policy-denied`（字段、当前摘要、`persisted:false`）；运行中漂移记 `authorized-route-changed`（期望/实际摘要）。
+- **调用审计** `local/model-calls.ndjson`：每次真正发出的编辑模型请求一条（含失败），带 `runId`、`policyDigest`、`bvid`、阶段、尝试序、实际与规划提供方/模型/等级、`fallback`、`routeSwitches`、`requestSent`、`ok`、结果码/HTTP 状态、耗时、清洗后的数值 `usage`。`sanitizeModelUsage` 只保留有限非负的数值 Token/cache/reasoning/cost 字段，未知字段不落盘。审计写失败不让模型调用抛错；无有效 `paths` 时直接跳过，绝不回退写进程工作目录。该记录是插件自身编辑模型调用的独立审计，不替代宿主账本，也不含语音/外部网络检索的计费。
+
+### 验证与边界
+
+- **最终源码门禁**：`node plugin/scripts/verify.mjs` exit 0。`node --test` **811 pass / 0 fail / 0 skipped**（新增 `tests/model-policy.test.mjs` 7 项及自愈/预算/租约/poll 集成 7 项、Agent 权限与工具回执扩展）；client-smoke PASS（i18n 1652）；interaction-smoke **130 pass / 0 fail**；check-size PASS：`plugin/client.js` **1,558,371 B / 预算 1,572,864 B**，余量 14,493 B（99.1%）；`tsc -p tsconfig.json` exit 0。
+- **真实浏览器**：verify 的自动探测在本工具调用环境因未找到 PATH 中浏览器而如实 SKIP，不计通过；随后显式 `--browser` 指向本机 Chrome **157.0.8103.38** 重跑 **141 pass / 0 fail / 0 page skip**。首次真实渲染发现新 checkbox 被旧输入样式拉高仅 19px、不满足 24px 点击目标（1440×900 与 900×800 两例失败）；已改 24×24 固定不压缩后三档设置页运行卡片全部通过，最小对比度 4.70:1、无横向溢出。9 个 keyboard-only 静态页 SKIP 不计通过。
+- **离线覆盖**：默认关闭与旧盘休眠列表、无自动降档、显式开启备用成功及实际路由、单条预算触线未发送、失败尝试扣预算、共享批次预算跨顺序运行耗尽、真实 watch `runCycle` 预算停整批与授权漂移停批、真实数值 usage 清洗落盘、Agent 阶段启用/模型/团队/备用/预算/并发/混合 patch 整包拒绝与原子性、真实用户 HTTP 保存/冷激活读回/用户关闭/双 actor 审计、工具成功/跳过/失败的审计透传。
+- **边界**：未在真实生产任务上触发预算或热切换，小时级行为与所有第三方提供方错误文案未逐一实测；本轮部署没有发起真实模型调用来“测试额度”，也没有产生生产 `model-calls.ndjson`。审计覆盖知库编辑模型调用，不替代宿主 `dsh-usage`，也不包含语音 API 或联网检索等外部费用。
+
+### 部署与生产处置
+
+- **构建与安装**：`npm pack --ignore-scripts --json` 生成 `dsh-zhiku-0.14.5.tgz`，**894,464 B、68 文件、解包 3,677,797 B**，SHA-256 `63ccb682e23e97835f5c1bbe4035efd79a9be30363236d123d2206f408775c79`，同包与同名 `.sha256` 保存在 `~/.dsh/local-plugins/`。最终构建经官方 `dsh plugin --profile desktop remove dsh-zhiku` 再从 `~/.dsh/local-plugins/dsh-zhiku-0.14.5.tgz` `add` 全新安装，两次 exit 均 0（同路径同版本直接 add 会被 pnpm 去重成旧内容，因此最终用 remove+add 确保刷新）；profile 依赖指向最终 0.14.5 tgz，已安装 `package.json` 为 **0.14.5**，关键文件（`client.js`、`README.md`、`index.js`、`package.json`、`src/model-policy.js`、清单/工具/编排/watch/持久化/HTTP/自愈/配置模块）与仓库源码 SHA-256/字节逐一一致。旧 `dsh-zhiku-0.14.4-settings-ui-placement-20261226.tgz` 仍在 `~/.dsh/local-plugins/` 可回滚。
+- **生产设置备份**：改动前把数据根 `local/settings.json` 复制到 `~/.dsh/local-plugins/dsh-zhiku-0.14.5-pre-policy-20261226/settings.before.json`（7,505 B），源/备份 SHA-256 同为 `6b029d5baadc5acd1011d08f69f6c03155fbc8e282e516c89b3b83f3c99fd976`。备份含原设置全文，保留在本机不入库；回滚时还原此文件并重装旧包即可。
+- **用户授权整改**：用已安装 0.14.5 的 `applySettingsPatch` + 原子写盘路径（审计 actor `user-authorized-remediation`）只提交 `editorial.runtime:{fallbackEnabled:false,fallbackModels:[]}`。改后 SHA-256 `e620a9b83e5d354ae44be92bdf8aff155b761c7647845e4416b354039990d013`；逐字段比较仅 `updatedAt`、移除原备用 `magpie/qwenwork/flash max`、新增 `fallbackEnabled:false`，其他 sections 完全不变。评估与成文均仍显式固定为原有授权主路由 **`magpie/deveco/DeepSeek-V4.1-Flash-1214` / `reasoningEffort:max`**；评估阈值 45、成文 tier `web`、并发 4、熔断阈值 6 原样保留，新代码规范化后单条预算 8、整批 200、重试 2。
+- **审计落盘**：生产 `local/model-policy-audit.ndjson` 已有一条 `model-policy-change`，actor `user-authorized-remediation`，前后摘要 `42d84a3c2a8e… → b340dcf005e1…`，策略快照确认 `fallbackEnabled:false`、`fallbackModels:[]`、预算 8/200；不记录提示词。`model-calls.ndjson` 不存在，因整改未调用模型。
+- **生效边界**：新包已落盘并装入 profile；本轮没有强制退出或重启正在承载当前会话的 DSH 进程，因此**不声称活动进程内存已重载**。磁盘备用已清空，旧进程即使继续运行也无备用候选可静默切换；要启用 Agent 只读/租约/审计代码，需完全退出并重新打开 DSH。
+
 ## [Unreleased] — 设置页并发与备用模型面板、笔记落位归属即时同步（2026-12-26 源码改动，未发版）
 
 ### 设置页新增「批处理并发与备用模型」

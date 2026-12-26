@@ -18,6 +18,7 @@ import {
 } from '../src/editorial-selfheal.js'
 import { createStore } from '../src/store.js'
 import { createOrchestrator } from '../src/orchestrator.js'
+import { createWatch, defaultWatchRules, defaultWatchState } from '../src/watch.js'
 import { validateEditorialPatch } from '../src/editorial.js'
 
 const fixedNow = () => new Date('2026-12-26T08:00:00.000Z')
@@ -170,7 +171,7 @@ function makeFetch(bvids = ['BV1Gx411c7hQ']) {
   }
 }
 
-function fakeLlm({ script, efforts = ['low', 'medium', 'high', 'max'], extraProviders = ['altB'], delayMs = 0 }) {
+function fakeLlm({ script, efforts = ['low', 'medium', 'high', 'max'], extraProviders = ['altB'], delayMs = 0, usageFor = null }) {
   const calls = []
   const providers = ['magpie', ...extraProviders]
   const ctx = {
@@ -194,6 +195,8 @@ function fakeLlm({ script, efforts = ['low', 'medium', 'high', 'max'], extraProv
             return
           }
           const text = typeof item === 'string' ? item : JSON.stringify(item)
+          const usage = typeof usageFor === 'function' ? usageFor(options, index) : usageFor
+          if (usage) yield { type: 'usage', usage }
           yield { type: 'text-delta', text }
           yield { type: 'finish', reason: { kind: 'stop' } }
         })()
@@ -214,10 +217,10 @@ const DRAFT = {
   ],
 }
 
-function makeOrchestrator(t, { script, modelList = ['BV1Gx411c7hQ'], runtime = {}, model = {}, efforts, tier = 'basic' } = {}) {
+function makeOrchestrator(t, { script, modelList = ['BV1Gx411c7hQ'], runtime = {}, model = {}, efforts, tier = 'basic', usageFor = null } = {}) {
   const directory = tempDir(t)
   const store = createStore({ workspacePath: directory, now: fixedNow })
-  const llm = fakeLlm({ script, efforts, ...model })
+  const llm = fakeLlm({ script, efforts, ...model, usageFor })
   const config = {
     mode: 'live',
     snapshot: { enabled: false },
@@ -252,7 +255,7 @@ test('transient transport failure is retried and recovers within the same run', 
   assert.equal(store.listNotes().length, 1)
 })
 
-test('max-tokens truncation steps reasoningEffort down from max to high on retry', async (t) => {
+test('max-tokens truncation retries on the same route without lowering the authorized reasoning effort', async (t) => {
   let synthAttempts = 0
   const { orchestrator, calls } = makeOrchestrator(t, {
     model: { synthModel: { provider: 'magpie', model: 'main-m', reasoningEffort: 'max' } },
@@ -266,14 +269,18 @@ test('max-tokens truncation steps reasoningEffort down from max to high on retry
   const result = await orchestrator.run({ request: 'BV1Gx411c7hQ' })
   assert.equal(result.ok, true)
   assert.equal(calls[1].reasoningEffort, 'max')
-  assert.equal(calls[2].reasoningEffort, 'high', 'retry after max-tokens must lower reasoning effort')
+  assert.equal(calls[2].reasoningEffort, 'max', 'retry after max-tokens must keep the authorized effort')
+  assert.equal(result.selfHeal.effortSteps, 0, 'no silent effort step-down is reported')
+  assert.equal(result.selfHeal.routeSwitches, 0)
+  assert.deepEqual(result.modelAudit.calls.map((row) => row.stage), ['assessment', 'synthesis', 'synthesis'])
+  assert.equal(result.modelAudit.calls.every((row) => row.reasoningEffort === 'max' || row.provider === 'magpie'), true)
 })
 
-test('content-safety 406 never resends same prompt on blocked route and switches to runtime fallbackModels without touching settings', async (t) => {
+test('content-safety 406 switches to a fallback route only when the user explicitly enabled fallback', async (t) => {
   let callNo = 0
   const seenProviders = []
   const made = makeOrchestrator(t, {
-    runtime: { fallbackModels: [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }] },
+    runtime: { fallbackEnabled: true, fallbackModels: [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }] },
     script: (opts) => {
       callNo += 1
       seenProviders.push(opts.provider + '/' + opts.model)
@@ -288,7 +295,11 @@ test('content-safety 406 never resends same prompt on blocked route and switches
   assert.equal(r1.provider, 'altB')
   assert.equal(r1.model, 'alt-m')
   assert.ok(r1.selfHeal.routeSwitches >= 1)
+  assert.equal(r1.selfHeal.fallbackEnabled, true)
   assert.ok(seenProviders.includes('altB/alt-m'))
+  assert.equal(r1.synthesis.provider, 'altB', 'synthesis audit reports the actual fallback provider')
+  assert.equal(r1.synthesis.configuredProvider, 'magpie')
+  assert.ok(r1.modelAudit.calls.some((row) => row.provider === 'altB' && row.fallback === true))
   assert.ok(!seenProviders.slice(1).some((p, i) => i > 0 && p === 'magpie/main-m'), 'blocked magpie synthesis prompt is never resent after content-safety refusal')
   assert.equal(made.config.editorial.synthesis.model, undefined)
   assert.equal(made.config.editorial.runtime.fallbackModels.length, 1)
@@ -405,7 +416,7 @@ test('circuit breaker with fallbackModels keeps batch producing via fallback rou
       synthesis: { enabled: true, tier: 'basic', model: { provider: 'magpie', model: 'main-m', reasoningEffort: 'high' } },
       runtime: {
         modelTimeoutRetries: 0, retryBackoffMs: 0, circuitBreakerThreshold: 2, circuitBreakerCooldownMs: 300000,
-        fallbackModels: [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }],
+        fallbackEnabled: true, fallbackModels: [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }],
       },
     },
   }
@@ -465,3 +476,226 @@ test('material cache avoids re-fetching subtitles, danmaku and comments on a ret
   assert.equal(danmakuFetches, 1, 'danmaku fetched once despite synthesis retry')
 })
 
+
+test('dormant saved fallbackModels are never called when fallbackEnabled is absent; failure stays honest', async (t) => {
+  let answered = 0
+  const seen = []
+  const made = makeOrchestrator(t, {
+    runtime: { fallbackModels: [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }] },
+    script: (opts) => {
+      answered += 1
+      seen.push(opts.provider + '/' + opts.model + ':' + opts.reasoningEffort)
+      if (answered === 1) return WORTH
+      return new Error("406: Session blocked, Please clear context try again — Qoder's content safety check refused this conversation (HTTP 406)")
+    },
+  })
+  const r = await made.orchestrator.run({ request: 'BV1Gx411c7hQ' })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'EDITORIAL_MODEL_FAILED')
+  assert.equal(r.provider, 'magpie')
+  assert.equal(r.model, 'main-m')
+  assert.equal(r.selfHeal.fallbackEnabled, false)
+  assert.equal(r.selfHeal.routeSwitches, 0, 'a dormant list is not a route switch authorization')
+  assert.equal(r.modelAudit.calls.length, 2)
+  assert.equal(r.modelAudit.calls.every((row) => row.provider === 'magpie' && row.model === 'main-m' && row.fallback === false), true)
+  assert.deepEqual(seen, ['magpie/main-m:high', 'magpie/main-m:high'], 'assessment + synthesis only; blocked prompt is never resent')
+  assert.equal(made.store.listNotes().length, 0, 'no note is fabricated when the only authorized model refuses')
+})
+
+test('per-run model-call budget stops before dispatch, counts real usage, and writes sanitized NDJSON audit', async (t) => {
+  const usageFor = { inputTokens: 11, outputTokens: 7, totalTokens: 18, cacheReadTokens: 3, cost: 0.012, prompt_tokens: 999, rawSecret: 'must-not-be-copied', nested: { x: 1 } }
+  const made = makeOrchestrator(t, {
+    usageFor,
+    runtime: { maxModelCallsPerRun: 1, fallbackEnabled: true, fallbackModels: [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }] },
+    script: (opts) => opts.maxTokens === 8192 ? WORTH : DRAFT,
+  })
+  const r = await made.orchestrator.run({ request: 'BV1Gx411c7hQ' })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(r.retryable, false)
+  assert.equal(r.budget.scope, 'run')
+  assert.equal(r.budget.limit, 1)
+  assert.equal(r.budget.used, 1)
+  assert.equal(r.budget.batchUsed, 1)
+  assert.equal(r.requestSent, false, 'budget rejection is not itself a model request')
+  assert.equal(made.calls.length, 1, 'assessment consumed the only call; synthesis was never dispatched')
+  assert.equal(made.calls[0].maxTokens, 8192)
+  assert.equal(r.selfHeal.routeSwitches, 0, 'enabling fallback never bypasses exhausted budget')
+  assert.equal(r.modelAudit.budget.runUsed, 1)
+  assert.equal(r.modelAudit.budget.runLimit, 1)
+  assert.equal(r.modelAudit.budget.batchUsed, 1)
+  assert.equal(r.modelAudit.budget.batchLimit, 200)
+  assert.equal(r.modelAudit.calls.length, 1)
+  const expectedUsage = { inputTokens: 11, outputTokens: 7, totalTokens: 18, cacheReadTokens: 3, cost: 0.012 }
+  assert.deepEqual(r.modelAudit.calls[0].usage, expectedUsage)
+  assert.equal(r.selfHeal.modelCalls, 0, 'synthesis stage never dispatched; complete run history is in modelAudit')
+  assert.equal(r.selfHeal.routeHistory.length, 0)
+  assert.equal(made.store.listNotes().length, 0)
+  const auditPath = path.join(made.store.paths.localDir, 'model-calls.ndjson')
+  const rows = fs.readFileSync(auditPath, 'utf8').trim().split(String.fromCharCode(10)).map((line) => JSON.parse(line))
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].kind, 'model-call')
+  assert.equal(rows[0].stage, 'assessment')
+  assert.equal(rows[0].provider, 'magpie')
+  assert.equal(rows[0].model, 'main-m')
+  assert.equal(rows[0].reasoningEffort, 'high')
+  assert.equal(rows[0].ok, true)
+  assert.deepEqual(rows[0].usage, expectedUsage)
+  assert.equal(JSON.stringify(rows[0]).includes('rawSecret'), false, 'unknown usage fields are dropped')
+  assert.equal(JSON.stringify(rows[0]).includes('prompt_tokens'), false)
+})
+
+test('failed dispatched attempts consume per-run budget; retry cannot exceed authorized call count', async (t) => {
+  const made = makeOrchestrator(t, {
+    runtime: { maxModelCallsPerRun: 2, modelTimeoutRetries: 2 },
+    script: (opts, index) => {
+      if (index === 0) return WORTH
+      if (index === 1) return new Error('ECONNRESET socket hang up')
+      return DRAFT
+    },
+  })
+  const r = await made.orchestrator.run({ request: 'BV1Gx411c7hQ' })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED', 'assessment + one failed synthesis used both calls')
+  assert.equal(made.calls.length, 2, 'the successful third attempt is never sent')
+  assert.equal(r.selfHeal.retries, 1)
+  assert.deepEqual(r.modelAudit.calls.map((row) => [row.stage, row.ok]), [['assessment', true], ['synthesis', false]])
+  assert.equal(r.modelAudit.budget.runUsed, 2)
+  assert.equal(made.store.listNotes().length, 0, 'no partial or fabricated note on budget stop')
+})
+
+test('one lease shares maxModelCallsPerBatch across sequential runs and stops the third before request', async (t) => {
+  const bvids = ['BV1Gx411c7hQ', 'BV1Gx411c7hR', 'BV1Gx411c7hS']
+  const made = makeOrchestrator(t, {
+    modelList: bvids,
+    runtime: { maxModelCallsPerBatch: 3, maxModelCallsPerRun: 8, concurrency: 1 },
+    script: (opts) => opts.maxTokens === 8192 ? WORTH : DRAFT,
+  })
+  const lease = made.orchestrator.modelPolicyLease()
+  assert.equal(lease.budget.used, 0)
+  const r1 = await made.orchestrator.run({ request: bvids[0], modelPolicyLease: lease })
+  assert.equal(r1.ok, true, JSON.stringify(r1).slice(0, 500))
+  assert.equal(r1.modelAudit.budget.batchUsed, 2)
+  assert.equal(lease.budget.used, 2)
+  const r2 = await made.orchestrator.run({ request: bvids[1], modelPolicyLease: lease })
+  assert.equal(r2.ok, false)
+  assert.equal(r2.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(r2.budget.scope, 'batch')
+  assert.equal(r2.budget.limit, 3)
+  assert.equal(r2.budget.used, 3)
+  assert.equal(r2.budget.batchUsed, 3)
+  assert.equal(r2.modelAudit.calls.length, 1, 'second run assessment was the third real call')
+  assert.equal(r2.modelAudit.calls[0].stage, 'assessment')
+  assert.equal(r2.modelAudit.calls[0].ok, true)
+  assert.equal(lease.budget.used, 3)
+  assert.equal(made.calls.length, 3, 'second synthesis not dispatched')
+  const r3 = await made.orchestrator.run({ request: bvids[2], modelPolicyLease: lease })
+  assert.equal(r3.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(r3.budget.scope, 'batch')
+  assert.equal(r3.budget.used, 3)
+  assert.equal(r3.modelAudit.calls.length, 0)
+  assert.equal(made.calls.length, 3, 'third run stopped before its first call')
+  assert.equal(lease.budget.used, 3, 'shared budget is never overspent')
+  assert.equal(made.store.listNotes().length, 1)
+  const rows = fs.readFileSync(path.join(made.store.paths.localDir, 'model-calls.ndjson'), 'utf8').trim().split(String.fromCharCode(10)).map((line) => JSON.parse(line))
+  assert.equal(rows.length, 3, 'audit contains exactly the three dispatched calls, not the denied attempts')
+})
+
+test('changing authorized model policy mid-run stops before next model call and records expected/actual digests', async (t) => {
+  let gaveAnswer = 0
+  const made = makeOrchestrator(t, {
+    script: (opts, index) => {
+      if (index === 0) {
+        gaveAnswer += 1
+        made.config.editorial.runtime.fallbackEnabled = true
+        made.config.editorial.runtime.fallbackModels = [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }]
+        return WORTH
+      }
+      return DRAFT
+    },
+  })
+  const lease = made.orchestrator.modelPolicyLease()
+  const r = await made.orchestrator.run({ request: 'BV1Gx411c7hQ', modelPolicyLease: lease })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'AUTHORIZED_ROUTE_CHANGED')
+  assert.equal(r.retryable, false)
+  assert.equal(r.requestSent, false)
+  assert.equal(gaveAnswer, 1)
+  assert.equal(made.calls.length, 1, 'synthesis is not dispatched after the authorized route changed')
+  assert.equal(r.selfHeal.routeSwitches, 0)
+  assert.equal(r.modelAudit.calls.length, 1)
+  assert.equal(r.modelAudit.calls[0].stage, 'assessment')
+  assert.equal(made.store.listNotes().length, 0)
+  const auditPath = path.join(made.store.paths.localDir, 'model-policy-audit.ndjson')
+  const rows = fs.readFileSync(auditPath, 'utf8').trim().split(String.fromCharCode(10)).map((line) => JSON.parse(line))
+  const changed = rows.find((row) => row.kind === 'authorized-route-changed')
+  assert.ok(changed)
+  assert.equal(changed.expectedDigest, lease.digest)
+  assert.notEqual(changed.actualDigest, lease.digest)
+  assert.equal(changed.persisted, false)
+})
+
+test('poll batch shares one lease: hits batch budget, pauses whole cycle, and does not dispatch remaining videos', async (t) => {
+  const bvids = ['BV1Gx411c7hQ', 'BV1Gx411c7hR', 'BV1Gx411c7hS']
+  const made = makeOrchestrator(t, {
+    modelList: bvids,
+    runtime: { maxModelCallsPerBatch: 3, maxModelCallsPerRun: 8, concurrency: 1, modelTimeoutRetries: 0 },
+    script: (opts) => opts.maxTokens === 8192 ? WORTH : DRAFT,
+  })
+  const { store, orchestrator, config } = made
+  const paths = store.paths
+  const rules = { ...defaultWatchRules(), maxPerRun: 99, folders: { '111': { autoNote: true } } }
+  const state = { ...defaultWatchState(), folders: { fav_111: { initialized: true, knownBvids: [], lastSyncAt: null, lastRunAt: null, lastResult: null, failures: {} } } }
+  fs.mkdirSync(path.dirname(paths.watchRulesFile), { recursive: true })
+  fs.writeFileSync(paths.watchRulesFile, JSON.stringify(rules), 'utf8')
+  fs.writeFileSync(paths.watchStateFile, JSON.stringify(state), 'utf8')
+  store.saveCollection({ sourceId: 111, title: '测试夹', entries: bvids.map((b) => ({ bvid: b, aid: 1, title: '视频 ' + b })), fetchedAt: fixedNow().toISOString(), updatedAt: fixedNow().toISOString() })
+  const watch = createWatch({ store, account: { async syncFavorites() { return { ok: true } } }, orchestrator, config, paths, now: fixedNow, sleep: async () => {}, random: () => 0.5, setTimeout: () => 1, clearTimeout: () => {} })
+  t.after(() => watch.dispose())
+  const res = await watch.runCycle({ manual: true })
+  assert.equal(res.stoppedBy, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED', JSON.stringify({ stoppedBy: res.stoppedBy, failed: res.failed, noted: res.noted }).slice(0, 600))
+  assert.equal(made.calls.length, 3, 'two calls for first note + assessment for second; third video never dispatched and second synthesis stopped')
+  assert.equal(res.noted.length, 1)
+  assert.equal(res.failed.length, 1)
+  assert.equal(res.failed[0].code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(store.listNotes().length, 1)
+  const persisted = JSON.parse(fs.readFileSync(paths.watchStateFile, 'utf8'))
+  assert.equal(persisted.lastCycle.stoppedBy, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+})
+
+test('poll batch uses shared lease: mid-batch authorization change pauses and remaining videos are not called', async (t) => {
+  const bvids = ['BV1Gx411c7hQ', 'BV1Gx411c7hR', 'BV1Gx411c7hS']
+  let mutated = 0
+  const made = makeOrchestrator(t, {
+    modelList: bvids,
+    runtime: { concurrency: 1, modelTimeoutRetries: 0 },
+    script: (opts, index) => {
+      if (index === 0) {
+        mutated += 1
+        made.config.editorial.synthesis.model = { provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }
+        return WORTH
+      }
+      return DRAFT
+    },
+  })
+  const { store, orchestrator, config } = made
+  const paths = store.paths
+  const rules = { ...defaultWatchRules(), maxPerRun: 99, folders: { '111': { autoNote: true } } }
+  const state = { ...defaultWatchState(), folders: { fav_111: { initialized: true, knownBvids: [], lastSyncAt: null, lastRunAt: null, lastResult: null, failures: {} } } }
+  fs.mkdirSync(path.dirname(paths.watchRulesFile), { recursive: true })
+  fs.writeFileSync(paths.watchRulesFile, JSON.stringify(rules), 'utf8')
+  fs.writeFileSync(paths.watchStateFile, JSON.stringify(state), 'utf8')
+  store.saveCollection({ sourceId: 111, title: '测试夹', entries: bvids.map((b) => ({ bvid: b, aid: 1, title: '视频 ' + b })), fetchedAt: fixedNow().toISOString(), updatedAt: fixedNow().toISOString() })
+  const watch = createWatch({ store, account: { async syncFavorites() { return { ok: true } } }, orchestrator, config, paths, now: fixedNow, sleep: async () => {}, random: () => 0.5, setTimeout: () => 1, clearTimeout: () => {} })
+  t.after(() => watch.dispose())
+  const res = await watch.runCycle({ manual: true })
+  assert.equal(res.stoppedBy, 'AUTHORIZED_ROUTE_CHANGED', JSON.stringify(res.failed).slice(0, 500))
+  assert.equal(mutated, 1)
+  assert.equal(made.calls.length, 1, 'only the first authorized assessment was dispatched')
+  assert.equal(res.noted.length, 0)
+  assert.equal(res.failed.length, 1)
+  assert.equal(res.failed[0].code, 'AUTHORIZED_ROUTE_CHANGED')
+  assert.equal(store.listNotes().length, 0)
+  const persisted = JSON.parse(fs.readFileSync(paths.watchStateFile, 'utf8'))
+  assert.equal(persisted.lastCycle.stoppedBy, 'AUTHORIZED_ROUTE_CHANGED')
+})

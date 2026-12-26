@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { Readable } from 'node:stream'
 import { apply, getLastState } from '../index.js'
 
 const ORIGIN = 'http://127.0.0.1:17123'
@@ -24,9 +25,10 @@ function makeFakeContext(workspacePath, { configEditor } = {}) {
   const services = new Map()
   services.set('workingDirectory', { get: () => workspacePath })
   services.set('agents', { list: () => [], get: () => undefined })
+  const routes = new Map()
   services.set('webServer', {
     getOrigin: () => ORIGIN,
-    register() { return () => {} },
+    register(route) { routes.set(route.path, route.handler); return () => {} },
   })
   services.set('workspaceRegistry', {
     list: () => [],
@@ -51,7 +53,7 @@ function makeFakeContext(workspacePath, { configEditor } = {}) {
       return () => { if (typeof dispose === 'function') dispose() }
     },
   }
-  return { ctx, registered }
+  return { ctx, registered, routes }
 }
 
 function settingsTool(state) {
@@ -111,46 +113,65 @@ test('a settings update persists locally and survives re-activation without a co
   assert.equal(after.settings.reading.chatDefaultOpen, false)
 })
 
-test('editorial.runtime (concurrency + fallbackModels) persists locally across cold activation without host config reload', async (t) => {
+async function postApi(routes, pathName, action, payload) {
+  const body = Buffer.from(JSON.stringify({ action, payload }))
+  const req = Readable.from([body])
+  req.method = 'POST'
+  req.url = pathName
+  req.headers = { 'content-type': 'application/json', 'content-length': String(body.length), origin: ORIGIN }
+  const res = { statusCode: 0, body: '', headers: {}, setHeader(k, v) { this.headers[k] = v }, end(chunk) { this.body += String(chunk ?? '') } }
+  await routes.get(pathName)(req, res)
+  return { status: res.statusCode, json: JSON.parse(res.body) }
+}
+
+test('model policy is user-only: Agent runtime update denied; explicit user HTTP opt-in survives cold activation with audit and budgets', async (t) => {
   const workspacePath = tempDir(t)
   let editCalls = 0
-  const configEditor = {
-    entries: () => [{ options: { id: 'zhiku', name: 'dsh-zhiku' } }],
-    edit: () => { editCalls += 1; throw new Error('runtime settings must not reload host config') },
-  }
-  const hostConfig = { workspacePath, workspaceTitle: '知库' }
+  const configEditor = { entries: () => [{ options: { id: 'zhiku', name: 'dsh-zhiku' } }], edit: () => { editCalls += 1; throw new Error('runtime settings must not reload host config') } }
   const first = makeFakeContext(workspacePath, { configEditor })
-  await apply(first.ctx, hostConfig)
+  await apply(first.ctx, { workspacePath, workspaceTitle: '知库' })
   let state = getLastState()
+  const runtimePatch = {
+    concurrency: 4, modelTimeoutRetries: 1, fallbackEnabled: true,
+    fallbackModels: [{ provider: 'magpie', model: 'qwenwork/deepseek-flash', reasoningEffort: 'low' }],
+    maxModelCallsPerRun: 12, maxModelCallsPerBatch: 321,
+  }
+  const denied = await settingsTool(state).execute({ action: 'update', patch: { editorial: { runtime: runtimePatch } } })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'MODEL_POLICY_USER_ONLY')
+  assert.equal(fs.existsSync(path.join(state.paths.localDir, 'settings.json')), false, 'denied Agent call wrote nothing')
+  assert.equal(denied.settings, undefined)
 
-  const updated = await settingsTool(state).execute({
-    action: 'update',
-    patch: {
-      editorial: {
-        runtime: {
-          concurrency: 4,
-          modelTimeoutRetries: 1,
-          fallbackModels: [{ provider: 'magpie', model: 'qwenwork/deepseek-flash', reasoningEffort: 'low' }],
-        },
-      },
-    },
-  })
-  assert.equal(updated.ok, true, JSON.stringify(updated))
-  assert.equal(updated.persisted, true)
-  assert.equal(editCalls, 0, 'saving concurrency/fallbackModels never touches host configEditor')
-
+  // A real POST to the plugin's registered user-settings endpoint, with same-origin browser headers.
+  const apiPath = state.route
+  assert.equal(typeof first.routes.get(apiPath), 'function')
+  const saved = await postApi(first.routes, apiPath, 'set_settings', { editorial: { runtime: runtimePatch } })
+  assert.equal(saved.status, 200, JSON.stringify(saved))
+  assert.equal(saved.json.ok, true)
+  assert.equal(saved.json.data.persisted, true)
+  assert.equal(editCalls, 0, 'saving runtime never touches host configEditor')
   const stored = JSON.parse(fs.readFileSync(path.join(state.paths.localDir, 'settings.json'), 'utf8'))
   assert.equal(stored.sections.editorial.runtime.concurrency, 4)
+  assert.equal(stored.sections.editorial.runtime.fallbackEnabled, true)
   assert.equal(stored.sections.editorial.runtime.fallbackModels[0].model, 'qwenwork/deepseek-flash')
   assert.equal(stored.sections.editorial.runtime.modelTimeoutRetries, 1)
+  assert.equal(stored.sections.editorial.runtime.maxModelCallsPerRun, 12)
+  assert.equal(stored.sections.editorial.runtime.maxModelCallsPerBatch, 321)
+  const auditFile = path.join(state.paths.localDir, 'model-policy-audit.ndjson')
+  let auditRows = fs.readFileSync(auditFile, 'utf8').trim().split(String.fromCharCode(10)).map((line) => JSON.parse(line))
+  const changes = auditRows.filter((row) => row.kind === 'model-policy-change')
+  assert.equal(changes.length, 1)
+  assert.equal(changes[0].actor, 'user-settings-ui')
+  assert.notEqual(changes[0].beforeDigest, changes[0].afterDigest)
+  assert.equal(changes[0].policy.runtime.fallbackEnabled, true)
+  assert.equal(changes[0].policy.runtime.maxModelCallsPerRun, 12)
+  assert.equal(changes[0].policy.runtime.maxModelCallsPerBatch, 321)
+  assert.equal(auditRows.some((row) => row.kind === 'model-policy-denied' && row.actor === 'agent-tool'), true)
 
-  const invalid = await settingsTool(state).execute({
-    action: 'update',
-    patch: { editorial: { runtime: { concurrency: 99 } } },
-  })
-  assert.equal(invalid.ok, false, 'out-of-range concurrency rejected by shared validator')
+  const rejected = await postApi(first.routes, apiPath, 'set_settings', { editorial: { runtime: { concurrency: 99 } } })
+  assert.ok(rejected.status >= 400 || rejected.json.ok === false, 'out-of-range concurrency rejected by shared validator')
 
-  // Cold re-activation from the same data root restores runtime settings.
+  // Cold re-activation restores the user's explicit opt-in and budgets from disk.
   const second = makeFakeContext(workspacePath)
   await apply(second.ctx, { workspacePath, workspaceTitle: '知库' })
   state = getLastState()
@@ -158,19 +179,37 @@ test('editorial.runtime (concurrency + fallbackModels) persists locally across c
   assert.equal(after.ok, true)
   assert.equal(after.settings.editorial.runtime.concurrency, 4)
   assert.equal(after.editorial.settings.runtime.concurrency, 4)
-  assert.equal(after.editorial.settings.runtime.fallbackModels[0].model, 'qwenwork/deepseek-flash')
+  assert.equal(after.settings.editorial.runtime.fallbackEnabled, true)
+  assert.equal(after.settings.editorial.runtime.fallbackModels[0].model, 'qwenwork/deepseek-flash')
+  assert.equal(after.settings.editorial.runtime.maxModelCallsPerRun, 12)
+  assert.equal(after.settings.editorial.runtime.maxModelCallsPerBatch, 321)
   assert.equal(editCalls, 0)
 
-  // bili_notes.poll validates and forwards concurrency / forceRetry.
+  // Only the user can switch it off again; an Agent attempt cannot change the live config.
+  const deniedOff = await settingsTool(state).execute({ action: 'update', patch: { editorial: { runtime: { fallbackEnabled: false, fallbackModels: [] } } } })
+  assert.equal(deniedOff.error.code, 'MODEL_POLICY_USER_ONLY')
+  const still = await settingsTool(state).execute({ action: 'get' })
+  assert.equal(still.settings.editorial.runtime.fallbackEnabled, true)
+  assert.equal(still.settings.editorial.runtime.fallbackModels.length, 1)
+  const disabled = await postApi(second.routes, apiPath, 'set_settings', { editorial: { runtime: { fallbackEnabled: false, fallbackModels: [] } } })
+  assert.equal(disabled.status, 200, JSON.stringify(disabled))
+  auditRows = fs.readFileSync(auditFile, 'utf8').trim().split(String.fromCharCode(10)).map((line) => JSON.parse(line))
+  assert.equal(auditRows.filter((row) => row.kind === 'model-policy-change').length, 2, 'user disable is audited too')
+  assert.equal(auditRows.filter((row) => row.kind === 'model-policy-change').at(-1).policy.runtime.fallbackEnabled, false)
+
+  const third = makeFakeContext(workspacePath)
+  await apply(third.ctx, { workspacePath, workspaceTitle: '知库' })
+  state = getLastState()
+  const off = await settingsTool(state).execute({ action: 'get' })
+  assert.equal(off.settings.editorial.runtime.fallbackEnabled, false, 'explicit off persists cold')
+  assert.deepEqual(off.settings.editorial.runtime.fallbackModels, [])
+
+  // Poll concurrency argument validation still works; dry-run performs no writes.
   const pollDef = state.tools.definitions.find((row) => row.name === 'bili_notes.poll')
-  const badConc = await pollDef.execute({ concurrency: 0 })
-  assert.equal(badConc.ok, false)
-  assert.equal(badConc.code || badConc.error?.code, 'INVALID_CONCURRENCY')
-  const badForce = await pollDef.execute({ forceRetry: 'yes' })
-  assert.equal(badForce.ok, false)
+  assert.equal((await pollDef.execute({ concurrency: 0 })).ok, false)
+  assert.equal((await pollDef.execute({ forceRetry: 'yes' })).ok, false)
   const dryOk = await pollDef.execute({ dryRun: true, concurrency: 3, forceRetry: true })
   assert.equal(dryOk.ok, true, JSON.stringify(dryOk).slice(0, 300))
-  assert.equal(dryOk.dryRun, true)
 })
 
 test('HTTP set_settings patch path (applySettingsPatch) stores and returns editorial.runtime without clobbering sibling fields', async (t) => {

@@ -2861,6 +2861,7 @@ export function createApiHandler(options = {}) {
           autoSync,
           describeSettings,
           mergeSettingsView,
+          auditActor: 'user-settings-ui',
         })
       }
 
