@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "kind": "release-verification",
+  "recordedAt": "2026-12-26T19:25:42.465Z",
+  "repository": "luxiaosen1995/dsh-zhiku",
+  "release": {
+    "tag": "v0.14.5",
+    "title": "知库 v0.14.5 · 模型授权收口：Agent 只读、不降级、预算硬停与独立审计",
+    "url": "https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5",
+    "publishedAt": "2026-12-26T19:24:00Z",
+    "publishedAtBeijing": "2026-12-27 03:24 +08:00",
+    "isLatest": true,
+    "isDraft": false,
+    "isPrerelease": false,
+    "npmPublished": false,
+    "annotatedTag": true,
+    "tagObject": "v0.14.5",
+    "tagCommit": "55610fdeaed69d645c7fe586cc92b923d92c6897",
+    "commitSubject": "docs: 发布 v0.14.5 正式版说明与安装校验信息",
+    "assets": [
+      {
+        "name": "dsh-zhiku-0.14.5.tgz",
+        "size": 894446,
+        "githubDigest": "sha256:5144b6ca911df30c1896673bae9a5ccea9cb9fba430b19fda2720b6e0abcda26",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.5/dsh-zhiku-0.14.5.tgz"
+      },
+      {
+        "name": "dsh-zhiku-0.14.5.tgz.sha256",
+        "size": 87,
+        "githubDigest": "sha256:4aa2fdfda16a83cf26e11b23898830fc3146bdf2c3954e6e362ae9cad5dca6cc",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.5/dsh-zhiku-0.14.5.tgz.sha256"
+      }
+    ],
+    "notes": {
+      "publishedBodyCharacters": 5716,
+      "localArchiveReadme": [
+        "release/v0.14.5-release-notes.md"
+      ]
+    }
+  },
+  "package": {
+    "version": "0.14.5",
+    "npmPackCommand": "npm pack --ignore-scripts --json",
+    "tarballFiles": 68,
+    "unpackedSize": 3677778,
+    "sha256": "5144b6ca911df30c1896673bae9a5ccea9cb9fba430b19fda2720b6e0abcda26",
+    "npmShasum": "212502c6757a56c0b8d1dbb843e983d97293dc3a",
+    "npmIntegrity": "sha512-rH1gcp1N4ZZtXt4qB3J9iUlrw7B+jtD6zVucTt3GlM1Wks8die2YTOpdXUGsNe+iFQoqF4DTW6R1OuynSA1WtA==",
+    "sidecarContent": "5144b6ca911df30c1896673bae9a5ccea9cb9fba430b19fda2720b6e0abcda26  dsh-zhiku-0.14.5.tgz\n"
+  },
+  "checks": {
+    "localVerify": {
+      "command": "node plugin/scripts/verify.mjs",
+      "exitCode": 0,
+      "stepsPassed": 6,
+      "offlineTests": {
+        "passed": 811,
+        "failed": 0,
+        "skipped": 0
+      },
+      "clientSmoke": "PASS",
+      "i18nKeys": 1652,
+      "interactionSmoke": {
+        "passed": 130,
+        "failed": 0
+      },
+      "clientJsBytes": 1558371,
+      "sizeBudgetBytes": 1572864,
+      "sizeResidualBytes": 14493,
+      "typecheck": {
+        "command": "tsc -p tsconfig.json",
+        "exitCode": 0
+      }
+    },
+    "browserSmoke": {
+      "browser": "Chrome 157.0.8103.38",
+      "explicitBrowserPath": true,
+      "passed": 141,
+      "failed": 0,
+      "pageSkipped": 0,
+      "keyboardOnlyStaticSkipped": 9,
+      "keyboardSkippedCountedAsPassed": false,
+      "note": "verify autodetect skipped in tool environment; explicitly specified local Chrome and rerun passed after checkbox target size fix"
+    },
+    "distributedAssets": {
+      "githubAssetDigestMatchesLocal": true,
+      "downloadedAssetsByteIdenticalToLocal": true,
+      "downloadRecheckMethod": "gh release download v0.14.5 (draft before publish); byte and SHA-256 comparison in private temp directory; temp removed",
+      "localArchiveIgnoredByGit": true
+    },
+    "localInstall": {
+      "profile": "desktop",
+      "installMethod": "official dsh plugin remove then add final tgz (unpacked package in profile node_modules)",
+      "installedVersion": "0.14.5",
+      "profileDependencyPointsToLocalTgz": true,
+      "keyFilesByteIdenticalToCommittedSource": true,
+      "keyFiles": [
+        "package.json",
+        "client.js",
+        "README.md",
+        "index.js",
+        "src/model-policy.js",
+        "src/editorial-selfheal.js",
+        "src/model-profiles.js",
+        "src/orchestrator.js",
+        "src/tools.js",
+        "src/settings-patch.js",
+        "src/http.js",
+        "src/watch.js"
+      ],
+      "activeProcessRestartConfirmed": false
+    },
+    "ci": {
+      "main": {
+        "runId": 51996131949,
+        "workflow": "verify",
+        "headSha": "55610fd",
+        "branch": "main",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/actions/runs/51996131949"
+      },
+      "tag": {
+        "runId": 51996131953,
+        "workflow": "verify",
+        "headSha": "55610fd",
+        "branch": "v0.14.5",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/actions/runs/51996131953"
+      }
+    }
+  },
+  "limits": [
+    "No real billed model calls were made to verify budget or lease cutoffs; offline fake model plus real orchestrator/watch and registered HTTP route tests cover these boundaries.",
+    "Audit covers plugin editorial model calls only, not host dsh-usage, speech APIs, network search or provider bills.",
+    "Team collaboration remains unavailable; no real account writes, ASR or live web retrieval were exercised for this release."
+  ]
+}

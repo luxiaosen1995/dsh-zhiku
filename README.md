@@ -13,7 +13,7 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（v0.14.5 正式版，2026-12-27）：** 当前发行版本是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。它把 0.14.0 正式版之后的 Agent 工具化、思考等级继承、模板与来源卡改进，以及本轮的模型授权收口一并带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4` 包不含本轮修复，不能用来核对 0.14.5。正式归档大小与校验见第 4 节。
+> **版本说明（v0.14.5 正式版，2026-12-27）：** 当前发行版本是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。它把 0.14.0 正式版之后的 Agent 工具化、思考等级继承、模板与来源卡改进，以及本轮的模型授权收口一并带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4` 包不含本轮修复，不能用来核对 0.14.5。正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
 
 > **v0.14.5 · 模型授权收口：** 会话事后取证确认主模型配置未变，但知库 Agent 多次用 `bili_notes.settings.update` 改写评估/成文/备用模型，真实调用消耗了额度。现在模型路由、思考等级、阶段启用、团队开关、备用策略、重试/并发/调用预算只由用户在设置页显式修改；Agent 写入得到 `MODEL_POLICY_USER_ONLY` 且整包不保存。手动运行和整轮 poll 冻结授权摘要，变化或触达预算即停；不再自动降低思考等级或静默换备用，备用默认关闭且需用户逐项勾选。插件独立记录策略变更、越权拒绝、真实调用路由/结果/数值用量到数据根 `local/`，不替代宿主 `dsh-usage`。完整根因、实现、测试与部署记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
