@@ -2,7 +2,7 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
-## [0.14.5] — 模型授权收口：Agent 只读、租约冻结、预算硬停与独立审计（2026-12-26，已推送 main、未发 Release；本机构建 0.14.5 已装入本机 desktop profile）
+## [0.14.5] — 模型授权收口：Agent 只读、租约冻结、预算硬停与独立审计（2026-12-27，正式发布 GitHub Release v0.14.5；本机已安装，未发布到 npm）
 
 ### 事故根因
 
@@ -34,7 +34,7 @@
 
 ### 部署与生产处置
 
-- **构建与安装**：`npm pack --ignore-scripts --json` 生成 `dsh-zhiku-0.14.5.tgz`，**894,464 B、68 文件、解包 3,677,797 B**，SHA-256 `63ccb682e23e97835f5c1bbe4035efd79a9be30363236d123d2206f408775c79`，同包与同名 `.sha256` 保存在 `~/.dsh/local-plugins/`。最终构建经官方 `dsh plugin --profile desktop remove dsh-zhiku` 再从 `~/.dsh/local-plugins/dsh-zhiku-0.14.5.tgz` `add` 全新安装，两次 exit 均 0（同路径同版本直接 add 会被 pnpm 去重成旧内容，因此最终用 remove+add 确保刷新）；profile 依赖指向最终 0.14.5 tgz，已安装 `package.json` 为 **0.14.5**，关键文件（`client.js`、`README.md`、`index.js`、`package.json`、`src/model-policy.js`、清单/工具/编排/watch/持久化/HTTP/自愈/配置模块）与仓库源码 SHA-256/字节逐一一致。旧 `dsh-zhiku-0.14.4-settings-ui-placement-20261226.tgz` 仍在 `~/.dsh/local-plugins/` 可回滚。
+- **构建与安装**：`npm pack --ignore-scripts --json` 生成 `dsh-zhiku-0.14.5.tgz`，**894,446 B、68 文件、解包 3,677,778 B**，SHA-256 `5144b6ca911df30c1896673bae9a5ccea9cb9fba430b19fda2720b6e0abcda26`，同包与同名 `.sha256` 保存在 `~/.dsh/local-plugins/`，并作为正式资产上传到 GitHub Release。npm 归档元数据仅用于校验、不发布到 npm：shasum `212502c6757a56c0b8d1dbb843e983d97293dc3a`；integrity `sha512-rH1gcp1N4ZZtXt4qB3J9iUlrw7B+jtD6zVucTt3GlM1Wks8die2YTOpdXUGsNe+iFQoqF4DTW6R1OuynSA1WtA==`。最终构建经官方 `dsh plugin --profile desktop remove dsh-zhiku` 再从 `~/.dsh/local-plugins/dsh-zhiku-0.14.5.tgz` `add` 全新安装，两次 exit 均 0（同路径同版本直接 add 会被 pnpm 去重成旧内容，因此最终用 remove+add 确保刷新）；profile 依赖指向最终 0.14.5 tgz，已安装 `package.json` 为 **0.14.5**，关键文件（`client.js`、`README.md`、`index.js`、`package.json`、`src/model-policy.js`、清单/工具/编排/watch/持久化/HTTP/自愈/配置模块）与仓库源码 SHA-256/字节逐一一致。旧 `dsh-zhiku-0.14.4-settings-ui-placement-20261226.tgz` 仍在 `~/.dsh/local-plugins/` 可回滚。
 - **生产设置备份**：改动前把数据根 `local/settings.json` 复制到 `~/.dsh/local-plugins/dsh-zhiku-0.14.5-pre-policy-20261226/settings.before.json`（7,505 B），源/备份 SHA-256 同为 `6b029d5baadc5acd1011d08f69f6c03155fbc8e282e516c89b3b83f3c99fd976`。备份含原设置全文，保留在本机不入库；回滚时还原此文件并重装旧包即可。
 - **用户授权整改**：用已安装 0.14.5 的 `applySettingsPatch` + 原子写盘路径（审计 actor `user-authorized-remediation`）只提交 `editorial.runtime:{fallbackEnabled:false,fallbackModels:[]}`。改后 SHA-256 `e620a9b83e5d354ae44be92bdf8aff155b761c7647845e4416b354039990d013`；逐字段比较仅 `updatedAt`、移除原备用 `magpie/qwenwork/flash max`、新增 `fallbackEnabled:false`，其他 sections 完全不变。评估与成文均仍显式固定为原有授权主路由 **`magpie/deveco/DeepSeek-V4.1-Flash-1214` / `reasoningEffort:max`**；评估阈值 45、成文 tier `web`、并发 4、熔断阈值 6 原样保留，新代码规范化后单条预算 8、整批 200、重试 2。
 - **审计落盘**：生产 `local/model-policy-audit.ndjson` 已有一条 `model-policy-change`，actor `user-authorized-remediation`，前后摘要 `42d84a3c2a8e… → b340dcf005e1…`，策略快照确认 `fallbackEnabled:false`、`fallbackModels:[]`、预算 8/200；不记录提示词。`model-calls.ndjson` 不存在，因整改未调用模型。

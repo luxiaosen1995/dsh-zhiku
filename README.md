@@ -1,7 +1,7 @@
 <p align="center"><img src="./assets/readme/banner.png" width="100%" alt="知库 dsh-zhiku —— 把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记"></p>
 
 <p align="center">
-  <img alt="Version 0.14.0" src="https://img.shields.io/badge/version-0.14.0-C86432?style=flat-square">
+  <img alt="Version 0.14.5" src="https://img.shields.io/badge/version-0.14.5-C86432?style=flat-square">
   <img alt="DeepSeek Harness ^0.3.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1-4D6BFE?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/data-local--first-47725E?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-2F855A?style=flat-square">
@@ -13,21 +13,17 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（v0.14.0 正式版）：** `package.json` 的版本号仍是 0.14.0；正式归档通过 [GitHub v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 分发，不发布到 npm。该归档包含分功能模型、授权批量与自动调度，**不含 main 在 0.14.0 之后的修复**。正式归档大小与校验见第 4、9 节；前一个公开版 [v0.13.9](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 保留作回滚。正式归档的清除后全新安装与本机运行态见[去敏验收记录](./docs/verification/fresh-install-0.14.0.json)。
+> **版本说明（v0.14.5 正式版，2026-12-27）：** 当前发行版本是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。它把 0.14.0 正式版之后的 Agent 工具化、思考等级继承、模板与来源卡改进，以及本轮的模型授权收口一并带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4` 包不含本轮修复，不能用来核对 0.14.5。正式归档大小与校验见第 4 节。
 
-> **main 最新修复（已推送，尚未另发 Release）：** 在 0.14.0 正式版之后，main 新增设置、账号与资料库三个 Agent 工具（共 15 个），强制所有插件运行与设置通过对话内工具完成；判断与成文两阶段真正继承宿主当前思考等级，并修复成文旧默认 `low` 导致的失败与轮询错误扩散。基于已推送代码的本地未发布包 `dsh-zhiku-0.14.0-agent-aligned-20261225.tgz`（836,091 字节，SHA-256 `85965c228571fbeded6ec312a9818bd661f7cf87303cbc05a0fcbe5075e38b89`，65 个文件）已装入本机 `desktop` profile，安装副本与包逐字节一致，核验见[安装证据](./docs/verification/desktop-install-agent-aligned-2026-12-25.json)。第 4、9 节保留的正式 tgz、校验和与 Release 属于不含这些修复的 v0.14.0。
+> **v0.14.5 · 模型授权收口：** 会话事后取证确认主模型配置未变，但知库 Agent 多次用 `bili_notes.settings.update` 改写评估/成文/备用模型，真实调用消耗了额度。现在模型路由、思考等级、阶段启用、团队开关、备用策略、重试/并发/调用预算只由用户在设置页显式修改；Agent 写入得到 `MODEL_POLICY_USER_ONLY` 且整包不保存。手动运行和整轮 poll 冻结授权摘要，变化或触达预算即停；不再自动降低思考等级或静默换备用，备用默认关闭且需用户逐项勾选。插件独立记录策略变更、越权拒绝、真实调用路由/结果/数值用量到数据根 `local/`，不替代宿主 `dsh-usage`。完整根因、实现、测试与部署记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-> **最新续轮（2026-12-26，源码 0.14.4 已构建并装入本机 desktop profile，未推送 main、未发 Release；需重启 DSH 才载入新代码）：判断从宽校准、成文两步法与来源卡。** 判断区分玩笑、口味吐槽与故意混淆事实，压低评论/弹幕小抱怨权重，先实际联网检索再评分；成文先拉全关键信息、整理后用连贯书面语写出正文，七套模板全部去小上限并加强「总—分—总」：做法型/教程型新增结尾 `summary`，开头列全材料或准备，后面有步骤、总结、注意与练习。导出在正文后追加主来源与原链接，阅读页用「主来源：原片 00:42 ↗」直达胶囊和默认收起的来源卡呈现原文引句、角色、完整标题与原始 URL，原片人工字幕优先且直接支持的数字不再自动待核。实测单元/契约 **771 pass**、client-smoke PASS（i18n **1634**）、interaction **129 pass**、Chrome **138 pass / 0 fail / 0 page skip**；详见第 7 节末尾、[CHANGELOG.md](./CHANGELOG.md) 与[本轮验证记录](./docs/verification/prompt-template-evidence-first-0.14.4-2026-12-26.json)。
-
-> **当前源码 0.14.5 · 模型授权修复（已推送 main、未发 Release；本机构建 0.14.5 已装入本机 desktop profile）：** 会话事后取证确认主模型配置未变，但知库 Agent 多次用 `bili_notes.settings.update` 改写评估/成文/备用模型，真实调用消耗了额度。0.14.5 收回 Agent 的模型写权限：模型路由、思考等级、阶段启用、团队开关、备用策略、重试/并发/调用预算只由用户在设置页显式修改；单次运行及整轮 poll 冻结授权摘要，变化或触达预算即停，不降档、不静默换备用。插件独立记录策略变更与每次真实调用（`local/model-policy-audit.ndjson`、`local/model-calls.ndjson`），备用默认关闭且需逐项勾选显式开启。下文涉及旧自动降级、自动切换备用或 Agent 自改模型的描述已按本版更新；0.14.0/0.14.4 历史条目与旧安装包不等于本版行为。
-
-> **上一轮（2026-12-26，未另发 Release）：笔记模板重做。** 新增「教程型」（不设步数上限，逐步写清操作、预期与易错提醒）和「复盘型」（背景、做法、决策理由、结果、踩坑、可迁移经验）；重做拆解型、评测型、康奈尔式、时间轴型，去掉 3–5 条的小上限并补上背景/边界/优缺点/术语/结论/链接等可渲染字段；**做法型（菜谱）模板与提示词原样保留**。成文时由模型从全部内置模板说明里选最贴合的一套，服务端按所选模板校验并在不合格时带错重试；旧的未改动内置模板自动升级并备份，自定义模板保持原样。详见第 7 节与 [CHANGELOG.md](./CHANGELOG.md)，本轮补充记录见第 9 节。
+> **同版包含的 0.14.0 之后改进：** 15 个对话内插件工具与禁止 CUA 绕过；判断/成文真正继承宿主当前模型与思考等级；判断从宽校准、成文先取证再连贯重写，七套模板去小上限；阅读页主来源胶囊与默认收起的来源卡，导出追加原链接。0.14.0 的分功能模型、账号写入默认关闭的两步授权与有序批量、独立自动同步/轮询继续保留；团队协作当前宿主无受控隔离入口，保持禁用并明确拒绝。
 
 **一篇笔记可以整合多个信源。**「判断与信源」默认开启：同一支视频的结论可以对照有时间的字幕或语音转写、弹幕和评论；联网档还会纳入默认模型通过自带网络搜索返回的公开网页引用。每条结论至少绑定一条本次允许的证据，保留原话、原片时间码或外部来源结构。档位是允许使用的材料上限，不凑数；具体档位与边界见第 6 节。
 
 只有一处来源的说法不会冒充多方证实；互相矛盾的说法分开保留各自出处，不揉成一段确定答案。
 
-> **0.14.0：模型按功能配置，账号写入先授权，自动运行独立调度。** 「判断」「成文」各自保存模型、思考等级、团队协作开关和提示词；提示词默认全文只读，点「编辑」后才能改、保存或取消。账号写入默认关闭；**当前 main 源码中**点「开启」只确认一次即立即生效并绑定当前登录账号，授权不设过期，只在手动关闭、退出登录或切换账号时立即撤销。13 类动作在授权覆盖内按有序队列执行，支持同类多对象批量、只读核对与有边界回滚。收藏夹自动同步与自动轮询各有独立间隔和状态；轮询默认全部收藏夹参与，手动运行不消费自动基线。团队协作已有开关、校验、能力探测与拒绝路径，但当前宿主没有受控隔离执行入口，界面保持禁用且服务端拒绝，不冒充可用。
+> **0.14.0：模型按功能配置，账号写入先授权，自动运行独立调度。** 「判断」「成文」各自保存模型、思考等级、团队协作开关和提示词；提示词默认全文只读，点「编辑」后才能改、保存或取消。账号写入默认关闭；**当前正式版中**点「开启」只确认一次即立即生效并绑定当前登录账号，授权不设过期，只在手动关闭、退出登录或切换账号时立即撤销。13 类动作在授权覆盖内按有序队列执行，支持同类多对象批量、只读核对与有边界回滚。收藏夹自动同步与自动轮询各有独立间隔和状态；轮询默认全部收藏夹参与，手动运行不消费自动基线。团队协作已有开关、校验、能力探测与拒绝路径，但当前宿主没有受控隔离执行入口，界面保持禁用且服务端拒绝，不冒充可用。
 
 ## 2. 能做什么
 
@@ -65,31 +61,30 @@
 
 ## 4. 快速开始
 
-**方式 A：安装已发布的 0.14.0 正式版。** 该归档包含 0.14.0 的模型分功能、授权批量与自动调度，但不含 main 后续的 Agent 工具化和思考等级修复。从 [GitHub v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 下载 `dsh-zhiku-0.14.0.tgz` 与同名 `.sha256` 到同一目录，在 PowerShell 里把它加到 DSH 的 `desktop` profile（路径按实际位置替换）：
+**方式 A：安装当前正式版 v0.14.5。** 从 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 下载 `dsh-zhiku-0.14.5.tgz` 与同名 `.sha256` 到同一目录，在 PowerShell 里安装到 DSH 的 `desktop` profile（路径按实际位置替换）：
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
 ```
 
-安装后**完全退出并重新打开 DSH Desktop**，侧栏会出现「知库」。全新安装第一次启动会生成空的 v3 分来源目录（`知库/B站笔记`、`知库/小红书笔记`）和默认模板，不包含任何真实账号、收藏夹或笔记。升级已有旧版时先移除再添加；前一个公开版 [v0.13.9](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 的旧包保留可用作回滚：
+安装后**完全退出并重新打开 DSH Desktop** 才会载入新代码。全新安装首次启动会生成空的 v3 分来源目录（`知库/B站笔记`、`知库/小红书笔记`）和默认模板，不包含真实账号、收藏夹或笔记。从旧版升级时先移除再添加；旧包仍可作回滚：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add .\dsh-zhiku-0.14.0.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
 ```
 
-| 安装项 | 0.14.0 正式发布实测 |
+| 安装项 | v0.14.5 正式发行实测 |
 |---|---|
 | DSH 版本 | `^0.3.0-rc.1`；本机验收宿主为 DSH Desktop `0.3.0-rc.5` |
-| 正式归档 | [dsh-zhiku-0.14.0.tgz](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.0/dsh-zhiku-0.14.0.tgz)，**771,277 字节，62 个文件，解包 3,256,664 字节** |
-| SHA-256 | `697d8ff744a95ebc7e25f0d6ba1f6f8c7dc1e329cdd10b3a22cf56b75a6a35f7` |
-| 校验文件 | [dsh-zhiku-0.14.0.tgz.sha256](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.0/dsh-zhiku-0.14.0.tgz.sha256)，已与正式归档实际摘要核对一致；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.14.0.tgz -Algorithm SHA256).Hash` 对照 |
-| npm 归档元数据 | shasum `56b04f4b0c7592d11d757b17adcf212eb2fa1fc1`；integrity `sha512-qmkjIMBjRMpDZBAyTInmmkyL1+P4Ox74gugpA7u/s0Jvg/8cNqs2aaVn9SCli49h/VMogFgZWCtBD+k1Yn7/lQ==` |
-| 回滚 | 前一个公开版 [v0.13.9 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.13.9) 仍可下载；本机用官方 CLI 先 `remove` 再 `add <旧tgz>` 即可装回 |
-| 包内内容 | 运行所需服务端模块（含模型配置、授权、批量、回滚与自动同步）、`client.js`、图标、默认模板配置、迁移辅助脚本、合成 demo fixture、正式包 README 与 MIT LICENSE；不含测试、开发文档、截图、日志或凭据 |
+| 正式归档 | [dsh-zhiku-0.14.5.tgz](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.5/dsh-zhiku-0.14.5.tgz)，**894,446 字节，68 个文件，解包 3,677,778 字节** |
+| SHA-256 | `5144b6ca911df30c1896673bae9a5ccea9cb9fba430b19fda2720b6e0abcda26` |
+| 校验文件 | [dsh-zhiku-0.14.5.tgz.sha256](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.5/dsh-zhiku-0.14.5.tgz.sha256)；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.14.5.tgz -Algorithm SHA256).Hash` 对照 |
+| npm 归档元数据（仅供校验） | shasum `212502c6757a56c0b8d1dbb843e983d97293dc3a`；integrity `sha512-rH1gcp1N4ZZtXt4qB3J9iUlrw7B+jtD6zVucTt3GlM1Wks8die2YTOpdXUGsNe+iFQoqF4DTW6R1OuynSA1WtA==` |
+| 回滚 | 旧 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 或不含本轮修复的本机 `dsh-zhiku-0.14.4-*.tgz` 仍在；用官方 CLI 先 `remove dsh-zhiku` 再 `add <旧tgz>`。回滚会恢复旧的模型写入/自动切换行为，仅作应急 |
+| 包内内容 | 运行所需服务端模块（含 `model-policy.js`、编排、授权、批量、回滚与自动同步）、`client.js`、图标、默认模板、迁移辅助脚本、合成 demo fixture、正式包 README 与 MIT LICENSE；不含测试、开发文档、截图、日志或凭据 |
 
-
-**方式 B：安装 main 的最新源码（尚未另发 Release）。** GitHub Release 目前只有不含后续修复的 0.14.0 归档。按第 10 节从 main 构建 `plugin/dsh-zhiku-0.14.0.tgz` 后，再用上面的 `dsh plugin --profile desktop add` 安装，完全退出并重新打开 DSH Desktop 生效。这个本地构建包含 15 个 Agent 工具、真正跟随宿主思考等级与勾选即时保存，但不等于正式 Release 归档；不要用第 9 节正式归档的哈希核对它。
+**方式 B：从 main 最新源码构建安装。** main 已包含 v0.14.5 正式版源码。按第 10 节在 `plugin/` 执行 `npm pack --ignore-scripts`，把生成的 tgz 用 `dsh plugin --profile desktop add <tgz>` 安装并完全重开 DSH。本地重打的包可用于安装，但其压缩字节/哈希不必等于 Release 资产，不能用第 4 节哈希核对本地重建物。
 
 ## 5. 怎么用
 

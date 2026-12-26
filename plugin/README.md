@@ -2,7 +2,7 @@
 
 把 B 站收藏夹里的视频变成**可回查原片秒数的本地证据笔记**，也在 DeepSeek Harness（DSH）里整理你的收藏夹。一篇笔记可以整合同一视频的字幕或转写、弹幕、评论，以及联网档由模型自带搜索返回的外部网页引用。
 
-当前源码版本：**0.14.5**（已推送 main、未发 Release；本机构建 0.14.5 已装入本机 desktop profile） · 公开 Release 仍是 **0.14.0** · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 分发，不发布到 npm。
+当前正式版本：**0.14.5**（2026-12-27，[GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5)） · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发，不发布到 npm。
 
 > **0.14.5 模型授权修复。** 模型路由、思考等级、阶段启用、团队开关、备用策略与调用/重试预算只由用户在设置页修改，Agent 的 `bili_notes.settings.update` 对这些字段一律返回 `MODEL_POLICY_USER_ONLY` 且不保存。手动运行和整轮轮询冻结授权摘要，运行中变化即停；不再自动降低思考等级或静默切备用。备用默认关闭，仅用户勾选「允许主模型失败时自动切换备用模型」并保存后生效。插件独立审计见第 5.1 节。
 
