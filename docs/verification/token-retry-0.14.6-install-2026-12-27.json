@@ -1,6 +1,6 @@
 {
   "recordedAt": "2026-12-27T06:54:28.891Z",
-  "commit": "38f9136",
+  "commit": "8953451",
   "scope": "本机 desktop profile 升级安装（保留业务数据与设置）；未推送、未发 Release",
   "changeSet": "0.14.6 省时省 token：超时不同路由重发、字幕引文子串校验、validationRetries 默认 1、settings.update/list_notes 精简回执、批量调用指引",
   "package": {
