@@ -4,7 +4,9 @@
 
 当前正式发行版本：**0.14.5**（2026-12-27，[GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5)） · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发，不发布到 npm。
 
-> **当前源码/本机构建 0.14.6（2026-12-27，未推送 main、未发 Release）：省时省 token。** 复核真实调用审计后：成文写作占累计等待 89.4%、占直连 token 52.6%，成功率 33.5%；329 次超时占等待 58.8%；重试尝试（`attempt>1`）占直连 token 31.8%、等待 49.4%。本版让完整超时不再同路由自动重发整篇（仅用户显式开启的备用可切一次，`retryable:false` 直接死信，不自动轮询重跑）；字幕引文接受规范化连续子串（可在一行中部或跨行命中，回映原文与秒数并保留紧邻标点，歧义/伪造仍拒绝）；`validationRetries` 默认 1；`settings.update` 只回 `changed` 摘要，`library list_notes` 默认只回摘要；工作区说明引导集中批量调用减少 `run_code` 步数。后台作业队列仍是后续项。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
+> **当前源码/本机构建 0.14.7（2026-12-28 00:03，未推送 main、未发 Release）：快照规范化指纹与轻量探测复用、included 缓存穿透护栏、评估缓存扩容与 ASR 断点缓存。** 快照 `hashVersion:2` 剥离 `capturedAt` 与动态页面字段，探测一致时直接复用 capture 与视频备份（`refresh` 穿透）；自动轮询对同指纹有效笔记短路复用、显式 `run`/`forceRetry`/`refresh` 一律穿透，指纹保留模型/tier/提示词并支持旧记录读时迁移；评估记录 300→5,000 加索引 LRU 与单 bvid 终身尝试闸门（默认 12）；ASR 逐块 checkpoint 落盘缓存命中仍写侧车；另交付度量基线脚本、116 重复 run 场景分解与隔离安装验证。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。生产激活仍需在维护窗口安装新 tgz 并重开 DSH。
+
+> **0.14.6 · 省时省 token（2026-12-27）：** 复核真实调用审计后：成文写作占累计等待 89.4%、占直连 token 52.6%，成功率 33.5%；329 次超时占等待 58.8%；重试尝试（`attempt>1`）占直连 token 31.8%、等待 49.4%。本版让完整超时不再同路由自动重发整篇（仅用户显式开启的备用可切一次，`retryable:false` 直接死信，不自动轮询重跑）；字幕引文接受规范化连续子串（可在一行中部或跨行命中，回映原文与秒数并保留紧邻标点，歧义/伪造仍拒绝）；`validationRetries` 默认 1；`settings.update` 只回 `changed` 摘要，`library list_notes` 默认只回摘要；工作区说明引导集中批量调用减少 `run_code` 步数。后台作业队列仍是后续项。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
 
 > **0.14.5 模型授权修复。** 模型路由、思考等级、阶段启用、团队开关、备用策略与调用/重试预算只由用户在设置页修改，Agent 的 `bili_notes.settings.update` 对这些字段一律返回 `MODEL_POLICY_USER_ONLY` 且不保存。手动运行和整轮轮询冻结授权摘要，运行中变化即停；不再自动降低思考等级或静默切备用。备用默认关闭，仅用户勾选「允许主模型失败时自动切换备用模型」并保存后生效。插件独立审计见第 5.1 节。
 

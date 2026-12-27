@@ -1,0 +1,754 @@
+{
+  "cutoff": "2026-12-27T14:12:00.000Z",
+  "cutoffMs": 1798380720000,
+  "sessionCount": 49,
+  "overview": {
+    "sessionCount": 49,
+    "billingSteps": 2329,
+    "assistantMessages": 2335,
+    "totalTokens": 394449567,
+    "cacheReadTokens": 387381340,
+    "inputTokens": 5165584,
+    "outputTokens": 1902643,
+    "avgTokensPerBillingStep": 169364.3,
+    "cacheReadShare": 0.982081
+  },
+  "contextToolResults": {
+    "count": 2308,
+    "bytes": 6418478,
+    "medianBytes": 1273,
+    "p90Bytes": 7062,
+    "p99Bytes": 20908,
+    "over10kCount": 145,
+    "over10kBytes": 2358836,
+    "overSpillCount": 7,
+    "overSpillBytes": 301114,
+    "spillThresholdChars": 24847
+  },
+  "ptcDispatch": {
+    "count": 3857,
+    "bytes": 76015656,
+    "note": "沙箱内子调用日志，非进入上下文的字节（与 tool/result 区分）"
+  },
+  "spill": {
+    "inToolResult": {
+      "occurrences": 4,
+      "omittedBytes": 1066289
+    },
+    "inPtcDispatch": {
+      "occurrences": 508,
+      "omittedBytes": 234785048
+    },
+    "allMatched": {
+      "occurrences": 512,
+      "omittedBytes": 235851337
+    },
+    "uniqueReferencedPaths": 511,
+    "note": "allMatched 为 tool/result 与 tool/ptc-dispatch 合计（报告 512 处 / 235,851,337 B 对应合计口径）",
+    "liveTempSnapshot": {
+      "liveTempSnapshot": true,
+      "tempDir": "C:\\Users\\78221\\AppData\\Local\\Temp",
+      "dirs": 48,
+      "files": 1362,
+      "bytes": 376710946,
+      "error": null
+    },
+    "referencedFilesOnDisk": {
+      "liveTempSnapshot": true,
+      "count": 511,
+      "bytes": 269802785
+    }
+  },
+  "blocking": {
+    "run": {
+      "count": 640,
+      "totalHours": 49.0577,
+      "meanSec": 275.9,
+      "p95Sec": 600,
+      "maxSec": 854.2
+    },
+    "poll": {
+      "count": 126,
+      "totalHours": 20.3513,
+      "meanSec": 581.5,
+      "p95Sec": 1806.6,
+      "maxSec": 3500.3
+    },
+    "wait_agent": {
+      "count": 214,
+      "totalHours": 6.6695,
+      "meanSec": 112.2,
+      "p95Sec": 300,
+      "maxSec": 300
+    },
+    "other": {
+      "count": 2877,
+      "totalHours": 1.3532,
+      "meanSec": 1.7,
+      "p95Sec": 0.7,
+      "maxSec": 600
+    },
+    "allPtcDispatch": {
+      "count": 3857,
+      "totalHours": 77.4316,
+      "meanSec": 72.3,
+      "p95Sec": 494.3,
+      "maxSec": 3500.3
+    },
+    "stepDurationHours": 95.8568,
+    "stepDurationDefinition": "各会话内 cutoff 之前闭合的 step/end.time - step/start.time 之和",
+    "mainThreeTotalHours": 76.0785,
+    "mainThreeShareOfStepDuration": 0.7937
+  },
+  "cache": {
+    "cacheReadZeroSteps": 28,
+    "cacheReadZeroInputTokens": 3819634,
+    "cacheReadZeroIntervalsCount": 23,
+    "cacheReadZeroIntervalSec": {
+      "median": 1598.6,
+      "p90": 1962.6,
+      "min": 24.1,
+      "max": 4359.9
+    },
+    "cacheReadPositiveIntervalSec": {
+      "count": 2263,
+      "median": 31.7,
+      "max": 28165.6
+    },
+    "intervalOver300sCount": 463,
+    "zeroCacheIntervalOver300sCount": 21,
+    "intervalDefinition": "同一会话内相邻两条带 usage 的 assistant/message 的 time 差（秒）"
+  },
+  "staticContext": {
+    "systemMessageCount": 68,
+    "bytesMedian": 193492.5,
+    "bytesP90": 198808,
+    "topByteSizes": [
+      {
+        "bytes": 198808,
+        "count": 17
+      },
+      {
+        "bytes": 198015,
+        "count": 14
+      },
+      {
+        "bytes": 193493,
+        "count": 3
+      },
+      {
+        "bytes": 192700,
+        "count": 3
+      },
+      {
+        "bytes": 138,
+        "count": 2
+      }
+    ],
+    "joinedTextBytesMedian": 193523.5,
+    "joinedTextTopByteSizes": [
+      {
+        "bytes": 198839,
+        "count": 17
+      },
+      {
+        "bytes": 198046,
+        "count": 14
+      },
+      {
+        "bytes": 193524,
+        "count": 3
+      },
+      {
+        "bytes": 192731,
+        "count": 3
+      },
+      {
+        "bytes": 139,
+        "count": 2
+      }
+    ],
+    "messageJsonBytesMedian": 200241.5,
+    "messageJsonTopByteSizes": [
+      {
+        "bytes": 205539,
+        "count": 17
+      },
+      {
+        "bytes": 204750,
+        "count": 14
+      },
+      {
+        "bytes": 200255,
+        "count": 2
+      },
+      {
+        "bytes": 199453,
+        "count": 2
+      },
+      {
+        "bytes": 409,
+        "count": 2
+      }
+    ],
+    "requestHeaderCount": 127,
+    "requestHeaderToolsBytesMedian": 9739,
+    "requestHeaderToolsBytesMin": 4725,
+    "requestHeaderToolsBytesMax": 9739,
+    "requestHeaderToolsTopByteSizes": [
+      {
+        "bytes": 9739,
+        "count": 125
+      },
+      {
+        "bytes": 4725,
+        "count": 2
+      }
+    ],
+    "bytesDefinition": "system/message 的 content[].text UTF-8 字节合计；另附 JSON.stringify(data.message) 口径"
+  },
+  "ledger": {
+    "calls": 1213,
+    "uniqueBvids": 200,
+    "uniqueRunIds": 490,
+    "totalTokens": 30216126,
+    "totalHours": 41.6887,
+    "byStage": {
+      "assessment": {
+        "ok": 439,
+        "fail": 40,
+        "hours": 3.8298,
+        "tokens": 12685559
+      },
+      "synthesis": {
+        "ok": 259,
+        "fail": 475,
+        "hours": 37.8589,
+        "tokens": 17530567
+      }
+    },
+    "attempt2PlusSuccess": {
+      "count": 181,
+      "tokens": 10091290,
+      "hours": 7.1671
+    },
+    "synthesisAttempt2PlusSuccess": {
+      "count": 161,
+      "tokens": 9356963,
+      "hours": 6.9015
+    },
+    "synthesisMedianTokens": 51295,
+    "synthesisMaxTokens": 146312
+  },
+  "baselineComparison": {
+    "sessionCount": {
+      "expected": 49,
+      "actual": 49,
+      "diff": 0
+    },
+    "billingSteps": {
+      "expected": 2329,
+      "actual": 2329,
+      "diff": 0
+    },
+    "totalTokens": {
+      "expected": 394449567,
+      "actual": 394449567,
+      "diff": 0
+    },
+    "cacheReadTokens": {
+      "expected": 387381340,
+      "actual": 387381340,
+      "diff": 0
+    },
+    "inputTokens": {
+      "expected": 5165584,
+      "actual": 5165584,
+      "diff": 0
+    },
+    "outputTokens": {
+      "expected": 1902643,
+      "actual": 1902643,
+      "diff": 0
+    },
+    "toolResultCount": {
+      "expected": 2309,
+      "actual": 2308,
+      "diff": -1
+    },
+    "toolResultBytes": {
+      "expected": 6418985,
+      "actual": 6418478,
+      "diff": -507
+    },
+    "ptcDispatchCount": {
+      "expected": 3857,
+      "actual": 3857,
+      "diff": 0
+    },
+    "ptcDispatchBytes": {
+      "expected": 76015656,
+      "actual": 76015656,
+      "diff": 0
+    },
+    "spillOccurrences": {
+      "expected": 512,
+      "actual": 512,
+      "diff": 0
+    },
+    "spillOmittedBytes": {
+      "expected": 235851337,
+      "actual": 235851337,
+      "diff": 0
+    },
+    "runCount": {
+      "expected": 640,
+      "actual": 640,
+      "diff": 0
+    },
+    "runMeanSec": {
+      "expected": 275.9,
+      "actual": 275.9,
+      "diff": 0
+    },
+    "pollCount": {
+      "expected": 126,
+      "actual": 126,
+      "diff": 0
+    },
+    "pollMeanSec": {
+      "expected": 581.5,
+      "actual": 581.5,
+      "diff": 0
+    },
+    "waitAgentCount": {
+      "expected": 214,
+      "actual": 214,
+      "diff": 0
+    },
+    "waitAgentMeanSec": {
+      "expected": 112.2,
+      "actual": 112.2,
+      "diff": 0
+    },
+    "ledgerCalls": {
+      "expected": 1213,
+      "actual": 1213,
+      "diff": 0
+    },
+    "ledgerTokens": {
+      "expected": 30216126,
+      "actual": 30216126,
+      "diff": 0
+    }
+  },
+  "matchedSessionFiles": 49,
+  "matchedSessionFileList": [
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93--\\session-69e554eb-7257-4f19-9b24-aad01203bd0c\\session.v4.jsonl.zstd",
+      "sessionDir": "session-69e554eb-7257-4f19-9b24-aad01203bd0c",
+      "bytes": 50726,
+      "sha256": "7de496ac9ad45e2b24cb2cd941b7a4e7ce09e4d6dd6f79a2460e959b16c416ee",
+      "rawEventCount": 33,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93--\\session-cf9bf04a-0023-4245-99a0-c1160952642c\\session.v4.jsonl.zstd",
+      "sessionDir": "session-cf9bf04a-0023-4245-99a0-c1160952642c",
+      "bytes": 156939,
+      "sha256": "a354cf018c28c07e32dad17bbff438940449601defba47c8986e6e946522579f",
+      "rawEventCount": 74,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\00c9c25b-404b-4cdb-9317-88f1a1ca3316\\session.v4.jsonl.zstd",
+      "sessionDir": "00c9c25b-404b-4cdb-9317-88f1a1ca3316",
+      "bytes": 104764,
+      "sha256": "cb02d883407b5a1fceb7ba4040b465190b1f01c554470f6d153c28245a8d9dd8",
+      "rawEventCount": 41,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\0216a8c6-3750-46d2-9bfe-0072b650d19b\\session.v4.jsonl.zstd",
+      "sessionDir": "0216a8c6-3750-46d2-9bfe-0072b650d19b",
+      "bytes": 156220,
+      "sha256": "17ad09946259be43bf603ec6f4ce4ccf2c4f718522e82eae49185b6b348c2699",
+      "rawEventCount": 57,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\0464e011-dcbd-47f1-9967-29c983d215b1\\session.v4.jsonl.zstd",
+      "sessionDir": "0464e011-dcbd-47f1-9967-29c983d215b1",
+      "bytes": 150079,
+      "sha256": "56b4d7343e9265495519cff7d947d6dec29e9946cba5733d6e1682cbd42b3551",
+      "rawEventCount": 86,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\062ab8ed-74a1-4028-b523-f39eb6d771a4\\session.v4.jsonl.zstd",
+      "sessionDir": "062ab8ed-74a1-4028-b523-f39eb6d771a4",
+      "bytes": 1374532,
+      "sha256": "251e01d6b9869415b8adac31fa6baab05d8839a284e8d0f7bbf172bf276b9edb",
+      "rawEventCount": 751,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\0b3679d2-ccc3-4fd2-ad15-e328ce6d9766\\session.v4.jsonl.zstd",
+      "sessionDir": "0b3679d2-ccc3-4fd2-ad15-e328ce6d9766",
+      "bytes": 204684,
+      "sha256": "4b4d46932752748153dbfb4bd5e3f21d9862656a27bb465e6e214a5e9ca8cdd0",
+      "rawEventCount": 107,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\1ad9f654-61e7-4f1b-acfb-50e2552beeca\\session.v4.jsonl.zstd",
+      "sessionDir": "1ad9f654-61e7-4f1b-acfb-50e2552beeca",
+      "bytes": 566736,
+      "sha256": "76ca9bebb7977a163c67899cbe2213fe14f8320654498b24891e1bcc35a8517c",
+      "rawEventCount": 436,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\1d35fe9d-c93b-400b-b651-271274283976\\session.v4.jsonl.zstd",
+      "sessionDir": "1d35fe9d-c93b-400b-b651-271274283976",
+      "bytes": 1530766,
+      "sha256": "5ac4547550368e3e3812c7bd8378911a253b624c5a844c03992e2c96d40487b9",
+      "rawEventCount": 1064,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\29a1606d-3df8-4403-858d-f3ef500de237\\session.v4.jsonl.zstd",
+      "sessionDir": "29a1606d-3df8-4403-858d-f3ef500de237",
+      "bytes": 1009588,
+      "sha256": "4090596b676da2e93d335e8071d05bfdb639aa21967bd3edae58612b6195ace1",
+      "rawEventCount": 830,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\2cf322ea-f90a-42b8-b5e9-8a5122946072\\session.v4.jsonl.zstd",
+      "sessionDir": "2cf322ea-f90a-42b8-b5e9-8a5122946072",
+      "bytes": 241843,
+      "sha256": "6acee0cc24802a8985e104ffae30e7d755fed180ff884a6824e0dcbbdeb021d0",
+      "rawEventCount": 116,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\3d09e91f-dea5-4442-875b-64ade555007d\\session.v4.jsonl.zstd",
+      "sessionDir": "3d09e91f-dea5-4442-875b-64ade555007d",
+      "bytes": 261002,
+      "sha256": "8f98aa5e95a5610d4631b3f165945850579bb35655b1223dbf6c32916f12f616",
+      "rawEventCount": 94,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\42606b9f-9447-4707-84a9-6d93194d507a\\session.v4.jsonl.zstd",
+      "sessionDir": "42606b9f-9447-4707-84a9-6d93194d507a",
+      "bytes": 100516,
+      "sha256": "d852e2296e8014d96338ef076016ce650b91cc3360b81cd9a0fb32334a25e50f",
+      "rawEventCount": 34,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\48976b6f-84ee-441d-8cc6-661c093b6068\\session.v4.jsonl.zstd",
+      "sessionDir": "48976b6f-84ee-441d-8cc6-661c093b6068",
+      "bytes": 105209,
+      "sha256": "dbea2a25fbd474e3d9042f355d6c7411696bf458eba3ac45f7d48d298b6aaf7b",
+      "rawEventCount": 48,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\594eb390-34e5-41b3-8e27-82e45e9297df\\session.v4.jsonl.zstd",
+      "sessionDir": "594eb390-34e5-41b3-8e27-82e45e9297df",
+      "bytes": 208378,
+      "sha256": "f53fa020fa7e4ad2bc97417fef625abb64a5ef5f891e5a55edcc22d180283d1f",
+      "rawEventCount": 57,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\5ed1dcc4-b85d-4945-bc9a-52e54be3feb0\\session.v4.jsonl.zstd",
+      "sessionDir": "5ed1dcc4-b85d-4945-bc9a-52e54be3feb0",
+      "bytes": 3576912,
+      "sha256": "bc37f455369bb025d4eb00386c9edf49ce778107f29163781c872277fa4691fe",
+      "rawEventCount": 1275,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\5f9ae774-d09a-4902-adcd-730aa105dc45\\session.v4.jsonl.zstd",
+      "sessionDir": "5f9ae774-d09a-4902-adcd-730aa105dc45",
+      "bytes": 209044,
+      "sha256": "a5ac90849e34c4d3ab37ccd4b72065d3ed3520e3b5e837999d96c121b3632a7b",
+      "rawEventCount": 114,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\635ce944-07a4-463e-aa1a-72786e69e8b3\\session.v4.jsonl.zstd",
+      "sessionDir": "635ce944-07a4-463e-aa1a-72786e69e8b3",
+      "bytes": 1161601,
+      "sha256": "6bd1c9b4febaf2306455c8cd2eb7ed06aaba237de9b5e9e5b4d6cb7363f42507",
+      "rawEventCount": 633,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\74548e02-1e20-48ed-90cf-db179738861a\\session.v4.jsonl.zstd",
+      "sessionDir": "74548e02-1e20-48ed-90cf-db179738861a",
+      "bytes": 1621875,
+      "sha256": "a961c549623deab3bc78d62c1c9efce08ce3beefaf8aa6cda86fda567ec1e8c5",
+      "rawEventCount": 926,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\8032ca1a-a3f9-44f3-8d76-e5295c01d254\\session.v4.jsonl.zstd",
+      "sessionDir": "8032ca1a-a3f9-44f3-8d76-e5295c01d254",
+      "bytes": 192897,
+      "sha256": "0457533bed7a45b115abf5902ee32d3ec5551b2fec761a7dbd082bac3c30a06b",
+      "rawEventCount": 58,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\82498147-6bbd-431c-99e1-0ad7ae8e2545\\session.v4.jsonl.zstd",
+      "sessionDir": "82498147-6bbd-431c-99e1-0ad7ae8e2545",
+      "bytes": 171762,
+      "sha256": "107573683f44e6e9296f769a656dcd91a178a8a80c7d23ff864095b6fe4ab463",
+      "rawEventCount": 110,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\833bb8ea-f427-4b2a-9962-2363da6ef8b1\\session.v4.jsonl.zstd",
+      "sessionDir": "833bb8ea-f427-4b2a-9962-2363da6ef8b1",
+      "bytes": 2359619,
+      "sha256": "9681007f51da68c71cbfd1c392a2b5af546930503c5074f667f303a0005e74e6",
+      "rawEventCount": 887,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\90af406e-7df1-42c1-af78-daadd452a247\\session.v4.jsonl.zstd",
+      "sessionDir": "90af406e-7df1-42c1-af78-daadd452a247",
+      "bytes": 104049,
+      "sha256": "068d6484d3ef67dbec36d09f66aea02e1577a114a01c795fd0f1f14d4dbe4d25",
+      "rawEventCount": 41,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\b51c232f-cb51-4bf8-85e4-04a6f571dfd8\\session.v4.jsonl.zstd",
+      "sessionDir": "b51c232f-cb51-4bf8-85e4-04a6f571dfd8",
+      "bytes": 489456,
+      "sha256": "1f211737ff2f0899a03e9511471d63b7c4922cdf9822efa6beb1e2264c62b400",
+      "rawEventCount": 222,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\c978559d-9eb0-4b38-971e-80b7b6667797\\session.v4.jsonl.zstd",
+      "sessionDir": "c978559d-9eb0-4b38-971e-80b7b6667797",
+      "bytes": 132745,
+      "sha256": "07093042e1065faa17e1ed0138c447401bc9cc34bfc22e73cd79357107e1726b",
+      "rawEventCount": 57,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\cf2dc1cc-048f-4c61-9f37-2b9414c6dbd1\\session.v4.jsonl.zstd",
+      "sessionDir": "cf2dc1cc-048f-4c61-9f37-2b9414c6dbd1",
+      "bytes": 164255,
+      "sha256": "298e35b79ef1e613456889cfe6f0bf90b62808b44bc436ef65c15e203e0050ab",
+      "rawEventCount": 48,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\d0ae850f-cc22-46df-b696-8f2a810dab4d\\session.v4.jsonl.zstd",
+      "sessionDir": "d0ae850f-cc22-46df-b696-8f2a810dab4d",
+      "bytes": 1090836,
+      "sha256": "00e130576702130af53527b3544091e549efdb8cebdcd4c70bb8be4e1283698c",
+      "rawEventCount": 515,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\da39c2a7-dbb0-4031-b920-51153192f1be\\session.v4.jsonl.zstd",
+      "sessionDir": "da39c2a7-dbb0-4031-b920-51153192f1be",
+      "bytes": 145940,
+      "sha256": "fe3fe93650999d180d348061e8b95e834b11b8366c22015857bcb463761fefb2",
+      "rawEventCount": 39,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\da3e2ed2-cbef-43b8-bf31-325f495f6918\\session.v4.jsonl.zstd",
+      "sessionDir": "da3e2ed2-cbef-43b8-bf31-325f495f6918",
+      "bytes": 105518,
+      "sha256": "f5365d998ea0342c25870968cb77730ebc0bdefb9870634f7186be466f0f4f24",
+      "rawEventCount": 41,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\e3d4e480-e9b9-4624-aa94-59c79726dee0\\session.v4.jsonl.zstd",
+      "sessionDir": "e3d4e480-e9b9-4624-aa94-59c79726dee0",
+      "bytes": 212918,
+      "sha256": "54415e381a6578d252b10b3136f1d37ca1d91bff0cd790ff8c45c19884832c1a",
+      "rawEventCount": 104,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\e45b0e22-8dee-4fd4-992d-150baca93fcd\\session.v4.jsonl.zstd",
+      "sessionDir": "e45b0e22-8dee-4fd4-992d-150baca93fcd",
+      "bytes": 172687,
+      "sha256": "14933df653efc52ae5ed71bc50faaec2960d8d40d1068dd3360baf28530e5ded",
+      "rawEventCount": 93,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\ea292407-bf86-4118-9cb6-b6711994bb55\\session.v4.jsonl.zstd",
+      "sessionDir": "ea292407-bf86-4118-9cb6-b6711994bb55",
+      "bytes": 800883,
+      "sha256": "d93db5388d01aaa6d8f53d138b241ee601a86928302911857b07d66eb7475b33",
+      "rawEventCount": 509,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\f564139f-078f-4324-909d-a972617204c5\\session.v4.jsonl.zstd",
+      "sessionDir": "f564139f-078f-4324-909d-a972617204c5",
+      "bytes": 173510,
+      "sha256": "4f3b8eb72e7e5e32efe385becfe0255bb5cc7d7858e62f68db92149c1e558206",
+      "rawEventCount": 100,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-0d108e6a-b0f4-4f79-82d5-df3c36fd5f08\\session.v4.jsonl.zstd",
+      "sessionDir": "session-0d108e6a-b0f4-4f79-82d5-df3c36fd5f08",
+      "bytes": 1458126,
+      "sha256": "95d028ffa2e2980ef757c21503f5f1559a9f39cde32c05a88bf5ffd3bdb22ca8",
+      "rawEventCount": 973,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-0dddd947-07eb-4cd9-b137-26e67290bbe3\\session.v4.jsonl.zstd",
+      "sessionDir": "session-0dddd947-07eb-4cd9-b137-26e67290bbe3",
+      "bytes": 2307037,
+      "sha256": "1716b1fd3ad133aa6e49e902f421e4a4cea42e8a6de817d926039850be291e22",
+      "rawEventCount": 1302,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-1e781c13-7f4d-423c-9bcf-feced5c51883\\session.v4.jsonl.zstd",
+      "sessionDir": "session-1e781c13-7f4d-423c-9bcf-feced5c51883",
+      "bytes": 4167968,
+      "sha256": "b03d65ab94cd546ff7da25aaedcd5191ba500d160ebdd99eb1db497346e3f027",
+      "rawEventCount": 3662,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-3c324eee-b99c-4b29-95de-9f7eb7b42b2a\\session.v4.jsonl.zstd",
+      "sessionDir": "session-3c324eee-b99c-4b29-95de-9f7eb7b42b2a",
+      "bytes": 180108,
+      "sha256": "057cb37198e2e5f9eb3fd9e411d1207806cdebdd0008625213d3ba7ae46d0afc",
+      "rawEventCount": 165,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-3cb824a2-539d-4911-b438-7933d968ec98\\session.v4.jsonl.zstd",
+      "sessionDir": "session-3cb824a2-539d-4911-b438-7933d968ec98",
+      "bytes": 2510473,
+      "sha256": "5cc0995893112c5a0218751769c2d2b426409d0c522f2844a30bca9b5ccd72bb",
+      "rawEventCount": 2158,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-9aeca265-80f8-401d-a27f-2a47cd20f585\\session.v4.jsonl.zstd",
+      "sessionDir": "session-9aeca265-80f8-401d-a27f-2a47cd20f585",
+      "bytes": 1317148,
+      "sha256": "8bd9017a422cbf9c131a2aa13c13dc538a50bc9a005380bdf11481b7d6de6a65",
+      "rawEventCount": 808,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-a806ca40-7807-4b52-8096-7042569b3f32\\session.v4.jsonl.zstd",
+      "sessionDir": "session-a806ca40-7807-4b52-8096-7042569b3f32",
+      "bytes": 3369029,
+      "sha256": "5cf6dc2b43816bd3c754d99cc8d95a4c7be5120387137ad4c088561a5c23865f",
+      "rawEventCount": 2640,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-acac6cfd-65d3-4e18-b5a8-f3c5e5831838\\session.v4.jsonl.zstd",
+      "sessionDir": "session-acac6cfd-65d3-4e18-b5a8-f3c5e5831838",
+      "bytes": 445986,
+      "sha256": "800074084ee32144d83d48829d59fb305155b2c4c35f0aaeb4f2767f197e185d",
+      "rawEventCount": 333,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-ae98d756-ddac-4cdc-b049-36c0d2d4dd08\\session.v4.jsonl.zstd",
+      "sessionDir": "session-ae98d756-ddac-4cdc-b049-36c0d2d4dd08",
+      "bytes": 208368,
+      "sha256": "6b868459c0038aa755a1f8cfa5eca0e2eb522c9d594f865259d7f9bca6b214d0",
+      "rawEventCount": 100,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0--\\session-f8d3842c-1aa9-4a1f-b714-88b943b2bb66\\session.v4.jsonl.zstd",
+      "sessionDir": "session-f8d3842c-1aa9-4a1f-b714-88b943b2bb66",
+      "bytes": 617275,
+      "sha256": "c98030cd164cd071ff669095a1910fe415eae814ceca44cf2cdda28fb8ee7b94",
+      "rawEventCount": 395,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0-~6536~85CF~5939-fav_1754825275--\\session-51c38bfb-eb18-4f60-955f-0ae67cef9158\\session.v4.jsonl.zstd",
+      "sessionDir": "session-51c38bfb-eb18-4f60-955f-0ae67cef9158",
+      "bytes": 7562,
+      "sha256": "c7fc3cd24aba44832edead653ff0af183395397a9c904db3a9b1856c74b92fec",
+      "rawEventCount": 5,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0-~6536~85CF~5939-fav_1754825275--\\session-6953c69b-1261-400a-809f-cf5c0e8633db\\session.v4.jsonl.zstd",
+      "sessionDir": "session-6953c69b-1261-400a-809f-cf5c0e8633db",
+      "bytes": 917017,
+      "sha256": "4d5dee5a5d26e587d3a188b847b21c50c68497a2c911b5e1c74c08043e71e220",
+      "rawEventCount": 557,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0-~6536~85CF~5939-fav_3357625975--\\session-005e9d01-0a90-4a25-a7dd-59420738f435\\session.v4.jsonl.zstd",
+      "sessionDir": "session-005e9d01-0a90-4a25-a7dd-59420738f435",
+      "bytes": 4917,
+      "sha256": "b60ca560137f7cfb33c8b21dd6987658d7ed381fed3531a2eff2e5905990442e",
+      "rawEventCount": 6,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0-~6536~85CF~5939-fav_3670210175--\\session-4dd7999e-294f-4369-844c-e0bc256d790e\\session.v4.jsonl.zstd",
+      "sessionDir": "session-4dd7999e-294f-4369-844c-e0bc256d790e",
+      "bytes": 17170,
+      "sha256": "6034c9d7f05b8bca4bee2115a3e3ed76aaa769aaa6664ab9a57a2f1437bc536a",
+      "rawEventCount": 10,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0-~6536~85CF~5939-fav_4864817475--\\session-c5140adf-8da0-49aa-8ded-d771e9815b31\\session.v4.jsonl.zstd",
+      "sessionDir": "session-c5140adf-8da0-49aa-8ded-d771e9815b31",
+      "bytes": 5744,
+      "sha256": "dd45993bb65ea9a9a32bc7f5d94a8d8fdaf6bf30d9f49f27861b25124b530ee8",
+      "rawEventCount": 5,
+      "badLines": 0
+    },
+    {
+      "file": "C:\\Users\\78221\\.dsh\\sessions\\--C-Users-78221-.dsh-plugin-data-dsh-zhiku-~77E5~5E93-B~7AD9~7B14~8BB0-~6536~85CF~5939-fav_64251775--\\session-68977eee-63e2-458d-b679-027e891cbe56\\session.v4.jsonl.zstd",
+      "sessionDir": "session-68977eee-63e2-458d-b679-027e891cbe56",
+      "bytes": 4921,
+      "sha256": "620fec8ef0a6eec0f51cd88623cf9ed608bf7ac35a92296161b9ec835ed835b7",
+      "rawEventCount": 6,
+      "badLines": 0
+    }
+  ],
+  "ledgerBadLines": 0,
+  "reproduction": {
+    "command": "node plugin/scripts/audit-metrics.mjs --cutoff 2026-12-27T14:12:00.000Z --ledger-lines 1213 --out docs/analysis/audit-metrics-baseline-2026-12-27.json",
+    "sessionsRoot": "C:/Users/78221/.dsh/sessions",
+    "ledgerPath": "C:/Users/78221/.dsh/plugin-data/dsh-zhiku/知库/B站笔记/local/model-calls.ndjson",
+    "ledgerLines": 1213,
+    "sessionDiscoveryRule": "sessionsRoot 下一级目录名包含 zhiku 的工作区目录下的全部 session.v4.jsonl.zstd（无压缩回退 .jsonl）",
+    "baselineNotes": [
+      "计费步 2329 / totalTokens 394,449,567 / cacheRead 387,381,340 / ptc-dispatch 3,857 次 76,015,656 B / run 640@275.9s / poll 126@581.5s / wait_agent 214@112.2s 在 cutoff=2026-12-27T14:12:00.000Z 下逐位一致。",
+      "上下文 tool/result 在本 cutoff 下为 2,308 条 / 6,418,478 B；报告记的 2,309 条 / 6,418,985 B 恰好多出 2026-12-27T14:31:46.656Z 的一条 507 B tool/result（其后的下一条计费步在 14:31:56.084Z），说明报告的字节扫描时刻落在 22:31:46.656–22:31:56.084 之间或混入了该条迟到 tool/result。脚本不篡改输出凑数。"
+    ]
+  },
+  "pass": true,
+  "errors": []
+}

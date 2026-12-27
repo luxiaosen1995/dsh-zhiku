@@ -2,7 +2,49 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
-## [0.14.6] — 省时省 token：超时不重发整篇、字幕引文子串校验、校验重写默认 1 次与精简回执（2026-12-27，本机构建，未推送 main、未发 Release）
+## [0.14.7] — 快照规范化指纹与轻量探测复用、included 缓存护栏、评估存储扩容、ASR 断点缓存与度量基线脚本（2026-12-28 00:03，本机构建，未推送 main、未发 Release；代码提交 `af5e929`）
+
+### 依据与落地范围
+
+- 依据 `docs/analysis/token-speed-optimization-2026-12-27.md`（v2.1）与 `docs/analysis/optimization-plan-2026-12-27.md`（v2.1，已拍板）实施 **S0 代码类交付（A6/A7/B0）+ S1（B1–B4）+ S2（C1–C4）**；E4 的 `speech.js` 落盘缓存与逐块断点已一并接入编排生效。S3（D1–D9）、E1–E3/E5 编排接线与 S5-A 队列分别在后续版本落地。
+- **安全边界**：全程未重启 DSH、未修改生产 `desktop` profile、未写生产 `settings.json` 或模型策略字段。动手前备份了生产 `local/`（81 文件，逐字节 SHA-256 校验）、`kb.json` 与快照 `manifest` 索引到 `~/.dsh/backups/zhiku-before-v2.1-opt-20261227-1529`。
+
+### 行为变更
+
+- **B1 快照 `contentHash` 规范化（`hashVersion: 2`）**：磁盘实测 40 个多快照 bvid 共 58 对相邻快照，`page.html` sha256 在 58/58 对中都变，`meta.json` 还内嵌 `fetchedAt`/`source.fetchedAt`/`htmlSecurity`/`integrity`/`reason` 与 `capturedAt`。新 v2 `contentHash` 只覆盖实质证据（`subtitles.provenance+lines`、`hot-comments.items`、解压后弹幕 sha256、原片文件 sha256、`meta` 实质四字段 `{title,owner,durationSec,url}`，可选 `hashSeed`），`files` 映射仍保留磁盘真实字节 `{bytes,sha256}` 供完整性校验。提供 `computeStoredContentHashV2` / `manifestComparableContentHash` 对旧 v1 capture 目录重算同一口径哈希实现双读过渡（不改写旧 manifest），`buildManifest`/`writeSnapshotFiles` 支持 `hashVersion:1` 回滚分支。
+- **B2 轻量探测比对复用快照**：`snapshot-collect.js` 新增 `probeForReuse` 与 `collectForNoteWithReuse`（复用与全量抓取相同的字幕/热评抓取 helper 与 `settings.hotCommentsLimit`），先拉字幕与热评算 `probeHash`（字幕 `lines` + 评论 `rpid/text/回复文本`，忽略点赞数抖动），与 `(bvid, p)` 最新有效 capture 的 `probeHash`（新 manifest 直接读字段、旧目录从落盘 JSON 重算）比对：一致且未超 TTL（默认 24h，`snapshot.reuseTtlMs` 可调）且未 `refresh`/`forceRefresh` → 直接复用已有 capture 目录与视频备份、**不重下视频、不重写 manifest**，引用经 `attachSnapshotToPersistedNote` 写回笔记（抽帧 `frames.js` 仍按 `note.snapshot.capturedAt` 定位）；不一致、过期或 `refresh` 走完整抓取。探测网络失败时有界兜底：仅在 TTL 内复用并附 warning `SNAPSHOT_PROBE_UNAVAILABLE_REUSED` 与 `probeCode`。`refresh:true`/`forceRefresh:true` 同时穿透笔记旧 `snapshot` 引用前置复用分支。legacy `executeTask` 同步接入。
+- **B3 `snapshot.videoBackupMode`**：新增 `'always' | 'on-demand'`（默认 `'always'`，保持现有输出行为不变）；`on-demand` 时默认只抓字幕/弹幕/热评/页面、不下载视频（`videoBackup: {status:'off', code:'VIDEO_BACKUP_ON_DEMAND'}`），显式 `includeVideo:true`/`forceVideoBackup`/`retryVideoBackup` 仍按需下载原片。已接入 `settings-patch.js` 白名单与 `describeSettings`（同时放行 `reuseEnabled`/`reuseTtlMs`/`autoPruneDuplicates`）。
+- **B4 重复历史 capture 回收**：`snapshots.js` 新增 `planDuplicateCaptureCleanup` 与 `pruneDuplicateCaptures`（`dryRun` 默认 `true`）。只把同一 `(bvid,p)` 下「非最新、实质哈希等于最新、未被笔记引用、不在 protectedDirs、非符号链接且路径受控、写入超 60s、`complete` 数不少于最新」的历史副本列为候选；每组最新一份永远保留。`orchestrator.pruneDuplicateSnapshots({dryRun})` 从完整 note 读取 `snapshot` 引用（任一读取失败即拒绝清理）并在 `snapshot.autoPruneDuplicates` 开启时以 24h 成功节流 + 失败 10 分钟后退做非阻塞后台清理（timer `unref`，状态与失败码落 `local/snapshot-dup-prune.json`），单次最多清 10 份。
+- **C1 `materialHash` 稳定化与读时迁移**：新 `editorial-cache-policy.js` 统一计算 v2 指纹——`danmaku`/`comments` 文本取完整去重排序集合（不截断 Top-N，新增评论仍改变哈希），保留 `provider/model`、`tier`、`threshold`、`policyVersion` 以及 `editorialProfileCacheFingerprint`（含阶段提示词 `templateHash`、思考等级、团队开关）。同时计算旧 `legacyMaterialHash`（`sha256(JSON.stringify(...))` 原公式）与 `legacyFingerprint`；`findAssessment` 未命中 v2 时按 `legacyFingerprint` 查找并在命中后经 `migrateAssessmentFingerprint` 原子改写为新指纹、回填 `fingerprintVersion:2`（保留 `id/createdAt/noteId/updatedAt`，不重算模型、不搅动 LRU），迁移对所有查找（含显式 run）生效以防重算潮。
+- **C2 `included` 短路（显式重做穿透 + 排除回收站）**：`orchestrator.run` 新增 `forceRetry`/`forceRefresh`/`refresh`/`explicitRunRerun`（默认 `true`，保留直接调用方原行为）/`trigger` 参数，统一由 `wantsRerunForEditorial` 判定穿透（含 `forceRetry`/`forceRefresh`/`refresh`/`explicitRunRerun` 与文本「刷新/更新/重跑/重新生成」意图）。`bili_notes.run` 显式调用默认穿透（可传 `explicitRunRerun:false` 选择复用）；`watch`/`poll` 自动轮询显式传 `explicitRunRerun:false, trigger:'watch'`。非穿透且缓存为 `included`、`cached.noteId` 经 `store.existsNote` 判定存在（内置排除回收站笔记）时，返回 `mode:'cached', created:false, cached:true, reusedExistingNote:true` 与既有 `noteId/card/notePath/snapshot`（0 次模型调用）。`poll` 的 `refresh` 参数仍只表示「先读一次收藏夹列表」，不误触发重做笔记。`forceRetry` 同时由 `watch` 透传给 `orchestrator.run`。
+- **C3 评估存储扩容与索引 LRU**：`MAX_RECORDS` 由 300 提升至 **5,000**；`findAssessment` 改走按 `(bvid,part)` 分桶的内存索引并维护 `lastUsedAt`（LRU 顺序在下一次写盘统一生效，避免缓存命中重写整份 JSON）；按文件 `mtimeMs+size` 维护索引缓存，外部损坏文件立即失效缓存并拒绝覆盖（保持 `ASSESSMENT_STORE_CORRUPT` 保护语义）。
+- **C4 单 bvid 终身尝试闸门**：`local/bvid-attempt-gate.json` 记录非短路运行尝试次数（默认上限 `BVID_ATTEMPT_GATE_LIMIT = 12`）。在 included 短路和负面缓存短路之后才检查、真正调用模型前拦截：超限返回 `ok:false, code:'BVID_ATTEMPT_GATE_EXCEEDED', retryable:false`（不消耗模型调用、不写负面评估记录）；`forceRetry:true` 穿透闸门。闸门文件损坏时只告警并返回错误码，不用部分状态覆盖原文件。
+- **E4（提前落地部分）ASR 落盘缓存与逐块断点**：`speech.js` `transcribeViaHostSpeech` 支持 `cacheDir`（`resolveTranscriptSource` 传入 `local/asr-cache`），缓存键由 `provider + providerKind + language + chunkSeconds + 音频 PCM 指纹` 决定。逐块 checkpoint 原子写 `.tmp`→`rename`，某块失败保留已完成块（返回 `completedChunks`/`totalChunks`/`resumable:true`）下次续跑，完整命中 `transcript.json` 零转写调用；**命中缓存仍返回完整 `subtitles` 供现有侧车写盘逻辑照常写盘**。允许静音分块返回空字符串文本（与未开缓存的旧行为一致，只有全片 `rows.length===0` 才报 `ASR_EMPTY`），块文本非字符串仍判失败。不传 `cacheDir` 时返回字段与旧版逐字段一致。
+- **D5 存储侧提前项**：`summarizeSnapshots(paths, {ttlMs=10000, force})` 加 10s TTL 缓存并在快照写入/删除后自动失效；模块级 S3 用到的纯函数（E1 无损去重与共享指南去重、E2 `material-chunker.js`、E3 transcript 保守模糊对齐与局部 patch 合并、F2 `retryDelayMsForFailure`）已落盘并单测覆盖，编排接线在 `0.15.1`/`0.16.0` 完成。
+
+### S0 可复现度量、隔离验证与场景分解交付
+
+- **A7 度量脚本** `plugin/scripts/audit-metrics.mjs`（纯流式 `7z x -so` + readline 逐行解析，支持 `--cutoff` / `--ledger-lines`）。在 `--cutoff 2026-12-27T14:12:00.000Z --ledger-lines 1213` 下精确复现 22:12 快照基线：**49 会话、2,329 计费步、394,449,567 totalTokens**（cacheRead 387,381,340、input 5,165,584、output 1,902,643）、`ptc-dispatch` 3,857 条 / 76,015,656 B、spill 512 处 / 235,851,337 B、`run` 640 次均 275.9s / `poll` 126 次均 581.5s / `wait_agent` 214 次均 112.2s、账本 1,213 条 / 30,216,126 token / 41.6887 h。上下文 `tool/result` 实测 2,308 条 / 6,418,478 B（与报告 2,309 / 6,418,985 相差恰好 1 条 507 B、时间戳 `14:31:46.656Z` 的迟到 `tool/result`，报告字节扫描时刻实际在 22:31:46.656–22:31:56.084 之间，脚本如实保留 2,308 不凑数）。结果存 `docs/analysis/audit-metrics-baseline-2026-12-27.json`。
+- **B0 场景分解** `plugin/scripts/analyze-duplicate-runs.mjs`（产出 `docs/analysis/b0-duplicate-runs-2026-12-27.{md,json}`）：
+  - 116 个多 `runId` bvid 对齐账本（1,060 次调用 / 25,907,370 token / 37.84 h），去掉首次 run 后共 **290 个重复 run 事件**（791 次调用 / 20,063,090 token / 30.02 h）。互斥桶：①前次无成功调用 4 次、②显式 force/refresh/重做文本 35 次、③参数/语义变化 58 次、④同参数冗余 193 次（加总与 token 精确校验通过）。
+  - **核心发现**：按笔记 JSON `createdAt` 交叉验证，**282/290（97.24%）重复 run 发起时该 bvid 首篇笔记尚未 commit**（多为成文校验失败/超时后重试，而 `ledger.ok` 只表示单次模型 API 成功），仅 8 次（2.76%）是首篇笔记已存在后的重跑。**R6 两批 worker 重做（12-26 15:36/17:18）早于账本第一行（12-27 03:50:35）12–16 小时**，不在账本 1,213 行窗口内，其 1.33 亿宿主 token 损失由后续 E5 语义门禁正交防治。
+  - **据此修订收益预估（诚实收窄）**：B2 不依赖笔记引用，重复快照/视频抓取覆盖预估 **75%–92%**（1.04 GB 重复视频下载 → ~0 有场景依据，显式 `forceRetry` 重跑若素材未变也能省快照重抓）；C2 `included` 短路单独只覆盖「run 前已有存活笔记」场景，预估约 **0.3–2.5M token**（原 8–14M 仅作为含 C4 尝试闸门与 C1 迁移在内的合并包络上限保留）；前笔记重试的削减主要靠 B2 + A1 激活 0.14.6 超时死信 + S4 校验/局部修复（E3）。
+  - **R9 ASR 重跑推断**：6 个高频 `local_asr` bvid 共 53 次调用中，6 次为首次基线，47 次后续调用推断真重跑 ASR 核心区间约 **7–12 次**（宽上界 47，受同进程内存 materialCache 共享边界影响）；本版 E4 落盘缓存已从机制上消除这部分不确定性。另账本行结果现带回 `legacyFingerprint` 供审计核对。
+- **A6 独立隔离验证** `plugin/scripts/verify-isolated-install.mjs`：在 `os.tmpdir()` 临时目录 `npm pack` + 纯 JS ustar 解包（防路径穿越）模拟独立 profile `node_modules` 安装，使用隔离临时数据根（断言所有 `store.paths` 均在临时根内）导入安装后的 `index.js` 并调用工具，前后校验生产 `settings.json`/`kb.json` SHA-256 与 `local/` mtime 零变化，`finally` 彻底清理临时目录。本版实测输出 `PASS isolated-install version=0.14.7 ... statusUnderSpill=true prodSettingsUnchanged=true prodKbUnchanged=true`。
+- **外部与手册文档**：新增 `docs/analysis/external-optimization-requests-2026-12-27.md`（S5-B 的 F3–F6 宿主/记忆系统需求单，不承诺外部排期）与 `docs/analysis/s0-user-runbook-2026-12-27.md`（A1–A5 用户维护窗口手册：A1 重启与 remove+add 安装验收、A2 前置 `editorialSettingsActive` 与并发 1→3、A3 会话锁模型、A4 短任务不开 worker、A5 关闭 `fallbackEnabled` 的取舍——均须用户在维护窗口/设置页执行）。
+
+### 独立审查与修复闭环
+
+- 派干净上下文只读审查子代理审查 Stage 1 diff，提出 3 项「建议修」均已修复并在 `plugin/tests/opt-review-fixes.test.mjs` 钉死回归：① 24h 后台清理节流误读 `safeJsonRead` 的 `.value`（实为 `.data`）导致节流失效，已改为读 `.data` 并把成功 `lastRunAt`（24h）与失败 `lastAttemptAt`（10min）分开；② C1 读时迁移原先带 `!wantsRerun` 导致显式 run 漏迁旧负面记录重调模型，已去掉该限制；③ ASR 缓存模式误加单块 `.trim()` 非空校验导致静音段整块失败，已恢复与旧版一致（非字符串判错，末尾统一判 `rows.length===0`）。
+- 顺带落实审查边界建议：`probeForReuse` 热评 `limit` 改为与落盘一致的 `settings.hotCommentsLimit`；闸门文件损坏拒绝被部分覆盖；C2 短路补回 `notePath`；保留 `editorial-store` 冲突合并原测试契约不变。
+
+### 测试与验证
+
+- `npm run verify` **6/6 全绿（exit 0）**：`node --test tests/*.test.mjs` **859 pass / 0 fail**（基线 815 + 新增 44）；`client-smoke` PASS；`interaction-smoke` 130 pass / 0 fail；真实 Chrome `browser-smoke` **141 pass / 0 fail / 0 page skip**（9 个 keyboard-only 静态 SKIP 不计通过）；`check-size` PASS（未改 `client.js`）。`npm run typecheck` exit 0。
+- 新增/更新测试文件：`opt-snapshots-asr.test.mjs`（B1/B2/B3/B4/D5/E4 及反例）、`opt-editorial-modules.test.mjs`（C3/C1 存储/E1/E2/E3/F2 模块侧）、`opt-cache-policy.test.mjs`、`opt-s1s2-integration.test.mjs`（穿透/回收站/换模型换 tier 换提示词/乱序命中/读时迁移/C4/B2 编排集成）、`opt-review-fixes.test.mjs`（审查回归）、`audit-scripts.test.mjs`（度量/B0/ustar 纯函数合成测试）；`watch.test.mjs`、`watch-rules.test.mjs` 的 `runCalls` 契约同步为 watch 显式传 `explicitRunRerun:false, trigger:'watch'`。
+- 根 `package.json`/`package-lock.json` 版本已从遗留的 `0.14.0` 先对齐 `0.14.6`（提交 `047a59e`）再升至 `0.14.7`，与 `plugin/package.json` 同步。未推送 main、未安装到生产 `desktop` profile（按清单在维护窗口一次性安装最终构建）。
+
+
 
 ### 复核根因（只读审计，不改生产数据）
 
