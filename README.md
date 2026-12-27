@@ -13,13 +13,13 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.16.1，2026-12-28，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.16.1**（2026-12-28 02:36 官方 CLI 装入，运行中桌面宿主已热重载激活、未重启；真机验收见[记录](./docs/verification/desktop-install-0.16.1-2026-12-28.json)）；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+> **版本说明（v0.16.1 正式版，2026-12-28）：** 当前发行版本是 **0.16.1**，通过 [GitHub v0.16.1 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.16.1) 分发 tgz 与 `.sha256`，不发布到 npm。它把 0.14.5 正式版之后的超时重发治理、缓存与回执收口、成文分块断点与局部修复、异步批量作业队列与 Retry-After 退避，以及 0.16.0 审计缺陷修复一并带入正式归档；旧的 [v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 不含这些修复，不能用来核对 0.16.1。本机 `desktop` profile 已装入 0.16.1，并完成热重载、重启冷启动与 1 条真实批量成文验收（见[重启后实测记录](./docs/verification/desktop-restart-real-batch-0.16.1-2026-12-28.json)）。正式归档大小与校验见第 4 节。
 
-> **v0.16.1 · 0.16.0 审计缺陷修复（源码构建）：** 修复审计确认的 5 项问题——① `plugin/package.json` `engines.dsh` 改为 `^0.3.0-rc.1 || ^0.4.0-rc.1`，本机 DSH 0.4.0-rc.1 全新 profile 实测 `dsh plugin add` 首次 exit 0（无需 exact-version 豁免）；② 崩溃遗留 job 在重启后首个 `plan_batch`/`start_batch` 前完成队列初始化（`await queue.init()` + `getActiveBatchBvids` 防御性初始化），自动 key/计划正确排除在跑 BV，计划 empty 补 `inFlightJobIds`；③ 插件侧 F2 重试：上游冷却超出剩余阶段窗口时不再白睡，睡后超窗返回软失败（默认 `retryable:true`，不再一次 429 进死信），abort 仍硬失败；④ `editorial-selfheal.js` 严格数值解析，拒绝数组/布尔/空白串/对象被 `Number()` 强转（N3 残留闭环）；⑤ 批次预算耗尽改为边界优雅停止（未执行项 `cancelled/BATCH_BUDGET_PAUSED`、不罚 watch、可重新 `start_batch` 续跑，返回 `batchModelCallBudget/budgetHint`）、`autoStart:false` 重启不自动续跑、`plan_batch` 的共享参数 `limit` 生效、`dryRun+refresh` 警告文案如实说明 `syncFavorites` 仍写 collections/mirror。全量验证 935/935 通过，隔离实机复测通过；**2026-12-28 02:36–02:44 真机安装到生产 `desktop` 并由运行中桌面宿主热重载激活（未重启），71/71 文件哈希一致，真实宿主只读 `status`/`plan_batch(limit:2)` 通过；02:48 用户重启后冷启动自动加载 0.16.1，并在真实桌面宿主/生产数据上真实 `start_batch` 1 条成功生成笔记 `note_my67jd6u_zoq2np`（2 次真实模型调用、字幕 101 行、快照核心完整、原片备份 `VIDEO_UNAVAILABLE`），详见[重启后实测记录](./docs/verification/desktop-restart-real-batch-0.16.1-2026-12-28.json)；账号写入、收藏夹同步、主机 ASR 转写与故障注入未验证。**
+> **v0.16.1 · 0.16.0 审计缺陷修复（正式发行）：** 修复审计确认的 5 项问题——① `plugin/package.json` `engines.dsh` 改为 `^0.3.0-rc.1 || ^0.4.0-rc.1`，本机 DSH 0.4.0-rc.1 全新 profile 实测 `dsh plugin add` 首次 exit 0（无需 exact-version 豁免）；② 崩溃遗留 job 在重启后首个 `plan_batch`/`start_batch` 前完成队列初始化（`await queue.init()` + `getActiveBatchBvids` 防御性初始化），自动 key/计划正确排除在跑 BV，计划 empty 补 `inFlightJobIds`；③ 插件侧 F2 重试：上游冷却超出剩余阶段窗口时不再白睡，睡后超窗返回软失败（默认 `retryable:true`，不再一次 429 进死信），abort 仍硬失败；④ `editorial-selfheal.js` 严格数值解析，拒绝数组/布尔/空白串/对象被 `Number()` 强转（N3 残留闭环）；⑤ 批次预算耗尽改为边界优雅停止（未执行项 `cancelled/BATCH_BUDGET_PAUSED`、不罚 watch、可重新 `start_batch` 续跑，返回 `batchModelCallBudget/budgetHint`）、`autoStart:false` 重启不自动续跑、`plan_batch` 的共享参数 `limit` 生效、`dryRun+refresh` 警告文案如实说明 `syncFavorites` 仍写 collections/mirror。全量验证 935/935 通过，隔离实机复测通过；**2026-12-28 02:36–02:44 真机安装到生产 `desktop` 并由运行中桌面宿主热重载激活（未重启），71/71 文件哈希一致，真实宿主只读 `status`/`plan_batch(limit:2)` 通过；02:48 用户重启后冷启动自动加载 0.16.1，并在真实桌面宿主/生产数据上真实 `start_batch` 1 条成功生成笔记 `note_my67jd6u_zoq2np`（2 次真实模型调用、字幕 101 行、快照核心完整、原片备份 `VIDEO_UNAVAILABLE`），详见[重启后实测记录](./docs/verification/desktop-restart-real-batch-0.16.1-2026-12-28.json)；账号写入、收藏夹同步、主机 ASR 转写与故障注入未验证。**
 
-> **v0.16.0 · 异步批量作业队列与 Retry-After 退避（源码构建）：** `bili_notes.poll` 新增后台作业队列动作（`plan_batch` 确定性只读计划、`start_batch` 落盘后立即返回 `jobId` 后台推进并带幂等去重、`get_progress` 轻量摘要与默认 20s 长轮询、`get_result` 游标分页、`cancel_batch` 取消保留已完成项、`advance_batch` ≤120s 有界推进）；队列按 `bvid` 去重、崩溃恢复续跑且 `done` 绝不重跑、共享模型策略租约与调用预算、与常规轮询通过 BV 预留互不重复。`poll` 普通轮询（`action:"cycle"`）默认预算从 8 分钟降为 **3 分钟（180s）**（低于宿主提示词缓存 ~5 分钟 TTL，避免长阻塞缓存全失效重付未缓存 input），不再建议 30–60 分钟长阻塞。插件侧模型瞬时重试等待取 `max(本地退避, providerRetryAfterMs)`（300s 内完整服从上游提示，不再被 30s 截断也不忽略 60s 上游退避）。至此 v2.1 实施清单内插件侧 S0–S5-A 全部交付。生产激活仍需维护窗口安装 tgz 并完全退出重开 DSH（步骤见 `docs/analysis/s0-user-runbook-2026-12-27.md`）。
+> **v0.16.0 · 异步批量作业队列与 Retry-After 退避（同版带入）：** `bili_notes.poll` 新增后台作业队列动作（`plan_batch` 确定性只读计划、`start_batch` 落盘后立即返回 `jobId` 后台推进并带幂等去重、`get_progress` 轻量摘要与默认 20s 长轮询、`get_result` 游标分页、`cancel_batch` 取消保留已完成项、`advance_batch` ≤120s 有界推进）；队列按 `bvid` 去重、崩溃恢复续跑且 `done` 绝不重跑、共享模型策略租约与调用预算、与常规轮询通过 BV 预留互不重复。`poll` 普通轮询（`action:"cycle"`）默认预算从 8 分钟降为 **3 分钟（180s）**（低于宿主提示词缓存 ~5 分钟 TTL，避免长阻塞缓存全失效重付未缓存 input），不再建议 30–60 分钟长阻塞。插件侧模型瞬时重试等待取 `max(本地退避, providerRetryAfterMs)`（300s 内完整服从上游提示，不再被 30s 截断也不忽略 60s 上游退避）。至此 v2.1 实施清单内插件侧 S0–S5-A 全部交付。生产激活仍需维护窗口安装 tgz 并完全退出重开 DSH（步骤见 `docs/analysis/s0-user-runbook-2026-12-27.md`）。
 
-> **v0.15.1 · 成文分块断点与局部修复（源码构建）：** `auto` 多模板指南拼接时共享常量段只输出一次（实测省 10,315 字符 / -41.5%，7 套指南全部保留）并默认无损折叠重复弹幕/评论文本；超长材料（默认超 96KB 字节预算）按字幕行切成预算块 map-reduce 提取候选要点，逐块原子 checkpoint 落盘支持跨进程崩溃/超时后续跑只补未完成块（成功提交后自动清理），reduce 合并候选后在完整原字幕/评论集上逐字复核引文；字幕引文轻微偏差支持保守模糊对齐（相似度与唯一性门槛、取原文精确片段、记 `QUOTE_FUZZY_ALIGNED_TRANSCRIPT` 告警，绝不虚构或静默丢弃），剩余 claim 级错误走精简上下文局部 diff 重试并按严格槽位护栏合并（普通短材料与非 claim 错误仍走原单次成文/完整重试）。生产激活仍需维护窗口安装并重启 DSH。
+> **v0.15.1 · 成文分块断点与局部修复（同版带入）：** `auto` 多模板指南拼接时共享常量段只输出一次（实测省 10,315 字符 / -41.5%，7 套指南全部保留）并默认无损折叠重复弹幕/评论文本；超长材料（默认超 96KB 字节预算）按字幕行切成预算块 map-reduce 提取候选要点，逐块原子 checkpoint 落盘支持跨进程崩溃/超时后续跑只补未完成块（成功提交后自动清理），reduce 合并候选后在完整原字幕/评论集上逐字复核引文；字幕引文轻微偏差支持保守模糊对齐（相似度与唯一性门槛、取原文精确片段，记 `QUOTE_FUZZY_ALIGNED_TRANSCRIPT` 告警，绝不虚构或静默丢弃），剩余 claim 级错误走精简上下文局部 diff 重试并按严格槽位护栏合并（普通短材料与非 claim 错误仍走原单次成文/完整重试）。生产激活仍需维护窗口安装并重启 DSH。
 
 > **v0.15.0 · 工具返回契约与语义门禁（源码构建）：** Agent 侧 `list_notes` 的 `filter` 真正支持字符串 bvid/关键词或对象（修复字符串 filter 被静默丢弃返回全库）并默认 50 条游标分页带 `total/nextCursor`；`get_note` 增加 `fields`（`meta/outline/claims/body`）轻量投影，`settings.get` 默认精简（约 3KB 级）并可传 `sections:["catalog"]`/`["templates"]` 按需读取（模型目录加 30s TTL 缓存）；`status` 默认轻量心跳（保留完整 `watch.selection` 契约）+ 10s 依赖缓存，`diagnostic:true` 展开全量；Agent `bootstrap` 精简只读，面板 HTTP 与 `bootstrap`/`list_notes` 保持原全量形状；`poll` 跳过项按 reason 全量聚合 + 只读缓存游标翻页（翻页不重跑轮询），`watch-state` 按批合并落盘并在结束时强制写盘。`tier` 与提示词属语义约束，Agent 修改须先向用户说明影响并取得同意（顶层 `confirmSemanticChange:true` + `userIntent`），否则返回 `SEMANTIC_SETTINGS_CONFIRM_REQUIRED` 不保存（面板用户自改不受影响）。生产 `desktop` profile 仍为 0.14.6，维护窗口安装方法见 `docs/analysis/s0-user-runbook-2026-12-27.md`。
 
@@ -73,30 +73,30 @@
 
 ## 4. 快速开始
 
-**方式 A：安装当前正式版 v0.14.5。** 从 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 下载 `dsh-zhiku-0.14.5.tgz` 与同名 `.sha256` 到同一目录，在 PowerShell 里安装到 DSH 的 `desktop` profile（路径按实际位置替换）：
+**方式 A：安装当前正式版 v0.16.1。** 从 [GitHub v0.16.1 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.16.1) 下载 `dsh-zhiku-0.16.1.tgz` 与同名 `.sha256` 到同一目录，在 PowerShell 里安装到 DSH 的 `desktop` profile（路径按实际位置替换）：
 
 ```powershell
-dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.16.1.tgz
 ```
 
 安装后**完全退出并重新打开 DSH Desktop** 才会载入新代码。全新安装首次启动会生成空的 v3 分来源目录（`知库/B站笔记`、`知库/小红书笔记`）和默认模板，不包含真实账号、收藏夹或笔记。从旧版升级时先移除再添加；旧包仍可作回滚：
 
 ```powershell
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
+dsh plugin --profile desktop add .\dsh-zhiku-0.16.1.tgz
 ```
 
-| 安装项 | v0.14.5 正式发行实测 |
+| 安装项 | v0.16.1 正式发行实测 |
 |---|---|
-| DSH 版本 | `^0.3.0-rc.1`；本机验收宿主为 DSH Desktop `0.3.0-rc.5` |
-| 正式归档 | [dsh-zhiku-0.14.5.tgz](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.5/dsh-zhiku-0.14.5.tgz)，**894,446 字节，68 个文件，解包 3,677,778 字节** |
-| SHA-256 | `5144b6ca911df30c1896673bae9a5ccea9cb9fba430b19fda2720b6e0abcda26` |
-| 校验文件 | [dsh-zhiku-0.14.5.tgz.sha256](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.14.5/dsh-zhiku-0.14.5.tgz.sha256)；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.14.5.tgz -Algorithm SHA256).Hash` 对照 |
-| npm 归档元数据（仅供校验） | shasum `212502c6757a56c0b8d1dbb843e983d97293dc3a`；integrity `sha512-rH1gcp1N4ZZtXt4qB3J9iUlrw7B+jtD6zVucTt3GlM1Wks8die2YTOpdXUGsNe+iFQoqF4DTW6R1OuynSA1WtA==` |
-| 回滚 | 旧 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 或不含本轮修复的本机 `dsh-zhiku-0.14.4-*.tgz` 仍在；用官方 CLI 先 `remove dsh-zhiku` 再 `add <旧tgz>`。回滚会恢复旧的模型写入/自动切换行为，仅作应急 |
-| 包内内容 | 运行所需服务端模块（含 `model-policy.js`、编排、授权、批量、回滚与自动同步）、`client.js`、图标、默认模板、迁移辅助脚本、合成 demo fixture、正式包 README 与 MIT LICENSE；不含测试、开发文档、截图、日志或凭据 |
+| DSH 版本 | `^0.3.0-rc.1 \|\| ^0.4.0-rc.1`；本机验收宿主为 DSH Desktop `0.4.0-rc.1` |
+| 正式归档 | [dsh-zhiku-0.16.1.tgz](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.16.1/dsh-zhiku-0.16.1.tgz)，**975,322 字节，71 个文件，解包 3,968,778 字节** |
+| SHA-256 | `fb12c06e9acd500c016ec5256093b01d77aa24a3154aac4bff2eca5b036d7b5e` |
+| 校验文件 | [dsh-zhiku-0.16.1.tgz.sha256](https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.16.1/dsh-zhiku-0.16.1.tgz.sha256)；PowerShell 可用 `(Get-FileHash .\dsh-zhiku-0.16.1.tgz -Algorithm SHA256).Hash` 对照 |
+| npm 归档元数据（仅供校验） | shasum `6b5608a92e81b1e00d7d507c2ac8d803a4909ddd`；integrity `sha512-OO44oZqPi/ufYPCAWGtUOlLIIlPjGQ2Ue/8yRDDK3g9EYAOgDj7RMtq01ij0WoLKuECzXfcUngzIR5+xOGlKJQ==` |
+| 回滚 | 旧 [v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 仍可下载；用官方 CLI 先 `remove dsh-zhiku` 再 `add <旧tgz>`。回滚会失去异步作业队列、缓存/分块修复与安全加固，仅作应急 |
+| 包内内容 | 运行所需服务端模块（含批量作业队列、重试退避、缓存、模型授权、编排、自愈、账号写入与自动同步）、`client.js`、图标、默认模板、迁移辅助脚本、合成 demo fixture、正式包 README 与 MIT LICENSE；不含测试、开发文档、截图、日志或凭据 |
 
-**方式 B：从 main 最新源码构建安装。** main 已包含 v0.14.5 正式版源码。按第 10 节在 `plugin/` 执行 `npm pack --ignore-scripts`，把生成的 tgz 用 `dsh plugin --profile desktop add <tgz>` 安装并完全重开 DSH。本地重打的包可用于安装，但其压缩字节/哈希不必等于 Release 资产，不能用第 4 节哈希核对本地重建物。
+**方式 B：从 main 最新源码构建安装。** main 已包含 v0.16.1 正式版源码。按第 10 节在 `plugin/` 执行 `npm pack --ignore-scripts`，把生成的 tgz 用 `dsh plugin --profile desktop add <tgz>` 安装并完全重开 DSH。本地重打的包可用于安装，但其压缩字节/哈希不必等于 Release 资产，不能用第 4 节哈希核对本地重建物。
 
 ## 5. 怎么用
 
