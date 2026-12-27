@@ -5,6 +5,8 @@
 
 > **2026-12-28 02:36–02:44 真机验收已完成（用户明确指令「真机实测」）：** 已由 agent 通过官方 CLI 把 0.16.1 装入真实 `desktop` profile（0.14.6 → 0.16.1，remove/add 均 exit 0，无 `allow-version`，71/71 文件逐字节一致）；未重启/强杀宿主，通过临时空 home patch 触发 HMR 后运行中桌面宿主加载并激活 `zhiku`（0.16.1），真实宿主只读 `status`/`plan_batch(limit:2)` 通过，生产数据内容未变，临时 patch 已删除。证据 `docs/verification/desktop-install-0.16.1-2026-12-28.json`。**当前生产 profile 已是已激活的 0.16.1，本单 A1 的「安装 0.16.1」无需再执行；以下步骤保留给未来维护窗口、回滚或新机器。** 下文「desktop 仍为 0.14.6」「不得代跑 dsh plugin」等是本次授权前的历史约束，已被用户 2026-12-28「真机实测」指令对本次 0.16.1 安装的范围覆盖（A2/A5 等模型策略调整仍只能由用户在设置页操作）。
 
+> **2026-12-28 02:48–02:56 重启后真机续测：** 用户重启 DSH Desktop 后，新宿主（PID 20944，端口 14768）冷启动自动加载 0.16.1（`zhiku` active、loader 302 条、startedBundles 30，无需任何 patch 触发）；按用户「已重启，继续实测」在真实桌面宿主/生产数据上执行 1 条真实 `start_batch`（`job_14ef0634cac7f5be`），终态 `succeeded`，真实模型调用 2 次成功，生成并落盘笔记 `note_my67jd6u_zoq2np`《南宁两家生料横评：火候决定差距》（review，11 claims / 5 refs / 9 pending，字幕 101 行，快照核心完整，原片备份 `VIDEO_UNAVAILABLE`）；`notesJson` 422→423，其余数据变化均归因于该笔记/作业（详见记录）。证据 `docs/verification/desktop-restart-real-batch-0.16.1-2026-12-28.json`。**当前生产 profile 与运行中宿主均已验证为 0.16.1；本单的安装/重启步骤仍保留给未来维护、回滚或新机器。**
+
 ---
 
 ## ⚠️ 执行前必读：权限边界与生产安全红线

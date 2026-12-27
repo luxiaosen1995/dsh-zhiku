@@ -354,5 +354,9 @@
     "coldStartExpectation": "生产磁盘已是可被 dsh 0.4.0-rc.1 接受的 0.16.1（CLI 无 zhiku 兼容警告、无 compatibility.json）；下次完全退出重开预期正常，但本次未重启验证。"
   },
   "evidenceDirectory": "tmp/real-accept-0.16.1/",
-  "backupDirectory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-0.16.1-20261228-0236"
+  "backupDirectory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-0.16.1-20261228-0236",
+  "followUpRecords": [
+    "docs/verification/desktop-restart-real-batch-0.16.1-2026-12-28.json"
+  ],
+  "followUpNote": "本记录为 2026-12-28 02:36–02:44 首次真机安装/热重载验收的历史快照，其中「未重启冷启动」「未执行真实 start_batch/模型调用」的边界随后由 followUpRecords 的 02:48–02:56 重启后真机续测补验（冷启动自动加载 0.16.1，真实 start_batch 生成 1 篇笔记）。本记录原有字段故意保持当时事实不追改。"
 }

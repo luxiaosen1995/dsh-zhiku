@@ -1,0 +1,604 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.16.1",
+  "evidenceKind": "post-restart-cold-start-and-real-batch-note-generation",
+  "userRequest": "已重启，继续实测",
+  "recordedAt": "2026-12-27T18:57:21.278Z",
+  "baseCommitBeforeDocs": "aae3f11",
+  "workingTreeCleanBeforeRecord": true,
+  "relatedRecords": [
+    "docs/verification/desktop-install-0.16.1-2026-12-28.json",
+    "docs/verification/optimization-s5-a-0.16.1-2026-12-28.json"
+  ],
+  "summary": "用户重启 DSH Desktop 后：新宿主冷启动即自动加载 0.16.1 的 zhiku 插件（无需临时 home patch），status/plan_batch 正常。随后按「继续实测」在真实桌面宿主、真实生产知库数据上启动 1 条真实批量作业（BV1VxUuBTETo，显式幂等键），真实模型调用 2 次（均成功）后生成并落盘新笔记 note_my67jd6u_zoq2np（标题《南宁两家生料横评：火候决定差距》，review 模板，11 claims / 5 references / 4 sources），字幕侧车 101 行、快照核心完整，原片备份失败（VIDEO_UNAVAILABLE，不影响笔记）。作业终态 succeeded，get_progress/get_result/幂等重放/取消终态/计划更新均符合预期。",
+  "restart": {
+    "observedAtLocalApprox": "2026-12-28T02:50:00+08:00",
+    "oldProcesses": {
+      "desktopAppPid": 27416,
+      "desktopHostPid": 20632
+    },
+    "newProcesses": {
+      "desktopAppPid": 21872,
+      "desktopAppStartedAtLocal": "2026-12-28T02:48:01+08:00",
+      "desktopHostPid": 20944,
+      "desktopHostStartedAtLocal": "2026-12-28T02:48:02+08:00"
+    },
+    "oldPidsStillAlive": false,
+    "hostPort": 14768,
+    "inspectorPort": 9230,
+    "profile": "C:/Users/78221/.dsh/profiles/desktop",
+    "installedVersion": "0.16.1",
+    "installedPath": "C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "homePatchExists": false,
+    "profileHashesAfterRestart": {
+      "package.json": "3adb1f4c677d356a385d7c450ab61478f258efb55a9670b052aaa140ca802fa2",
+      "pnpm-lock.yaml": "e05ddba7571137a2dc9714e8ad4c393b6981f441e5c87e4af60be5b982d109d3",
+      "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+      "cordis.patch.yml": "8b26418777af01a7138fce3537e0db3acda2ec79f789c1d8b90d0077d381efb8",
+      "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d"
+    },
+    "profileUnchangedSinceInstall": true
+  },
+  "coldStartVerification": {
+    "firstLoadStateObservedAt": "2026-12-27T18:50:37.367Z",
+    "automaticZhikuLoadedWithoutTrigger": true,
+    "loaderEntriesTotal": 302,
+    "startedBundlesCount": 30,
+    "zhikuEntry": {
+      "id": "zhiku",
+      "name": "dsh-zhiku",
+      "state": 2,
+      "active": true
+    },
+    "zhikuModuleUrlCount": 61,
+    "zhikuIndexModuleUrl": "file:///C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku/index.js",
+    "liveStatus": {
+      "observedAt": "2026-12-27T18:51:06.955Z",
+      "ok": true,
+      "source": "bilibili",
+      "mode": "live",
+      "workspace": {
+        "title": "知库",
+        "path": "C:\\Users\\78221\\.dsh\\plugin-data\\dsh-zhiku\\知库",
+        "registered": true
+      },
+      "layout": "v3",
+      "http": "registered",
+      "scopeVerified": true,
+      "watch": {
+        "enabled": false,
+        "autoRun": false,
+        "intervalMinutes": 0,
+        "running": false
+      },
+      "asrAvailable": true,
+      "asrConfigured": true,
+      "missingDeps": [
+        "ocr"
+      ]
+    },
+    "livePlanBatchLimit2": {
+      "ok": true,
+      "plannedCount": 673,
+      "totalCandidates": 677,
+      "skippedCount": 4,
+      "itemsReturned": 2,
+      "itemsLimit": 2,
+      "itemsLength": 2,
+      "itemBvids": [
+        "BV1VxUuBTETo",
+        "BV1AtE863E1W"
+      ],
+      "planHash": "sha256:ee2c0629be3f695f27022a3f8d93981e77c16363ac78e37c639f4872c758ebc1",
+      "batchModelCallBudget": 200
+    },
+    "evidenceFiles": [
+      "tmp/real-accept-0.16.1/restart/loader-coldstart.txt",
+      "tmp/real-accept-0.16.1/restart/live-status-coldstart.txt",
+      "tmp/real-accept-0.16.1/restart/live-plan-coldstart.txt",
+      "tmp/real-accept-0.16.1/restart/live-inspect-coldstart.txt"
+    ]
+  },
+  "productionDataDuringRestart": {
+    "note": "冷启动期间未运行真实批量/模型；对比前次真机验收基线（tmp/real-accept-0.16.1/prod-data-before.json 与 prod-data-after-live.json），内容哈希变化仅来自插件自动调度元数据，未变化用户内容。",
+    "unchangedHashes": {
+      "settingsSha": "e06901b09a4cfc39fdc0cfa91fb1412b3efe73930cc9bf0f32123e0b8658c1b8",
+      "kbSha": "17a8616de8d33062315836e29262db24819d81ca75e60384bf78defc29faf872",
+      "watchStateSha": "cb312e7b0031a15ad3a791f7de8eb49b2ad06a4ff1be245fc876e21a925f3b90",
+      "assessmentsSha": "218be067ee25773bc05a2094f931c4c5cac6db622c93323f2581b8c6d1296602",
+      "watchRulesSha": "15436f304aa927e9b06c9eaea78da6312a0a5add7d24a224c4e52cdfc373c15c"
+    },
+    "notesJson": {
+      "before": 422,
+      "after": 422
+    },
+    "collections": {
+      "before": 19,
+      "after": 19
+    },
+    "jobsDirExists": {
+      "before": false,
+      "after": false
+    },
+    "changedFilesAfterRestart": [
+      {
+        "rel": "B站笔记/local/collection-autosync.json",
+        "size": 537,
+        "mtime": "2026-12-27T18:50:05.719Z",
+        "change": "仅调度元数据：updatedAt/nextDueAt 更新（nextDueAt=2026-12-27T19:20:05.719Z），lastAttemptAt/lastSuccessAt 未变（仍为 08:31:52/08:32:51 UTC），未发生真实收藏夹同步请求。"
+      },
+      {
+        "rel": "B站笔记/local/watch-state.json",
+        "size": 33010,
+        "mtime": "2026-12-27T18:48:12.118Z",
+        "change": "SHA-256 与基线相同（cb312e7b…），仅插件加载按既有行为重写同字节导致 mtime 更新。"
+      }
+    ],
+    "otherSmallFileMtimeChanges": [],
+    "evidenceFiles": [
+      "tmp/real-accept-0.16.1/restart/prod-data-coldstart.json",
+      "tmp/real-accept-0.16.1/restart/scan-changed.cjs"
+    ]
+  },
+  "realBatchTest": {
+    "authorizationBasis": "用户 2026-12-28 02:50 左右消息「已重启，继续实测」，承接上一轮真机验收边界（当时未在真实生产数据执行 start_batch/真实模型调用）；本次在真实生产知库数据上执行 1 条最小真实批量作业。",
+    "preconditions": {
+      "noJobsDirBeforeStart": true,
+      "watchRunning": false,
+      "watchAutoRun": false,
+      "asrAvailable": true,
+      "hostPid": 20944,
+      "dataBaselineFingerprint": "tmp/real-accept-0.16.1/restart/prod-data-before-batch.json",
+      "dataBaselineManifest": "tmp/real-accept-0.16.1/restart/manifest-before-batch.json"
+    },
+    "startRequest": {
+      "tool": "bili_notes.poll",
+      "args": {
+        "action": "start_batch",
+        "items": [
+          {
+            "bvid": "BV1VxUuBTETo",
+            "title": "特厨探店|厨艺的影响到底有多大？横评南宁最火的两家生料",
+            "sourceId": "4870815775",
+            "templateId": "review"
+          }
+        ],
+        "idempotencyKey": "accept-real-0.16.1-20261228-0252-BV1VxUuBTETo"
+      },
+      "invocation": "通过运行中桌面宿主 inspector 读取 Cordis 根上下文与 tools 注册表，直接调用实际已加载插件实例的 tools.getRegistration('bili_notes.poll').execute(args, {})；未重启/强杀宿主，未新建 Agent 会话。",
+      "response": {
+        "ok": true,
+        "action": "start_batch",
+        "jobId": "job_14ef0634cac7f5be",
+        "status": "running",
+        "total": 1,
+        "deduplicated": false,
+        "batchModelCallBudget": 200
+      },
+      "evidenceFile": "tmp/real-accept-0.16.1/restart/start-batch-result.txt"
+    },
+    "jobPersistence": {
+      "file": "C:/Users/78221/.dsh/plugin-data/dsh-zhiku/知库/B站笔记/local/jobs/job_14ef0634cac7f5be.json",
+      "bytesAtRunning": 939,
+      "bytesAtTerminal": 983,
+      "terminalSha256": "817e23fd1ecb089e96a49d8dc73e5bbd6f8dba5266c887ae3a80412e8280bcd0",
+      "createdAt": "2026-12-27T18:52:20.524Z",
+      "startedAt": "2026-12-27T18:52:20.527Z",
+      "finishedAt": "2026-12-27T18:54:51.535Z",
+      "autoStart": true,
+      "status": "succeeded",
+      "error": null,
+      "items": [
+        {
+          "bvid": "BV1VxUuBTETo",
+          "status": "done",
+          "attempts": 1,
+          "noteId": "note_my67jd6u_zoq2np",
+          "durationMs": 151002
+        }
+      ]
+    },
+    "progress": {
+      "firstObserved": "2026-12-27T18:52:40Z approx running, counts.running=1",
+      "intermediate": "2026-12-27T18:54:51.553Z running, counts.running=0, counts.done=1, progress.completed=1, progress.finishedItems=1, progress.percent=100, activeBvids=[], recentDone=[{bvid:'BV1VxUuBTETo', noteId:'note_my67jd6u_zoq2np'}]",
+      "terminalObservedAt": "2026-12-27T18:54:55.253Z",
+      "terminalStatus": "succeeded",
+      "counts": {
+        "total": 1,
+        "pending": 0,
+        "running": 0,
+        "done": 1,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "progress": {
+        "completed": 1,
+        "total": 1,
+        "percent": 100,
+        "finishedItems": 1
+      },
+      "errorInfo": null,
+      "evidenceFiles": [
+        "tmp/real-accept-0.16.1/restart/progress-loop-0.txt",
+        "tmp/real-accept-0.16.1/restart/progress-loop-1.txt",
+        "tmp/real-accept-0.16.1/restart/progress-loop-2.txt"
+      ]
+    },
+    "result": {
+      "getResult": {
+        "ok": true,
+        "jobId": "job_14ef0634cac7f5be",
+        "jobStatus": "succeeded",
+        "filterStatus": null,
+        "total": 1,
+        "limit": 10,
+        "hasMore": false,
+        "nextCursor": null,
+        "items": [
+          {
+            "bvid": "BV1VxUuBTETo",
+            "title": "特厨探店|厨艺的影响到底有多大？横评南宁最火的两家生料",
+            "status": "done",
+            "noteId": "note_my67jd6u_zoq2np",
+            "code": null,
+            "message": "",
+            "retryable": false,
+            "attempts": 1,
+            "durationMs": 151002
+          }
+        ]
+      },
+      "getResultFilteredDone": {
+        "ok": true,
+        "jobStatus": "succeeded",
+        "filterStatus": "done",
+        "total": 1,
+        "items": [
+          {
+            "bvid": "BV1VxUuBTETo",
+            "status": "done",
+            "noteId": "note_my67jd6u_zoq2np",
+            "code": null,
+            "message": "",
+            "retryable": false,
+            "attempts": 1,
+            "durationMs": 151002
+          }
+        ],
+        "hasMore": false
+      },
+      "evidenceFiles": [
+        "tmp/real-accept-0.16.1/restart/job-result.txt",
+        "tmp/real-accept-0.16.1/restart/post-job-checks.txt"
+      ]
+    },
+    "realModelCalls": {
+      "recordsAddedForBvid": 2,
+      "provider": "magpie",
+      "model": "qwenwork/deepseek-flash",
+      "reasoningEffort": null,
+      "calls": [
+        {
+          "at": "2026-12-27T18:53:14.019Z",
+          "stage": "synthesis",
+          "attempt": 1,
+          "ok": true,
+          "code": null,
+          "durationMs": 36647
+        },
+        {
+          "at": "2026-12-27T18:54:27.434Z",
+          "stage": "synthesis",
+          "attempt": 1,
+          "ok": true,
+          "code": null,
+          "durationMs": 73402
+        }
+      ],
+      "modelCallsLogBytesBefore": 676298,
+      "modelCallsLogBytesAfter": 677376,
+      "checkpointBeforeSuccess": "B站笔记/local/synthesis-checkpoints/BV1VxUuBTETo/c-0-60d5b7b218193a03.json (5480 B, mtime 2026-12-27T18:53:14Z)",
+      "checkpointsAfterSuccess": [],
+      "note": "长材料合成检查点落盘后在成功提交时清理；两次合成调用均 ok:true，无失败/降级记录（本轮未打印任何模型提示词或凭据）。"
+    },
+    "generatedNote": {
+      "noteId": "note_my67jd6u_zoq2np",
+      "title": "南宁两家生料横评：火候决定差距",
+      "templateId": "review",
+      "templateVersion": "sha256:f96d3152e6406d43a22bcd883b9a65e6e4e76a7781f349e3ff98d886f9c5cd17",
+      "revision": "sha256:ae6dd92fed11f7241049a73290fd9f77ceffbdd0637f0a8007686aa28b97f7ec",
+      "createdAt": "2026-12-27T18:54:27.461Z",
+      "updatedAt": "2026-12-27T18:54:27.461Z",
+      "noteFileJson": "C:/Users/78221/.dsh/plugin-data/dsh-zhiku/知库/B站笔记/收藏夹/fav_4870815775/notes/note_my67jd6u_zoq2np.json (30306 B, sha256 e9439c3317643c323c98051732d860d3b033917f0fb6ce802c31126e808e1955)",
+      "noteFileMarkdown": "C:/Users/78221/.dsh/plugin-data/dsh-zhiku/知库/B站笔记/收藏夹/fav_4870815775/notes/note_my67jd6u_zoq2np.md (16284 B, sha256 592aa2b2f0b06f4d2d1e2e6dafb8791324b45b6b99dffb13910531b2e5ebe38e)",
+      "claims": 11,
+      "anchors": 11,
+      "claimsWithReferences": 5,
+      "references": 5,
+      "referenceBreakdown": [
+        {
+          "kind": "external",
+          "provenance": "ai",
+          "sourceLevel": "official",
+          "count": 1
+        },
+        {
+          "kind": "comment",
+          "provenance": "unknown",
+          "sourceLevel": "community",
+          "count": 4
+        }
+      ],
+      "unresolvedClaims": 9,
+      "pendingCount": 9,
+      "sourcesCount": 4,
+      "overviewLength": 94,
+      "qualityChecksPresent": [
+        "schemaValid",
+        "bodyPure",
+        "pendingFourPlaces",
+        "sourceLevelsApplied",
+        "integritySealed",
+        "hash"
+      ],
+      "libraryListCheck": {
+        "ok": true,
+        "total": 1,
+        "returned": 1,
+        "id": "note_my67jd6u_zoq2np",
+        "title": "南宁两家生料横评：火候决定差距",
+        "bvid": "BV1VxUuBTETo",
+        "templateId": "review"
+      },
+      "transcriptSidecar": {
+        "file": "C:/Users/78221/.dsh/plugin-data/dsh-zhiku/知库/B站笔记/notes/note_my67jd6u_zoq2np.transcript.json",
+        "bytes": 10237,
+        "sha256": "7d5e463c1e0269313ecd69eee7bc029eac82496989096020fcdd5d6e6601784f",
+        "provenance": "ai",
+        "transcriptSource": "bilibili",
+        "language": "ai-zh",
+        "rows": 101,
+        "note": "走 Bilibili 字幕来源（AI 字幕，非手工字幕）；本轮未验证主机语音识别（sensevoice-local/deepseek-asr）实际转写。"
+      },
+      "snapshot": {
+        "dir": "C:/Users/78221/.dsh/plugin-data/dsh-zhiku/知库/B站笔记/snapshots/BV1VxUuBTETo/p1/20261227-185427/",
+        "capturedAt": "2026-12-27T18:54:27.596Z",
+        "hashVersion": 2,
+        "contentHash": "sha256:9620843f61232f617b88e01a178c4b65a94a3c513a5d9b93dc72918815dc25c3",
+        "complete": {
+          "meta": true,
+          "html": true,
+          "subtitles": true,
+          "danmaku": true,
+          "hotComments": true
+        },
+        "counts": {
+          "hotCommentsLimit": 100,
+          "hotCommentsCaptured": 100,
+          "repliesCaptured": 2313,
+          "repliesNotCounted": true,
+          "subtitles": 101,
+          "danmaku": 200
+        },
+        "files": {
+          "manifest.json": 3061,
+          "meta.json": 1388,
+          "page.html": 86355,
+          "subtitles.json": 9959,
+          "hot-comments.json": 450144,
+          "danmaku.ndjson.gz": 5224
+        },
+        "videoBackup": {
+          "status": "failed",
+          "code": "VIDEO_UNAVAILABLE"
+        },
+        "note": "核心快照（元数据/页面/字幕/弹幕/热评/2313 条回复）完整并记录在笔记 snapshot；原片视频备份失败 VIDEO_UNAVAILABLE，media/video 为空，按设计不影响笔记落盘。"
+      }
+    },
+    "postJobSemantics": {
+      "planAfter": {
+        "ok": true,
+        "plannedCount": 672,
+        "totalCandidates": 676,
+        "skippedCount": 4,
+        "skipsByReason": {
+          "DEAD_LETTER": 4
+        },
+        "itemsReturned": 2,
+        "itemsLimit": 2,
+        "firstItems": [
+          "BV1AtE863E1W",
+          "BV1rrR9BxEiK"
+        ],
+        "planHash": "sha256:aec4e85fd6d2959cad53737e367fe3b60437975d6d5647549f3cbb4a3e9bb6d2",
+        "note": "比作业前 plannedCount 673 少 1、totalCandidates 677→676；BV1VxUuBTETo 已被排除，说明笔记进入计划判定。"
+      },
+      "idempotencyReplaySameKey": {
+        "ok": true,
+        "jobId": "job_14ef0634cac7f5be",
+        "status": "succeeded",
+        "total": 1,
+        "deduplicated": true,
+        "hint": "命中相同幂等键的已有作业，未重复派发；如需强制另起新作业传 forceNew:true。该作业当前已是终态（succeeded）；如需用同一显式幂等键重跑，请传 forceNew:true。"
+      },
+      "cancelTerminalJob": {
+        "ok": true,
+        "jobId": "job_14ef0634cac7f5be",
+        "status": "succeeded",
+        "alreadyFinished": true,
+        "counts": {
+          "total": 1,
+          "pending": 0,
+          "running": 0,
+          "done": 1,
+          "failed": 0,
+          "skipped": 0,
+          "cancelled": 0
+        }
+      },
+      "jobsDirAfterChecks": [
+        "job_14ef0634cac7f5be.json"
+      ],
+      "finalStateObservedAt": "2026-12-27T18:56:45.054Z",
+      "finalState": {
+        "hostPid": 20944,
+        "statusOk": true,
+        "mode": "live",
+        "workspaceRegistered": true,
+        "watch": {
+          "enabled": false,
+          "autoRun": false,
+          "intervalMinutes": 0,
+          "running": false
+        },
+        "zhikuJobStatus": "succeeded",
+        "counts": {
+          "total": 1,
+          "pending": 0,
+          "running": 0,
+          "done": 1,
+          "failed": 0,
+          "skipped": 0,
+          "cancelled": 0
+        },
+        "jobsFiles": [
+          "job_14ef0634cac7f5be.json"
+        ],
+        "homePatchExists": false
+      },
+      "evidenceFile": "tmp/real-accept-0.16.1/restart/final-state-after-batch.txt"
+    },
+    "productionDataChanges": {
+      "baselineManifestBefore": "tmp/real-accept-0.16.1/restart/manifest-before-batch.json",
+      "manifestAfter": "tmp/real-accept-0.16.1/restart/manifest-after-batch.json",
+      "diffFile": "tmp/real-accept-0.16.1/restart/manifest-diff-before-after-batch.json",
+      "fingerprintAfter": "tmp/real-accept-0.16.1/restart/prod-data-after-batch.json",
+      "baselineAt": "2026-12-27T18:51:55.202Z",
+      "afterAt": "2026-12-27T18:55:37.473Z",
+      "smallFiles": {
+        "beforeCount": 1876,
+        "afterCount": 1882,
+        "beforeBytes": 71860513,
+        "afterBytes": 71974871,
+        "added": 7,
+        "removed": 1,
+        "modified": 6,
+        "unchanged": 1869
+      },
+      "countsAfter": {
+        "notesJson": 423,
+        "collections": 19,
+        "jobsDirExists": true,
+        "jobsFiles": [
+          "job_14ef0634cac7f5be.json"
+        ],
+        "watchRulesShaUnchanged": "15436f304aa927e9b06c9eaea78da6312a0a5add7d24a224c4e52cdfc373c15c",
+        "settingsShaUnchanged": "e06901b09a4cfc39fdc0cfa91fb1412b3efe73930cc9bf0f32123e0b8658c1b8",
+        "kbShaAfter": "e0e308e403e30b0e96b1ffd4054acb3a728d14131022ef9422e6656ed069f8a1",
+        "watchStateShaAfter": "612df6fae3929b601a3d9a623fcfda03b95050569a4e3f822f3f0da761606da5",
+        "assessmentsShaAfter": "9e5cc3f65744345f2e23c9a7f96f33b41319effcc628ddbdf03eec8e48aadd91",
+        "smallFilesAggregateShaAfter": "911e8ac97188528376ce2f257cb71e278b523115ada8166008884590f70b08cb"
+      },
+      "addedFiles": [
+        {
+          "rel": "B站笔记/local/bvid-attempt-gate.json",
+          "bytes": 156
+        },
+        {
+          "rel": "B站笔记/local/jobs/job_14ef0634cac7f5be.json",
+          "bytes": 983
+        },
+        {
+          "rel": "B站笔记/local/snapshot-dup-prune.json",
+          "bytes": 160
+        },
+        {
+          "rel": "B站笔记/notes/.versions/note_my67jd6u_zoq2np/v20261227T185451420Z-vld2vx.json",
+          "bytes": 31690
+        },
+        {
+          "rel": "B站笔记/notes/note_my67jd6u_zoq2np.transcript.json",
+          "bytes": 10237
+        },
+        {
+          "rel": "B站笔记/收藏夹/fav_4870815775/notes/note_my67jd6u_zoq2np.json",
+          "bytes": 30306
+        },
+        {
+          "rel": "B站笔记/收藏夹/fav_4870815775/notes/note_my67jd6u_zoq2np.md",
+          "bytes": 16284
+        }
+      ],
+      "removedFiles": [
+        {
+          "rel": "B站笔记/local/drafts/BV1VxUuBTETo.json",
+          "bytesBefore": 250,
+          "reason": "笔记提交成功后按既有流程清理的草稿。"
+        }
+      ],
+      "modifiedFiles": [
+        {
+          "rel": "B站笔记/collections/fav_4870815775.json",
+          "bytesBefore": 18778,
+          "bytesAfter": 18837
+        },
+        {
+          "rel": "B站笔记/local/assessments.json",
+          "bytesBefore": 427919,
+          "bytesAfter": 428804
+        },
+        {
+          "rel": "B站笔记/local/model-calls.ndjson",
+          "bytesBefore": 676298,
+          "bytesAfter": 677376
+        },
+        {
+          "rel": "B站笔记/local/watch-state.json",
+          "bytesBefore": 33010,
+          "bytesAfter": 32823
+        },
+        {
+          "rel": "B站笔记/收藏夹/fav_4870815775/index.json",
+          "bytesBefore": 18778,
+          "bytesAfter": 18837
+        },
+        {
+          "rel": "kb.json",
+          "bytesBefore": 4818878,
+          "bytesAfter": 4841776
+        }
+      ],
+      "newDirectories": [
+        "B站笔记/local/jobs",
+        "B站笔记/local/synthesis-checkpoints",
+        "B站笔记/notes/.versions/note_my67jd6u_zoq2np"
+      ],
+      "snapshotNewFiles": {
+        "dir": "B站笔记/snapshots/BV1VxUuBTETo/p1/20261227-185427/",
+        "count": 6,
+        "bytes": 556131,
+        "note": "快照目录在 manifest 排除范围外，单独核对；media/video 目录为空因 VIDEO_UNAVAILABLE。"
+      },
+      "note": "全部变化均可归因于这一次真实笔记生成（成功落盘 1 篇笔记、任务/版本/字幕/快照/索引/评估/监听状态与真实模型调用记录）；未改联系设置与规则，未执行账号写入或收藏夹同步。"
+    }
+  },
+  "boundaries": {
+    "realStartBatchExecutedOnProductionData": true,
+    "realModelCallsExecuted": true,
+    "realNoteGenerated": true,
+    "realAccountWriteOrFavoritesSyncTested": false,
+    "realAsrHostTranscriptionTested": false,
+    "transcriptSourceActuallyUsed": "bilibili AI 字幕（provenance ai, language ai-zh, 101 行）；非主机 ASR",
+    "videoBackupFailed": {
+      "code": "VIDEO_UNAVAILABLE",
+      "note": "快照核心完整；原片未备份。"
+    },
+    "otherAuditFixesFaultInjectionOnRealDesktopHostTested": false,
+    "otherAuditFixesValidationBasis": "崩溃遗留 inFlight 首动作初始化、F2 超窗软失败、N3 严格解析、预算优雅停止、autoStart、dryRun 警告已由 935 单测、隔离安装/S3 e2e 与隔离真实 dsh headless rm17 覆盖；本轮真实桌面只验证了 plan_batch limit、queue 落盘/长轮询进度/分页结果/终态取消/幂等重放/计划扣减与真实成文主链，未在生产数据上制造崩溃或失败注入。",
+    "agentToolListInNewSession": "本轮通过运行中宿主 tools 注册表调用实际插件实例（未新开会话）；新会话/面板的界面层显示未做逐项人工点击验收。",
+    "ocrMissing": true,
+    "noteQualityNote": "笔记通过 schemaValid/bodyPure/pendingFourPlaces/sourceLevelsApplied/integritySealed/hash 质量检查，但有 9 条 unresolved/pending claims 与 1 条 external 引用；这是本次真实模型输出的事实形状，未人工改写。"
+  },
+  "evidenceDirectory": "tmp/real-accept-0.16.1/restart/"
+}
