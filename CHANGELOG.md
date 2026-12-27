@@ -2,7 +2,50 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
-## [0.14.7] — 快照规范化指纹与轻量探测复用、included 缓存护栏、评估存储扩容、ASR 断点缓存与度量基线脚本（2026-12-28 00:03，本机构建，未推送 main、未发 Release；代码提交 `af5e929`）
+## [0.15.0] — 工具返回契约重构：`list_notes` 过滤与分页、`get_note`/`settings.get` 投影、轻量 `status`/bootstrap、`poll` 跳过聚合与 E5 语义门禁（2026-12-28 00:32，本机构建，未推送 main、未发 Release；代码提交 `4b29680`）
+
+### 依据与定位（S3 D1–D9 + E5，按已拍板 v2.1 方案）
+
+- 对应 `optimization-plan-2026-12-27.md`（v2.1）S3 与 E5。**收益口径诚实定位**：v2.1 评审已实测上下文 `tool/result` 超 spill 阈值部分只占 **7.3%** 且主体是 Agent 主动 `inspect` 输出，因此 S3 **不承诺 100–175M cacheRead**——直接瘦身预估 **15–40M cacheRead（4–10%）**；更大价值在正确性（消除半截拼接非 JSON、消除「只看到 19 条笔记」的决策盲区与 7 次 `list_notes` 字符串 filter 静默失效）与减少重复劳动（降低截断/spill 落盘与 O(N) 读笔记）。减少步数与 `inspect` 次数的大头留给后续 `0.16.0` F1 队列，`poll` 默认预算时长本次未改（仍在 F1 调整）。
+- 面板兼容性硬保证：所有新返回结构只走 Agent 工具路径（`library` 内部传 `agentView:true` 到 `dispatchAction`，以及 `bili_notes.status`/`settings`/`poll` 工具本身）。**面板 HTTP 路由与 `client.js` 一行未改**（`client.js` 全文无 `agentView`，`panelListShapeLegacy`/`panelBootstrapUnchanged` 在端到端脚本实测为 true）。
+
+### 行为变更（用户/Agent 可见）
+
+- **D2 `library.list_notes` filter 真正生效 + 游标分页 + 摘要投影**：
+  - `payload.filter` 支持**字符串**（匹配 `BVxxxxxxxxxx` 时按 bvid 精确过滤，其余非空字符串按 `query` 关键词过滤；修复此前 `http.js` 只认 `isPlainObject(payload.filter)` 导致 Agent 传字符串 bvid 被静默丢弃、7 次返回全库的 bug）或**对象**（`store.listNotes` 新增 `bvid` 不区分大小写精确匹配、`bvids` 数组集合、`templateId` 过滤，保留原 `template/demo/pending/query/collectionId`）。浅拷贝 `filter`，不再原地污染调用方对象。
+  - Agent 路径返回 `{ notes, total, limit, cursor, nextCursor, hasMore, returned, compact, noteCount }`：`limit` 默认 **50**（1–200，非整数/越界返回结构化 `INVALID_LIMIT` 错误码绝不抛异常）、`cursor` 为非负十进制偏移量字符串（非法返回 `INVALID_CURSOR`），下一页把 `nextCursor` 原样传给 `payload.cursor`。`total` 是匹配总数，`noteCount`/`returned` 是本页条数。默认只回摘要字段（`id/title/template/templateId/templateVersion/createdAt/updatedAt/collectionIds/titleSource/demo/bvid/overview` 前 200 字），不含 `body/claims/templateData`；`includeBody:true` 可显式取原文页（省略 `compact` 键）。未分页后端路径由 `tools.js` 做本地 `bvid` 过滤与切片兜底。`store.listNotes` 返回值仍为数组（未改 store 层返回类型）。
+- **D1 `renderJson` 可解析摘要兜底（永不报错码、永不半截文本）**：`renderJson` 先输出完整 `JSON.stringify`；仅当渲染文本超过内部解析安全预算（20,000 字符，低于宿主 ~24,847 spill 线）时改为**可解析 JSON 摘要对象**（`{ ok, action?, truncated:true, originalChars, summary:{ scalars, counts, nestedCounts?, previews }, hint }`），带三档缩减（所有动态键名截断、键数受限、`action` 截 120 字）+ `minimalRenderSummary`（固定键无动态键的最终最小兜底）+ 非 plain object（顶层大数组/字符串）专用 `buildNonObjectRenderSummary`。独立复核实测极端输入（30KB `action`、25×2000 嵌套键、25×1000 顶层键、60KB 字符串、200×5KB 键对象）渲染结果最大 **2,523 字符**且 100% `JSON.parse` 成功、`truncated:true`；循环引用仍返回合法 JSON 的 `RENDER_FAILED` 错误对象。正常小对象原样不变。
+- **D3 `library.get_note` `payload.fields` 投影**：支持 `'meta'|'outline'|'claims'|'body'` 的非空数组或单字符串（去重保序，非法返回 `INVALID_NOTE_FIELDS`）。投影后仍保留 `note` 键、`note.id`、`revision`（乐观锁读改写不断链）、`noteFile`/`editable`：
+  - `meta`：元信息 12 字段（`id/title/titleSource/overview/template/templateId/templateVersion/source/createdAt/updatedAt/demo/collectionIds` 存在项）+ `claimCount/anchorCount/referenceCount` 三个计数，不含 `claims/anchors/references/templateData/body`；
+  - `outline`：`meta` 全部 + `templateData` + 精简 `claims`（`{id,text,unresolved}`）；
+  - `claims`：`id/title/claims`（完整含证据）+ 可选 `divergence`；
+  - `body`：`id` + 存在的 `title/templateData/overview/body/anchors/references/divergence/sources/citationIndex/pending`（组合 `['meta','claims','body']` 近似全文但按组裁剪）。
+  - 未传 `fields`（`tools.js` 与 `http.js` 均不加 `fields` 键）返回原完整 note。
+- **D4 `settings.get` `sections` 按需读取 + 模型目录 30s TTL 缓存**：
+  - `sections` 非空数组，枚举 `settings/editorial/catalog/templates/all`（非法返回 `INVALID_SETTINGS_SECTIONS`）。默认 `["settings","editorial"]` 返回 `settings` 与 `editorial.settings`/`editorial.capabilities`（含 `stages` 路由可用性、实际 provider/model/reasoningEffort、templateHash），**不含模型目录与提示词全文**；传 `["catalog"]` 在 `editorial.catalog` 回宿主模型目录与各模型 `reasoning.efforts`（只含所请求块），`["templates"]` 回 `editorial.templates` 默认与生效提示词全文，传 `["all"]` 恢复旧版完整形状。`includeSettings:true` 的 update 回执改为不带目录/提示词全文的精简 `editorial`。
+  - `model-profiles.js` `discoverEditorialModels(ctx, { cache=false, cacheTtlMs=30000, forceRefresh })`：默认 `cache:false` 直调行为不变；`editorialRuntimeInfo` 默认传 `cache:true`（`cacheCatalog` 可关）以 `WeakMap` 按 `ctx.llm` 引用隔离缓存（不串不同模型上下文实例）、并发在飞 promise 合并、**只缓存成功目录**（失败/异常立即剔除下次重试），导出 `clearEditorialModelCatalogCache()`。`editorialRuntimeInfo` 新增 `includeCatalog`（false 时完全不调用目录加载）与 `includeTemplates`（false 时不返回提示词文本但保留 `hash/usesDefault`），默认 `true/true` 保持 HTTP `get_ai_settings` 与面板返回形状不变。
+- **D5 工具 `status` 默认轻量心跳 + 诊断按需 + 10s 依赖缓存**：默认返回保留 `deps`、`missing`、`gates`、`scope`、轻量 `settings` 与 `templates` 摘要、`watch.selection`（**`selection` 字段与原契约逐字节一致**；`watch` 只含轻量标量与 `selection`，无重 `folders`/`rules`）、`snapshots` 只含 `totals`/`count`（不展开全部 manifest `items`）；传 `diagnostic:true` 展开完整 `watch`（`getStatus()` 默认 20 键完全不变，`getStatus({selectionOnly:true})` 为 13 键视图）与全部快照 `items`；`depsProbe` 在工具闭包内做 **10s TTL 缓存**（与 `http.js` 既有 10s depsCache 同节奏），`refreshDeps:true`（配合 `diagnostic:true`）可强制重探。叠加 `0.14.7` 已加的 `summarizeSnapshots` 10s 缓存，消除反复扫描 manifest 与状态返回超 spill。
+- **D6 Agent 最小 `bootstrap`**：`library` 的 `bootstrap`/`refresh` 传 `agentView:true` 走 `buildAgentBootstrap()`：返回 `{ ok:true, minimal:true, mode, updatedAt, counts, notes(前30条精简摘要), notesTruncated, collections(精简归属字段无 entries 大数组), collectionsComplete, templates(精简元数据), settings, watch:{ ok,enabled,running,nextRunAt,lastCycleAt,selection }, snapshotTotals, warnings, hint }`。不调用 `mirrorCollectionIndex`（**Agent 读 bootstrap 零目录镜像写盘**）、不调用含逐条读 note 的模板使用统计。面板路径仍返回完整 `buildBootstrap()`（含原键、无 `minimal`）。
+- **D7 `enrichWatchResult` 与 `poll` 精简及 `watch-state` 按批落盘**：
+  - `enrichWatchResult` 优先从 `store.listNotes()` kb 摘要取 `templateId`（`toNoteSummary` 与 `store.normalizeSummary` 已补 `templateId` 字段，`store.readKb` 对旧 `kb.json` 缺字段条目按既有派生字段机制一次性从规范 note 补全并驻留 `kbCache`），仅在摘要缺键时回退 `getNote`，消除热路径 O(N) 打开笔记文件；`templateUsageCounts` 同样优先走 `templateId` 索引。
+  - `poll` 返回 `skipsByReason`（`watch.js` 新导出纯函数 `summarizeWatchSkips` 统一实现，计数降序同计数按码点排序）与 `skipsTotal`（**始终全量聚合**，不受分页影响），`skipped` 与 `baselineSkipped` 分别按独立参数 `skipsLimit`/`baselineLimit`（默认各 50，1–500）与独立游标 `skipsCursor`/`baselineCursor` 分页，各带独立 `skipsNextCursor`/`baselineNextCursor`/`...HasMore`。
+  - **只读缓存翻页（防副作用重入）**：显式传非空 `skipsCursor` 或 `baselineCursor` 时**只读最近一次 `poll` 的内存缓存切片**（闭包缓存 TTL 10 分钟、按 `sourceId` 隔离、两数组各上限 10,000 条），**绝不重新执行 `watch.runCycle`**；无缓存/超时返回 `POLL_CURSOR_CACHE_MISS`（`retryable:false`）。不带游标的新 `poll` 才真正跑轮询并更新缓存。`poll` 输入 schema 与描述已同步（`additionalProperties:false` 下参数已登记）。
+  - `watch-state.json` 在 `runCycle` 主循环期间合并落盘：距上次真实写盘 ≥300ms（`WATCH_STATE_FLUSH_INTERVAL_MS`）才写一次，其余置脏跳过；内层 `finally` 在 `ABORTED`/`TIME_BUDGET`/异常/正常结束时一律 `force:true` 强制同步落盘（进度零丢失）；`dryRun` 绝不写文件；非轮询的规则/勾选更新与 tick 合并推进 `autoGridAt` 处保持立即 `force:true` 写盘。
+- **D8 `templateId` 索引**：`contracts.js` `toNoteSummary` 新增 `templateId`（非空字符串或 `null`），`store.js` `normalizeSummary` 同步保留（避免 `readKb`/`writeKb` 洗掉字段），并接入 `readKb` 一次性派生字段补全缓存。
+- **D9 + A3 + A4 指引（辅助定位）**：`WORKSPACE_GUIDANCE` 与工具描述更新——引导用 `filter`/`fields`/`sections`/`cursor` 精确取数、优先读 `total`/`skipsByReason` 聚合字段，**不要整片 `inspect` 大对象或 `slice` 拼接半截 JSON**（明确说明工具默认小结构是主力、提示词只是辅助）；新增 A3 会话锁定模型与思考等级、不可用时等待/如实报告而非换模型；新增 A4 预计 `<10` 步短任务不开 worker、并行 worker 压在账号限流上限内、遇 429 尊重退避。**全部既有安全指引锚点原样保留**（测试断言验证）。`poll` 旧的 30–60 分钟 `maxDurationMs` 推荐语与预算默认值留给 `0.16.0` F1 队列统一改造。
+- **E5 语义约束变更门禁（`tier` 与提示词，防 R6 误改重演）**：`model-policy.js` 新增 `SEMANTIC_SETTINGS_CONFIRM_REQUIRED`、`protectedSemanticFields`（固定顺序识别 `editorial.synthesis.tier`、`editorial.assessment.prompt`、`editorial.synthesis.prompt`；`assessment.threshold` 作为常规旋钮刻意不拦并注释理由）与 `semanticConfirmationVerdict`（**只读顶层 options 的 `confirmSemanticChange===true` 和 `userIntent`**，要求 `userIntent.trim()` ≥6 字，审计截断至 500 字；塞在 `patch` 内的确认字段无效且会被白名单拒绝）。在 `bili_notes.settings` `action:"update"` 工具路径中紧接 `protectedModelPolicyFields` 拦截之后、`applySettingsPatch` 之前执行：未确认整包拒绝返回 `SEMANTIC_SETTINGS_CONFIRM_REQUIRED`（`requiresUserConfirmation:true`，**0 字段落盘**）并写 `model-policy-audit.ndjson` `kind:'semantic-policy-denied'`；确认通过后保存成功写 `kind:'semantic-policy-confirmed'`（含 `userIntent`、`fields`、真实 `persisted`）。**面板 HTTP `set_settings` 路径完全不受影响**，用户本人仍可在设置页直接改 `tier`/提示词。`WORKSPACE_GUIDANCE`、工具描述与 schema 已同步这些参数。
+
+### 测试、端到端实测与独立审查
+
+- `npm run verify` **6/6 全绿（exit 0）**：`node --test tests/*.test.mjs` **884 pass / 0 fail**（0.14.7 的 859 + 净增 25）；`client-smoke` PASS；`interaction-smoke` **130 pass / 0 fail**；真实 Chrome `browser-smoke` **141 pass / 0 fail / 0 page skip**；`check-size` PASS（`plugin/client.js` 1,558,371 B，未改前端包）。`npm run typecheck` exit 0。
+- 新增测试：`opt-s3-storage.test.mjs`（存储/HTTP/监听/分页/字段/状态/落盘合并 9 项）、`opt-s3-settings-policy.test.mjs`（目录缓存与 sections/E5 纯判定 6 项）、`opt-s3-tools-contract.test.mjs`（`tools.js` 契约与审查回归 10 项）；更新 `agent-control-tools.test.mjs` 同步 D4 默认不带 catalog（新增 `sections:['catalog']` 校验）与 E5 先拒未确认提示词、带确认后成功落盘的双向断言。
+- **端到端真链路脚本** `plugin/scripts/verify-s3-contract-e2e.mjs`（走与生产 `index.js` 一致的 `tools.js → manageDispatch → http.js dispatchAction → store.js` 真实链路，60 篇合法种子笔记写入临时根、`finally` 清理）实测 PASS：
+  - `list_notes` 默认 **10,993 B**（渲染后 14,077 字符，均低于 24,847 spill 线，`total:60` 不盲区）；字符串 bvid 精确命中 **20 条**（4,625 B）；不存在 BV 返回 **0 条**；两页 50+10 共 60 个唯一 id 无重复。
+  - `get_note` `meta` 投影 **675 B** vs 全文 **6,362 B**（-89.4%）；Agent `bootstrap` **6,728 B** vs 面板完整首屏 **62,734 B**（-89.3%）；轻量 `status` **3,358 B**；`settings.get` 默认 **3,165 B**（本测试根配置规模下）。
+  - 实测记录存 `docs/verification/s3-contract-e2e-0.15.0.json`；A6 隔离安装验证（`verify-isolated-install.mjs`）PASS exit 0。
+- **两轮独立只读审查闭环**：第 1 轮发现 2 项「建议修」——① `poll` 用 `skipsCursor` 翻页会重跑真实 `runCycle` 且 `baselineSkipped` 共享游标卡死；② `renderJson` 在超长 `action`/动态长键/顶层非对象数组下仍可能超 spill。两处均按上述缓存分页与三档固定键兜底方案修复；第 2 轮独立复核员对两类场景的实测与新增回归测试复核确认**全部通过、无新增建议修问题**（并顺手清理一处过时注释与 `cursor:null` 边界）。
+
+
 
 ### 依据与落地范围
 

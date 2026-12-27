@@ -1,7 +1,7 @@
 <p align="center"><img src="./assets/readme/banner.png" width="100%" alt="知库 dsh-zhiku —— 把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记"></p>
 
 <p align="center">
-  <img alt="Version 0.14.7" src="https://img.shields.io/badge/version-0.14.7-C86432?style=flat-square">
+  <img alt="Version 0.15.0" src="https://img.shields.io/badge/version-0.15.0-C86432?style=flat-square">
   <img alt="DeepSeek Harness ^0.3.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1-4D6BFE?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/data-local--first-47725E?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-2F855A?style=flat-square">
@@ -13,7 +13,9 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.14.7，2026-12-28，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.14.6** 的省时省 token 构建，需完全退出并重开 DSH 才加载新后端代码；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.15.0，2026-12-28，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.14.6** 的省时省 token 构建，需完全退出并重开 DSH 才加载新后端代码；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+
+> **v0.15.0 · 工具返回契约与语义门禁（源码构建）：** Agent 侧 `list_notes` 的 `filter` 真正支持字符串 bvid/关键词或对象（修复字符串 filter 被静默丢弃返回全库）并默认 50 条游标分页带 `total/nextCursor`；`get_note` 增加 `fields`（`meta/outline/claims/body`）轻量投影，`settings.get` 默认精简（约 3KB 级）并可传 `sections:["catalog"]`/`["templates"]` 按需读取（模型目录加 30s TTL 缓存）；`status` 默认轻量心跳（保留完整 `watch.selection` 契约）+ 10s 依赖缓存，`diagnostic:true` 展开全量；Agent `bootstrap` 精简只读，面板 HTTP 与 `bootstrap`/`list_notes` 保持原全量形状；`poll` 跳过项按 reason 全量聚合 + 只读缓存游标翻页（翻页不重跑轮询），`watch-state` 按批合并落盘并在结束时强制写盘。`tier` 与提示词属语义约束，Agent 修改须先向用户说明影响并取得同意（顶层 `confirmSemanticChange:true` + `userIntent`），否则返回 `SEMANTIC_SETTINGS_CONFIRM_REQUIRED` 不保存（面板用户自改不受影响）。生产 `desktop` profile 仍为 0.14.6，维护窗口安装方法见 `docs/analysis/s0-user-runbook-2026-12-27.md`。
 
 > **v0.14.7 · 快照指纹与缓存护栏（源码构建）：** 快照 `contentHash` 升级 `hashVersion:2`（只含字幕/热评/弹幕/原片等实质证据，剥离 `capturedAt` 与动态 HTML/meta 易变字段，旧 manifest 双读比对与 `hashVersion:1` 回滚保留）；新增快照轻量探测复用（字幕/评论实质哈希未变且在 TTL 内时直接复用已有 capture 与视频备份、不重下原片，`refresh` 穿透，探测失败仅在 TTL 内有界兜底并记 warning）、`videoBackupMode`（默认 `always` 不变）与低频非阻塞重复历史快照清理；评估指纹改完整去重集合哈希（保留模型、tier、提示词与阈值维度，存量记录读时迁移不重算），`watch` 自动轮询对同指纹且存活未在回收站的 `included` 笔记短路复用，`bili_notes.run` 显式调用与 `forceRetry`/`refresh` 全部穿透；评估缓存 300→5,000 并加索引 LRU，新增单 bvid 终身尝试闸门（默认 12 次，`forceRetry` 穿透）与 ASR 落盘缓存/逐块断点（含静音块不误判失败、命中仍写侧车）。随附基线度量脚本（复现 22:12 快照核心指标 diff 0）与 116 个重复 run 场景分解报告。生产 `desktop` profile 仍为 0.14.6，需在维护窗口安装新 tgz 并重启 DSH 后生效（操作步骤见 `docs/analysis/s0-user-runbook-2026-12-27.md`）。
 

@@ -4,7 +4,7 @@
 - Node.js ESM（`package.json` `type: module`），TypeScript 类型检查（`tsc -p tsconfig.json`）；无运行时第三方依赖。
 - esbuild 单入口构建 CJS 插件壳，`client.js` 为 React external 的前端产物，体积上限 1,572,864 B。
 - 测试与验收：`npm run verify`（= `node plugin/scripts/verify.mjs` 6 步 + `npm run typecheck`）；单测入口 `node --test tests/*.test.mjs`（cwd 必须为 `plugin`）。
-- 版本声明位置：`package.json`、`package-lock.json`（`version` 与 `packages[""].version`）、`plugin/package.json`（`0.14.7`）、根 `README.md` 徽章与「当前源码/本机构建」行、`plugin/README.md`「当前源码/本机构建」行（`client.js` 内不硬编码版本号）。
+- 版本声明位置：`package.json`、`package-lock.json`（`version` 与 `packages[""].version`）、`plugin/package.json`（`0.15.0`）、根 `README.md` 徽章与「当前源码/本机构建」行、`plugin/README.md`「当前源码/本机构建」行（`client.js` 内不硬编码版本号）。
 
 ## 架构
 - `plugin/src/`：知库插件核心。工具入口在 `tools.js` / `contracts.js`，HTTP 面板在 `http.js`；成文主链为 `orchestrator.js` + `editorial.js` + `editorial-prompts.js` + `editorial-selfheal.js` + `model-runner.js`；批量与监听为 `watch.js`；模板/收藏夹/快照分别在 `templates.js`、`collections.js`、`snapshots.js`。
@@ -42,7 +42,7 @@
 - openviking 记忆注入 311 次 / 4.12 MB，其中 `user/message` 注入留存约 23.75M token（cacheRead 6.13%），单块 9,003 B 重复出现 42 次。
 - 宿主账号级限流：DevEco `UserSessionLimitExceeded`（429/403）7 次，与 31 个并行 worker 高峰重合；重试忽略 `providerRetryAfterMs: 60000`（1.2–1.4 s 后即重试再 429）。
 - compaction 净收益为正（每次把每步 cacheRead 降约 250K token），当前每 391 步一次，建议改为按 cacheRead 阈值触发；`compaction/prune` 59 次已省 195,538 token。
-- 本次 token/速度审计报告（**v2.1**，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`；可执行实施清单（S0–S5，**已按方案评审修订为 v2.1**）见 `docs/analysis/optimization-plan-2026-12-27.md`。实施进度：Stage 1（`0.14.7`，commit `af5e929`）已完成 S0 脚本（A6/A7/B0）+ S1（B1–B4）+ S2（C1–C4）并提前接入 E4 ASR 缓存层；S3/S4 其余编排/S5-A 在后续阶段实施。所有代码均未装进生产 `desktop` profile、未重启 DSH（仍需用户按 `docs/analysis/s0-user-runbook-2026-12-27.md` 在维护窗口操作）。
+- 本次 token/速度审计报告（**v2.1**，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`；可执行实施清单（S0–S5，**已按方案评审修订为 v2.1**）见 `docs/analysis/optimization-plan-2026-12-27.md`。实施进度：Stage 1（`0.14.7`，commit `af5e929`）完成 S0 脚本+S1+S2 与 E4 缓存层；Stage 2（`0.15.0`，commit `4b29680`）完成 S3（D1–D9）+ E5 语义设置门禁；S4 编排（E1–E3）与 S5-A（F1/F2）在后续阶段实施。所有代码均未装进生产 `desktop` profile、未重启 DSH（仍需用户按 `docs/analysis/s0-user-runbook-2026-12-27.md` 在维护窗口操作）。
 - **v2.1 评审关键结论**：上下文 `tool/result` 是 Agent 的 `util.inspect` 输出（中位 1,272 B，超 spill 阈值的仅占 7.3%），因此「插件返回瘦身」直接省上下文 token 的上限有限（估 15–40M cacheRead），总 token 降幅主要来自减少步数与 `inspect` 次数。实施缓存短路必须穿透 `forceRetry`/`forceRefresh`/显式 run、保留 `provider/model` 维度、`materialHash` 用完整去重集合哈希，改哈希算法需灰度迁移避免存量缓存一次性失效。
 
 ## 0.14.7 实施要点与踩坑沉淀（2026-12-28 00:03）
@@ -55,3 +55,12 @@
 - **工具 schema 注意事项**：`editorialTierOf` 在 `synthesis.enabled:false` 时强制返回 `basic`（测试想测 community 材料哈希须开 synthesis）；`editorial-store.js` 迁移冲突合并保留源记录 `id/createdAt/updatedAt` 并继承目标 `noteId`（既有测试契约）；E1 不用 `sources.dedupeNoise` 处理证据包（丢 `id/time` 且截断）。
 - **S0/B0 实测校准结论**：290 个重复 run 事件中 97.24%（282 次）发生在首篇笔记落盘前（成文失败重试），仅 8 次在已有笔记后；R6 两批发生在账本首行之前 12–16h，不在账本窗口内。故 B2 预估覆盖 75%–92%，C2 单独收益约 0.3–2.5M token（8–14M 仅作含 C4 的包络上限），前笔记重试大头靠 B2 + 0.14.6 超时死信激活 + S4 E3 校验修复。A7 22:12 快照 `tool/result` 差 1 条 507 B（`14:31:46.656Z` 迟到记录）已如实记录。
 - **本机工具环境新坑**：① Bash 工具每次调用 cwd 重置为工作区根，跑插件测试必须 `cd "<绝对路径>/plugin"`；② `... | tail` 会把前面命令非零退出码洗成 0，须重定向落盘后立即取 `code=$?` 再 grep 汇总；③ 后台 Bash 任务即使 `verify exit=0` 也可能收到 `status: failed` 通知，必须以落盘日志 `verify: 6/6 全绿` 与显式退出码为准。删临时文件用 Node `fs.rmSync`（`rm` shim 损坏）。`npm pack` + 纯 JS ustar 解包比 `npm install` 快且零网络（避免 optionalDependencies 原生包下载），A6 脚本已内置临时根路径隔离断言。
+
+## 0.15.0 返回契约要点（S3 + E5）
+
+- **Agent 与面板路径隔离**：`tools.js` 的 `library` 对 `list_notes`/`bootstrap`/`refresh` 自动注入 `payload.agentView = true`；`http.js` `dispatchAction` 仅在 `payload.agentView === true` 时走分页 / 最小 `buildAgentBootstrap()`（不跑 `mirrorCollectionIndex`、不写盘）。未传 `agentView` 的面板路径返回旧形状（`list_notes` 为 `{notes}` 无 `total`）。`get_note` 仅在显式传 `payload.fields` 时投影且保留顶层 `revision`；四组字段定义在 `http.js`（`meta`/`outline`/`claims`/`body`）。`client.js` 不含 `agentView`。
+- **poll 分页只读缓存**：`executePoll` 闭包缓存最近一次轮询的 `skipped`/`baselineSkipped`（TTL 10min、按 `sourceId` 隔离），**传非空游标时绝不调 `watch.runCycle`**（poll 有真实模型副作用），无缓存返回 `POLL_CURSOR_CACHE_MISS`。两个数组用各自独立的游标与 limit。`summarizeWatchSkips` 从 `watch.js` 导出共用。`watch-state` 在 `runCycle` 内 300ms 合并写、内层 `finally` `force:true` 兜底、非轮询立即写（tick 合并 `autoGridAt` 处须 `force:true`）。
+- **settings.get sections 与目录缓存**：默认 `["settings","editorial"]`（不含 catalog 和提示词全文），`sections` 可选 `settings/editorial/catalog/templates/all`（`["all"]` 恢复旧完整形状）。`discoverEditorialModels` 默认 `cache:false`（直调兼容），`editorialRuntimeInfo` 传 `cache:true` 走按 `ctx.llm` WeakMap 的 30s TTL 缓存且仅缓存成功结果；`editorialRuntimeInfo` 默认 `includeCatalog/includeTemplates:true` 保证面板不变。
+- **E5 门禁**：`model-policy.js` `semanticConfirmationVerdict(patch, {confirmSemanticChange, userIntent})` 只认顶层 options（≥6 字 userIntent），拦 `synthesis.tier`、`assessment.prompt`、`synthesis.prompt`（不拦 `threshold`）。接在 `tools.js` `settings.update` 的模型策略拦截之后，面板 HTTP `set_settings` 不过此门禁。拒绝/成功分别写 `semantic-policy-denied`/`semantic-policy-confirmed` 到 `model-policy-audit.ndjson`。
+- **renderJson 预算兜底**：非 execute 限制，仅渲染层超 20,000 字符时转可解析摘要（键名全部截断、三档缩减 + 固定键 `minimalRenderSummary` + 非对象分支），保证任何极端输入渲染文本 <24,847 且 `JSON.parse` 通过。
+- **端到端验证脚本**：`node plugin/scripts/verify-s3-contract-e2e.mjs [--out x.json]`（离线临时根 60 篇合法种子笔记，走 `tools → manageDispatch → http.dispatchAction → store` 真链路，同时断言面板路径不变，脚本入口有 main 守卫可重复运行）。TDD 下一阶段的 `.test.pending` 文件不要留在 `tests/*.test.mjs` 通配里跑全量 verify（`node --test` 会把它们跑进去）。
