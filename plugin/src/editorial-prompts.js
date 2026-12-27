@@ -173,7 +173,12 @@ function evidenceForPrompt(pack, options = {}) {
       id: row.id, title: row.title, url: row.url, sourceLevel: row.sourceLevel, text: row.text,
     })),
     warnings: Array.isArray(value.warnings) ? value.warnings : [],
-    ...(Array.isArray(value.mapClaims) ? { mapClaims: value.mapClaims } : {}),
+    ...(Array.isArray(value.mapClaims)
+      ? {
+          mapClaims: value.mapClaims,
+          mapClaimsNote: 'mapClaims 是从长视频分段字幕中归纳并去重后的候选要点（每项 evidence 已校验为真实引文与原始 id），请核对整合后撰写最终完整笔记（不要遗漏跨段要点）；输出 claims 的 evidence 请沿用这些真实引文与 id，templateData 按模板重新组织成完整连贯正文。',
+        }
+      : {}),
   }
 }
 
