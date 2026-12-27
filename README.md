@@ -1,7 +1,7 @@
 <p align="center"><img src="./assets/readme/banner.png" width="100%" alt="知库 dsh-zhiku —— 把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记"></p>
 
 <p align="center">
-  <img alt="Version 0.15.1" src="https://img.shields.io/badge/version-0.15.1-C86432?style=flat-square">
+  <img alt="Version 0.16.0" src="https://img.shields.io/badge/version-0.16.0-C86432?style=flat-square">
   <img alt="DeepSeek Harness ^0.3.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1-4D6BFE?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/data-local--first-47725E?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-2F855A?style=flat-square">
@@ -13,7 +13,9 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.15.1，2026-12-28，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.14.6** 的省时省 token 构建，需完全退出并重开 DSH 才加载新后端代码；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.16.0，2026-12-28，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.14.6** 的省时省 token 构建，需完全退出并重开 DSH 才加载新后端代码；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+
+> **v0.16.0 · 异步批量作业队列与 Retry-After 退避（源码构建）：** `bili_notes.poll` 新增后台作业队列动作（`plan_batch` 确定性只读计划、`start_batch` 落盘后立即返回 `jobId` 后台推进并带幂等去重、`get_progress` 轻量摘要与默认 20s 长轮询、`get_result` 游标分页、`cancel_batch` 取消保留已完成项、`advance_batch` ≤120s 有界推进）；队列按 `bvid` 去重、崩溃恢复续跑且 `done` 绝不重跑、共享模型策略租约与调用预算、与常规轮询通过 BV 预留互不重复。`poll` 普通轮询（`action:"cycle"`）默认预算从 8 分钟降为 **3 分钟（180s）**（低于宿主提示词缓存 ~5 分钟 TTL，避免长阻塞缓存全失效重付未缓存 input），不再建议 30–60 分钟长阻塞。插件侧模型瞬时重试等待取 `max(本地退避, providerRetryAfterMs)`（300s 内完整服从上游提示，不再被 30s 截断也不忽略 60s 上游退避）。至此 v2.1 实施清单内插件侧 S0–S5-A 全部交付。生产激活仍需维护窗口安装 tgz 并完全退出重开 DSH（步骤见 `docs/analysis/s0-user-runbook-2026-12-27.md`）。
 
 > **v0.15.1 · 成文分块断点与局部修复（源码构建）：** `auto` 多模板指南拼接时共享常量段只输出一次（实测省 10,315 字符 / -41.5%，7 套指南全部保留）并默认无损折叠重复弹幕/评论文本；超长材料（默认超 96KB 字节预算）按字幕行切成预算块 map-reduce 提取候选要点，逐块原子 checkpoint 落盘支持跨进程崩溃/超时后续跑只补未完成块（成功提交后自动清理），reduce 合并候选后在完整原字幕/评论集上逐字复核引文；字幕引文轻微偏差支持保守模糊对齐（相似度与唯一性门槛、取原文精确片段、记 `QUOTE_FUZZY_ALIGNED_TRANSCRIPT` 告警，绝不虚构或静默丢弃），剩余 claim 级错误走精简上下文局部 diff 重试并按严格槽位护栏合并（普通短材料与非 claim 错误仍走原单次成文/完整重试）。生产激活仍需维护窗口安装并重启 DSH。
 
@@ -167,7 +169,7 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
 | 工具 | 用途 |
 |---|---|
 | `bili_notes.status` | 在知库工作区内查看依赖、工作区、写闸、服务状态与最近任务；同时承载工作区说明的挂载 |
-| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成笔记；按当前规则手动跑一轮轮询（不受每夹勾选限制，不消费自动基线）。`poll` 支持 `concurrency`（1–8，默认 3）同夹并发、`forceRetry`（立即重跑退避/死信项）、`maxDurationMs` 预算续跑；取消时 `signal` 直达模型流且取消不计失败 |
+| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成笔记；`poll` 默认 `action:"cycle"` 手动跑一轮轮询（不受每夹勾选限制、不消费自动基线，默认 3 分钟预算低于缓存 TTL，支持 `concurrency` 1–8、`forceRetry`、`maxDurationMs`）；大批量用 `poll` 的 `plan_batch` → `start_batch`（后台队列立即返回 `jobId`）→ `get_progress`/`advance_batch` 短步推进 → `get_result` 分页取结果，或 `cancel_batch` 取消。取消时 `signal` 直达模型流且取消不计失败 |
 | `bili_notes.kb_search` | 在本地知识库中检索笔记与证据 |
 | `bili_notes.transcript_lookup` | 按视频与时间段查原话与转写 |
 | `bili_notes.rule` / `bili_notes.conventions` / `bili_notes.skills` | 查看、预览或编辑轮询间隔（`intervalMinutes`）、单轮篇数（1–99）与每夹参与规则；查看或编辑约定与用户技能 |

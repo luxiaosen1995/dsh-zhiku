@@ -2,6 +2,54 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [0.16.0] — 异步批量作业队列与确定性批量计划、低于缓存 TTL 的轮询预算与上游 Retry-After 退避（2026-12-28 01:36，本机构建，未推送 main、未发 Release；代码提交 `6b52a8a`）
+
+### 范围与收益口径说明（S5-A：F1 + F2；至此 v2.1 清单内插件仓库可交付项 S0–S5-A 全部闭环）
+
+- 对应 `optimization-plan-2026-12-27.md`（v2.1）S5-A：**F1** 插件内建单进程持久化异步作业队列 + 确定性批量计划 + `start_batch`/`get_progress`/`get_result`（另配 `plan_batch`/`cancel_batch`/`advance_batch`）与低于缓存 TTL 的 `poll` 单次预算；**F2** 插件侧模型重试退避取 `max(本地退避, providerRetryAfterMs)`。外部依赖项 **F3–F6**（宿主 `run_code` SDK 裁剪、worker 提示精简、openviking 记忆注入、宿主 compaction 与宿主 `llm/retry`）不在本仓库代码范围，需求单见 `docs/analysis/external-optimization-requests-2026-12-27.md`。
+- **收益口径诚实定位**：F1 针对的是宿主计费步数（目标 <900）、长阻塞超 TTL 导致的整段未缓存 input 重付（实测 30 步 3.82M `cacheRead=0`）以及 Agent 主动 `inspect` 次数。上述收益依赖「用户在维护窗口安装并重启 + 会话按新指引使用后台队列 + 外部 F3/F4/F5 配合」后的真实运行对照实验验证，本版本不在未实测前宣称 394M → 120–140M 已达成；F2 直接消除插件侧无视 `providerRetryAfterMs` 的 1.2s 后重试（上限口径如实写明见下）。
+
+### F1 异步作业队列与批量契约（用户/Agent 可见）
+
+- **新模块 `plugin/src/job-queue.js`**：
+  - 每个 job 一个 JSON 文件 `<localDir>/jobs/<jobId>.json`，采用 `serializeJob` 显式白名单（绝不落盘 signal/AbortController/lease/函数）+ `.tmp` → `renameSync` 原子替换写入。
+  - **生命周期与崩溃恢复**：每个 job 只有一个协调协程（`activeLoops` 防重入）与有界 worker 池（并发 1–4，默认取 `editorial.runtime.concurrency` 夹逼 1–4）；同步认领 `pending` item 置 `running` 无 await 间隙，不会并发重复认领。`ensureInit`（任意公开方法首调自动懒初始化）把磁盘 `running` job 的 running 项重置为 `pending`、`status` 回 `queued` 并自动后台续跑；已 `done`/`skipped`/`failed`/`cancelled` 的条目绝不重跑。终态文件若残留 `pending/running` 项（如取消落盘后进程崩溃）在初始化时统一归一为 `cancelled` 落盘，杜绝僵尸 job 卡满长轮询。`dispose({cancel:false})` 先把非终态 job 安全落盘再置 `disposed=true`（此后旧实例 worker 晚返回绝不写盘覆盖新实例文件），`dispose({cancel:true})` 以 `cancelled` 落盘（含 running 项归一）。
+  - **执行与共享租约预算**：`leaseFactory` 每 job 调一次生成共享 `modelPolicyLease`（存于内存 `runtimeLeases`），`runner` 调 `orchestrator.run({ request: item.bvid, allowDemo:false, explicitRunRerun:false, trigger:'watch', templateId?, signal, modelPolicyLease, forceRetry? })`——未变化项由 C1/C2 指纹缓存短路（0 模型调用复用已有笔记或跳过未收录项），预算检查与 `budget.used += 1` 同步预扣保证并发不超支。`AUTHORIZED_ROUTE_CHANGED` 与 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED` 属批次级致命错误：立即终止批次为 `job.status='failed'`，剩余未跑项标 `failed`/`code:'JOB_FATAL_ABORTED'`，避免预算耗尽后继续空耗。默认 `maxItemAttempts:1`（队列内不自动重试软失败；普通失败交 `watch` 退避策略）。
+  - **状态枚举**：`job.status` 为 `'queued'|'running'|'succeeded'|'cancelled'|'failed'`；部分条目业务失败时 job 仍记 `'succeeded'` 并以 `counts.failed` / `failedByCode` 表达。`progress.completed = done + skipped`，`percent` 按 `finishedItems = total - pending - running` 计算。
+- **`watch` 协同（防并发重复与状态一致）**：
+  - `watch` 维护按 owner（`jobId`）隔离的预留表 `batchReservedOwners: Map<bvid, Set<jobId>>`，普通 `runCycle`（含手动 `poll` cycle 与自动轮询）遇到预留中的 BV 跳过并记 `skipped` reason `'BATCH_RESERVED'`（不改 `knownBvids`、不消耗 `limit`）；`getBatchPlanInputs` 只读返回与 `runCycle` 同源的规则、每夹状态（含 failures）与 `notedBvids`（含回收站抑制 BV），不写状态、不同步收藏夹。
+  - **预留时序**：`job-queue` 在 `runCoordinator` 首个 `await` 与 worker 认领之前同步触发 `onJobActive`（覆盖新启动与崩溃恢复的全部未结算 BV），runner 首行也同步自保单项预留，item 在 runner `finally` 释放单项；`onJobSettled` 严格在 `isJobSettled`（job 终态且无 `pending/running` 项）时触发一次（coordinator 收尾、`cancelJob` 及 `ensureLoop` `finally` 兜底），全量清账该 job 剩余预留（覆盖 fatal 排空项）。`cancel_batch`/`get_progress` 在 `running>0` 时不手工撤预留，协作式 abort 期间不会被 poll 重捡。`start_batch` 在 `watch.running===true`（有轮询正在运行）时返回 `CYCLE_RUNNING` 不启动新批。
+  - **结果回写 `recordBatchOutcome`**：成功写笔记或评估未收录（`mode:'skipped'`）写 `knownBvids` 并清该条失败记录；普通失败严格复用 `watch` 口径——**仅显式 `retryable:false` 判硬失败死信**，未带 `retryable` 的失败按软失败走 1h/6h/24h 退避（满 4 次才死信）；取消/abort、`EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED`、`AUTHORIZED_ROUTE_CHANGED`、`JOB_FATAL_ABORTED` 不记失败惩罚。条目带 412/429 风控码时触发 `noteStop`（无 `retryAfterMs` 时保守给 10 分钟冷却）。未传 `sourceId` 的显式 items 按本地收藏夹 `entries` 反查归属文件夹。
+  - **dryRun 并发安全**：批次条目恰在 `runCycle({dryRun:true})` 执行期间收尾时，`recordBatchOutcome` 将真实结果压入 `pendingBatchOutcomes`（不碰 state、不写盘）；`runCycle` 前快照 `state`/`holdUntilMs` 且 dryRun 自身 refresh 撞 412/429 不调 `noteStop`，`finally` 先清 `inRunCycle/runCycleDryRun`、回滚 dryRun 内存快照，再统一重放真实结果并一次 `force:true` 落盘（`!dryRun || hadDeferredBatchOutcomes`），保证 dryRun 自身副作用零落盘而真实批次结果与冷却零丢失。
+- **`bili_notes.poll` 动作扩展（参数面全部写入 `additionalProperties:false` schema）**：
+  - `action` 枚举 `cycle`（默认，原行为不变）/ `plan_batch` / `start_batch` / `get_progress` / `get_result` / `cancel_batch` / `advance_batch`。
+  - **`cycle` 默认 `maxDurationMs` 从 480,000（8 分钟）降为 `180,000`（3 分钟）**（显式传参范围仍 1,000–86,400,000），使单次阻塞低于宿主提示词缓存 ~5 分钟 TTL 下界；工具描述、`WORKSPACE_GUIDANCE` 删除了旧的「一次设 30–60 分钟 maxDurationMs 推进整批」建议，改为引导大批量用后台队列 + 短步推进 + 分页取结果（减少超 TTL 重付与整片 `inspect`）。原有 `skipsCursor`/`baselineCursor` 只读缓存翻页（TTL 10min，绝不重跑 `runCycle`）与 `limit` 1–99 代码校验保持不变。
+  - `plan_batch`：只读确定性计划（复用 `planWatchFolder` 排除已有笔记/退避/死信，跨夹去重，`detectTemplateId` 映射 `templateId`；刻意绕开 `planWatchCycle` 的 99 上限与 `rules.maxPerRun` 乘法夹逼，`batchLimit` 精确卡条数并计 `skipsByReason.LIMIT`；另排除其它在跑批次的 BV 计 `BATCH_IN_FLIGHT`）。返回 `plannedCount/totalCandidates/skippedCount/skipsByReason/deadLetters`（默认截断展示，`deadLettersTotal` 给总数）/`planHash/limit/truncatedByLimit`/`assessmentTotals`；`items` 预览默认 50 条（`itemsLimit` 1–200）。全程不写状态、不调模型。
+  - `start_batch`：传显式 `items`（最多 1000 项，每项 `bvid` 严格校验 `/^BV[0-9A-Za-z]{10}$/` 防脏字符串触发搜索管线，非空 `templateId` 校验模板 id 正则；内部按 `bvid` 去重）或不传 `items` 按确定性计划启动（计划为空返回 `{ ok:true, status:'empty', jobId:null, ... }` 不建空 job）。`job-queue` 内同样按 `bvid.trim()` 去重。幂等规则：**显式 `idempotencyKey`** 严格幂等（命中同键已有 job 返回其 `jobId` 与 `deduplicated:true`，命中终态时文案提示 `get_result` 或 `forceNew:true` 另起），工具层优先走该幂等命中；**省略 `idempotencyKey`（自动派生 key = 排序 BV + `planHash`）只对非终态 job 去重**并跳过其它在跑批次 BV（无 key 时重叠跳过返回 `skippedInFlightCount` 与 `inFlightJobIds` 供直接跟踪原作业）——取消或跑完后按同计划重新 `start_batch` 会正常新建作业，不会误拿已取消的旧 job。立即同步落盘后后台启动、本调用毫秒级返回 `{ ok:true, jobId, status, total, deduplicated, hint, nextAction, ... }`。
+  - `get_progress`：返回 `counts/progress/activeBvids/recentDone(≤5)/recentFailed(≤5)/failedByCode/时间戳/error` 等轻量字段，**不含全量 `items` 数组**（实测 200 项完成态 <8KB）；`waitMs` 0–30,000（**默认 20,000ms 长轮询**，任一 `commitChange` 立即提前唤醒，未结算时支持等待，`signal` 中止立即退出）。
+  - `get_result`：`limit` 1–200（默认 50）、`cursor`（整数或非负数字字符串，直接回传 `nextCursor` 即可）、`itemStatus` 可选过滤（非法返回 `INVALID_ITEM_STATUS`），返回精简条目与 `jobStatus/total/nextCursor/hasMore`；非终态时附 `hint` 提醒分页偏移可能变动、建议终态后分页。
+  - `cancel_batch`：取消未完结 job，已完成 `done` 保留不重置，终态幂等（重复调用 `alreadyFinished:true`）；`advance_batch`：有界时间片 `pumpJob`（`maxDurationMs` 默认 30,000ms，范围 1,000–120,000ms，硬低于缓存 TTL），返回同 `get_progress` 形状的进度摘要。
+  - **输出 schema 与生命周期**：`poll` 使用独立 `pollOutputSchema`（兼容 `status` 为字符串、`startedAt/finishedAt/error` 为 null，完整保留 `watchOutputSchema` 原字段），所有新 action 返回值经测试逐项校验通过 schema。`plugin/index.js` 卸载 effect 中在 `watch.dispose()` 后调用 `orchestrator.disposeBatchQueue({ cancel:false })`，安全落盘不挂起进程。
+
+### F2 插件侧 Retry-After 退避
+
+- `model-runner.js`：`safeFailure` 把 `providerRetryAfterMs/retryAfterMs` 等重试键放在最前保留（键数上限 24），防止排在第 21 位的退避字段被 16 键截断丢失；`numericHint` 只接受有限正数的 `number` 或非空数字字符串（拒绝 `true` 被 `Number()` 变成 1ms、数组/对象与空白串）；`transportHints` 用 `firstNumericHint` 遍历候选取第一个有效正数，避免垃圾字符串 `providerRetryAfterMs:'soon'` 通过 `??` 遮蔽合法后备 `retryAfterMs`；同时保留 `providerRetryAfterMs` 与 `retryAfterMs` 两个字段。
+- `editorial-selfheal.js` `retryDelayMsForFailure`：返回 `max(localBackoffMs, ...upstreams)`；上游提示上限 `MAX_UPSTREAM_RETRY_DELAY_MS` 从 120,000 提到 **300,000 ms（5 分钟）**——对 ≤300s 的常见 Retry-After（含实测 60s 与 120–300s）完整服从、不再被旧 30s 截断；**如实说明**：对 >300s 的病态超长提示仍按 300s 封顶（防单 worker 无限期挂起拖垮整批，此折衷经独立复核确认接受）。等待走 `sleepWithSignal` 可中止。
+- `orchestrator.js` `askJson` 同路由瞬时重试：本地退避保留指数+抖动，与上游提示取 max 后睡眠；**睡眠结束后复查 `canStartRetry()`（`!signal?.aborted && Date.now() - startedWallMs < timeoutMs * 1.5`）**，若上游长冷却已把阶段推过 1.5× 超时窗口或收到中止，直接返回 `buildFailure(failureFields, false)`，不盲发下一次模型调用（正常 60s 退避远小于 synthesis 240s 的 360s 窗口，不误杀）。
+
+### 测试、三轮独立审查与隔离验证
+
+- `npm run verify` **6/6 全绿（exit 0）**：单测 **930 pass / 0 fail**（`0.15.1` 的 895 + 净增 35：`opt-job-queue` 11 项、`opt-f2-retry-backoff` 7 项（原 3 + 新增 4）、`opt-s5-queue-tools` 17 项）；`client-smoke` PASS；`interaction-smoke` 130 pass / 0 fail；真实 Chrome `browser-smoke` 141 pass / 0 fail；`check-size` PASS（未改 `client.js`）。`npm run typecheck` exit 0。
+- 新增 `plugin/tests/opt-job-queue.test.mjs`（队列确定性/恢复/取消/长轮询/致命错误/幂等/坏文件容错 11 项）、`plugin/tests/opt-f2-retry-backoff.test.mjs`（真实 1.2s 墙钟间隔、21 键末位字段保留、60s/300s 注入 sleep 精确断言、垃圾字符串与布尔/数组遮蔽回退、睡后窗口复查不再盲发等 7 项）、`plugin/tests/opt-s5-queue-tools.test.mjs`（7 种 action 的 schema 校验、计划只读与去重、立即返回与幂等、200 项进度 <8KB、分页游标、取消保留 done、与 `runCycle` 预留互斥、真实 `orchestrator.run` 端到端落盘与零模型复跑，及 F1-9..F1-16 审查回归共 17 项）。更新 `poll-budget.test.mjs`（默认预算断言 480000→180000）与 `opt-editorial-modules.test.mjs`（F2 上限断言 120s→300s 并补 300s 不截断断言）。
+- **三轮独立只读审查闭环**：
+  - 第 1 轮报 2 项阻断（B1 预留时序/fatal 排空/恢复未预留三漏洞；B2 `retryable` 缺省被强转 false 致一次软失败进死信）+ 5 项建议修（S1 dryRun 丢弃批量结果与 412 冷却；S2 取消提前撤预留；S3 显式 bvid 未校验格式；S4 在跑批次重叠与自动幂等键命中已取消 job；S5 120s 截断与 `??` 垃圾值遮蔽）——全部修复并补测试，期间又发现并修复了「快 settle 快败测试自身的 `folderKey` 反查 `sourceId` 缺失」问题。
+  - 第 2 轮独立复核员确认 B1–B2/S2–S5 主路径闭环，另抓出 1 项新阻断（N1：S1 的补写 flush 会把 dryRun 自身 `noteStop` 写入内存 `state.holdUntilAt` 的 412 副作用顺带落盘）+ 2 项建议修（N2：取消后崩溃或 `dispose({cancel:true})` 留下 `running:1` 终态僵尸 job 每次白等 20s 且二次 cancel 清不掉；N3：`numericHint(true)` 经 `Number` 变 1 遮蔽 45s 退避）及 C1–C3 可用性建议——全部修复并补 F1-15/F1-16/F2 新回归。
+  - 第 3 轮独立聚焦复核员代码核查 + 临时目录实测确认 N1/N2/N3 与 C1–C3 全部闭环，**无新增阻断或建议修问题**，并明确接受 300s 上游封顶为合理工程折衷。
+- 端到端与隔离验证：
+  - `plugin/scripts/verify-s3-contract-e2e.mjs` 复跑 PASS，面板 `list_notes`/`bootstrap` 形状兼容断言仍为 `true`（实测记录 `docs/verification/s3-contract-e2e-0.16.0.json`）。
+  - A6 `plugin/scripts/verify-isolated-install.mjs` **PASS（exit 0）**：`version=0.16.0 files=71 statusBytes=4444 statusUnderSpill=true settingsGetBytes=874 listNotesCount=50 prodSettingsUnchanged=true prodKbUnchanged=true prodLocalMtimeUnchanged=true`，未安装生产 `desktop` profile、未重启 DSH。
+- 安全边界：全程未重启 DSH、未杀进程、未改生产 `settings.json` 或模型策略字段，生产数据根只读未写。用户维护窗口安装与验收步骤见 `docs/analysis/s0-user-runbook-2026-12-27.md`。
+
 ## [0.15.1] — 成文提示共享指南去重、长材料分块 map-reduce 与逐块断点续跑、字幕引文模糊对齐告警与局部 diff 重试（2026-12-28 00:55，本机构建，未推送 main、未发 Release；代码提交 `a3ffd87`）
 
 ### 范围说明（S4 收尾：E1 安全子集 + E2 + E3；E4/E5 已在前序版本落地）
@@ -32,7 +80,7 @@
 - 新增 `plugin/tests/opt-s4-orchestration.test.mjs`（11 项离线编排测试）：E1 共享段计数 ==1 且 7 模板全保留+无损去重、E3 模糊漂移零重写修复 + 告警码 / 编造引文拒绝修复且不静默丢弃、E3 局部重试 prompt 大幅缩小且兄弟要点原样保留、E2 长材料 map-reduce 消费 `mapClaims` 并提交后清理 checkpoint、E2 最后块失败保留前序 checkpoint 且换全新 orchestrator 实例后**只补调 1 次 map 模型**续跑成功；以及审查回归反例（无 `targetIndices` 完整草稿不错位混合、混合越权 `targetIndices` 拒绝整包合并、部分 fuzzy 修复计数/告警保留且收敛同目标 `quoteRepairs=2/quoteDrops=0`、剩余预算 1 次时跳过 map-reduce 完成单次成文）。
 - **两轮独立只读审查闭环**：第 1 轮复现并报告局部合并错配（`[C0,C1,FULL_C0]`）、部分修复计数/告警丢失、低预算强制分块 3 项「建议修」；修复后第 2 轮复核确认主路径全部通过，另指出统计去重跨 claim 副作用与 `#1b` 测试判别力可加强——已改为按 `claimIndex` 维度账本 + 过滤前替换配对 + 纯 `claims` patch + 高判别力反例测试，精确测试验证通过。
 
-
+## [0.15.0] — 工具返回契约 D1–D9 与 E5 语义设置门禁（2026-12-28 00:32，本机构建，未推送 main、未发 Release；代码提交 `4b29680`）
 
 ### 依据与定位（S3 D1–D9 + E5，按已拍板 v2.1 方案）
 
@@ -76,6 +124,8 @@
 - **两轮独立只读审查闭环**：第 1 轮发现 2 项「建议修」——① `poll` 用 `skipsCursor` 翻页会重跑真实 `runCycle` 且 `baselineSkipped` 共享游标卡死；② `renderJson` 在超长 `action`/动态长键/顶层非对象数组下仍可能超 spill。两处均按上述缓存分页与三档固定键兜底方案修复；第 2 轮独立复核员对两类场景的实测与新增回归测试复核确认**全部通过、无新增建议修问题**（并顺手清理一处过时注释与 `cursor:null` 边界）。
 
 
+
+## [0.14.7] — 快照规范化指纹与轻量探测复用、评估缓存护栏与 ASR 断点缓存（2026-12-28 00:03，本机构建，未推送 main、未发 Release；代码提交 `af5e929`）
 
 ### 依据与落地范围
 

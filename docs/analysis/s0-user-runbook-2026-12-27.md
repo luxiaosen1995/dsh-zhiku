@@ -48,8 +48,8 @@ cd C:/Users/78221/Desktop/workspace/dsh-bili-notes/plugin
 npm pack --ignore-scripts --json
 ```
 
-- 把生成的 `dsh-zhiku-<版本>.tgz` **复制或重命名为带唯一时间戳/后缀的文件名**，放到仓库外的目录，例如：
-  `C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.7-w1-<HHmm>.tgz`
+- 把生成的 `dsh-zhiku-<版本>.tgz` **复制或重命名为带唯一时间戳/后缀的文件名**，放到仓库外的目录，例如（本次全部四阶段优化最终版本为 `0.16.0`，一次安装即可包含 S1–S5-A 全部改动）：
+  `C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.0-<HHmm>.tgz`
 - **为什么要 remove + add，还要用新文件名 tgz？**
   - 0.14.6 安装记录已验证 `dsh plugin --profile desktop remove dsh-zhiku` → `dsh plugin --profile desktop add <新tgz绝对路径>` 干净可靠（退出码 0，安装目录为实体目录而非软链，业务 `settings.json` 哈希与 mtime 完全未变）。
   - 历史踩坑（CHANGELOG 与安装经验）：**同一个文件路径、同一个版本号直接 `add`，包管理器（pnpm 的 store/lockfile 去重机制）可能复用旧的内容寻址缓存，导致磁盘上还是旧代码**。remove + add 配合**全新文件名/新版本号**可确保内容哈希路径刷新，不命中旧缓存。
@@ -57,7 +57,7 @@ npm pack --ignore-scripts --json
 ```bash
 # 在 DSH 完全退出状态下执行（replace 成你的真实 tgz 绝对路径）
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.7-w1-xxxx.tgz
+dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.0-xxxx.tgz
 ```
 
 - 两条命令都应返回 exit code 0；安装完成后**再重新启动桌面端 DSH**。
@@ -69,7 +69,9 @@ dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.1
 | **`settings:update` 回执体积** | 平均 **60,888 B**（最大 80,804 B，整份回显 settings + editorial） | **< 1 KB**（只回 `ok / persisted / changed / updatedAt`） | 让用户在面板改一个无害项保存（如 A2 并发），或在会话中观察 `bili_notes.settings` `action:"update"` 的 `tool/result` 字节数（A7 脚本可看 `contextToolResults`） |
 | **`list_notes` 默认返回** | 单次约 **70.4–73.8 KB**（含正文、claims、证据），多次触发宿主 spill | **默认只回摘要**（`id/title/bvid/template/createdAt/updatedAt/collectionIds/导语前 200 字` 等），无正文/claims；显式传 `payload:{includeBody:true}` 才回全文 | 让 Agent 调一次 `bili_notes.library` `{ action: "list_notes" }` 看返回大小与字段 |
 | **synthesis 超时策略** | `EDITORIAL_MODEL_TIMEOUT` 后同路由自动重发整篇（最多 attempt 2/3/4，单批 405 次 attempt≥2），死信还会 1h/6h/24h 自动重跑 | **超时不再同路由自动重发整篇**：直接失败并落草稿、watch 记死信（`dead:true`）；仅当 `fallbackEnabled:true`（A5）时允许切备用一次；再想试须明确 `forceRetry:true` | 查 `local/model-calls.ndjson` 新追加行：同一 bvid 出现 `code:"EDITORIAL_MODEL_TIMEOUT"` 后，不应紧跟着同模型同阶段的自动 attempt+1 重发；同时校验重写 `validationRetries` 在未显式固化时默认降为 **1**（0.14.6 起生效） |
-| **`settings:get` 体积（如实说明）** | 历史单次 **66–87.5 KB**（含全部模板提示词与模型目录） | **注意：0.14.6 尚未瘦身 `settings:get` 本身**，重启后 `settings:get` 仍会接近原体积；瘦 `settings:get` 属 S3 阶段 D4 改动 | 不要把「`settings:get` 还没变瘦」误判为升级失败——验收 0.14.6 看的是 **`settings:update` 回执**变小；若安装了含 S3-D4 的后续版本，`settings:get` 才会显著缩小 |
+| **`settings:get` 体积（仅安装 0.16.0 后适用；0.14.6 未含 D4）** | 历史单次 **66–87.5 KB**（含全部模板提示词与模型目录） | 安装含 S3-D4 的 **`0.16.0`** 后，Agent 调 `bili_notes.settings({action:"get"})` 默认只回 `settings` + `editorial` 精简块（实测种子配置约 **3.2 KB**，随自定义配置长度变化）；只有显式传 `sections:["catalog"]` 或 `["templates"]` 才回模型目录/提示词全文。**面板 HTTP `get_ai_settings` 仍返回完整形状**，不受 D4 影响 | 在会话里看 `bili_notes.settings` `action:"get"` 的 `tool/result` 字节；若 Agent 传了 `sections:["all"]` 主动拉全文，体积仍会大（属预期） |
+| **批量推进阻塞时长与后台队列（0.16.0 F1）** | `poll` 默认单次阻塞 8 分钟，旧指引甚至建议设 30–60 分钟——远超宿主提示词缓存 ~5 分钟 TTL，一步过期重付数百万未缓存 input；Agent 为看进度反复轮询并 `inspect` 大返回 | ① `poll` 默认 cycle 预算降为 **180,000 ms（3 分钟）**；② 大批量（>20 条或跨夹）引导走后台作业队列：`poll({action:"plan_batch"})` 只读计划 → `start_batch`（**立即返回 `jobId` 后台推进**，带 `idempotencyKey` 去重，跨重启恢复且 `done` 不重跑）→ 短 `get_progress`（默认 `waitMs:20000` 有进展即提前返回，摘要 <8KB）或 `advance_batch`（默认 30s、上限 120s）→ `get_result` 分页取结果 | 统计会话 PTC 事件里 `bili_notes.poll` 单次调用时长：不应再出现 30–60 分钟阻塞；`start_batch` 返回应立即（毫秒级） |
+| **插件侧尊重上游 Retry-After（0.16.0 F2）** | 上游返回 `providerRetryAfterMs: 60000`（60 秒）后，插件本地退避仅约 1.2–1.4 秒就重试，连续再撞 429 | 同路由瞬时重试等待取 **`max(本地退避, providerRetryAfterMs)`**，不再被 30s 上限截断（如上游要求 60s，实际等待 ≥60s） | 查数据根 `local/model-calls.ndjson` 或宿主重试日志：429/限流失败后到下一次同路由尝试的时间差应 ≥ 上游给的 Retry-After |
 
 ---
 
@@ -87,6 +89,7 @@ dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.1
   - 关注 DevEco 是否出现 `UserSessionLimitExceeded`（429）上升或熔断（`EDITORIAL_MODEL_CIRCUIT_OPEN`）。
   - **若 429 次数上升**：先把并发回退到 **`2`** 保存观察；仍频繁出现则回退到 `1`。
   - 注意**并发叠加效应**：插件 `concurrency=3` 与同时跑的多个会话/子代理 worker 会叠加计算总模型并发（A4 同时要求压低 worker 并发）。
+  - **作用范围说明**：`editorial.runtime.concurrency`（1–8）作用于 `poll` 普通轮询（`action:"cycle"`）与批量队列默认值；`0.16.0` 新增的批量作业队列（`start_batch`）自身并发硬上限为 **4**（取运行并发并夹逼到 1–4，或在 `start_batch` 时显式传 `concurrency:1..4`），以控制后台批次的账号限流风险。
 
 ---
 

@@ -1,0 +1,71 @@
+{
+  "version": "0.16.0",
+  "stage": "S5-A (F1 async batch job queue + deterministic batch plan; F2 Retry-After backoff)",
+  "scope": "v2.1 optimization-plan S0-S5-A repository-deliverable items all completed (F3-F6 external request docs delivered separately)",
+  "codeCommit": {
+    "shortHash": "6b52a8a",
+    "fullHash": "6b52a8a8b5a77472d6f9d6b52289876bcd26f6ec",
+    "localMinute": "2026-12-28 01:36"
+  },
+  "versionDeclarations": {
+    "package.json": "0.16.0",
+    "package-lock.json": "0.16.0",
+    "packages[\"\"].version": "0.16.0",
+    "plugin/package.json": "0.16.0",
+    "clientJsChanged": false
+  },
+  "fullVerify": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "summary": "verify: 6/6 全绿。",
+    "unitTests": { "tests": 930, "pass": 930, "fail": 0, "previousVersionPass": 895, "netAdded": 35 },
+    "clientSmoke": "PASS",
+    "interactionSmoke": { "pass": 130, "fail": 0 },
+    "browserSmokeRealChrome": { "pass": 141, "fail": 0, "pageSkip": 0, "summary": "141 pass, 0 fail, 0 page skip" },
+    "checkSize": { "pass": true, "clientJsBytes": 1558371, "budgetBytes": 1572864 },
+    "typecheckExitCode": 0
+  },
+  "s3ContractE2eRecheck": {
+    "exitCode": 0,
+    "recordFile": "docs/verification/s3-contract-e2e-0.16.0.json",
+    "panelListShapeLegacy": true,
+    "panelBootstrapUnchanged": true
+  },
+  "isolatedInstallA6": {
+    "command": "node plugin/scripts/verify-isolated-install.mjs",
+    "exitCode": 0,
+    "summaryLine": "PASS isolated-install version=0.16.0 files=71 statusBytes=4444 statusUnderSpill=true prodSettingsUnchanged=true prodKbUnchanged=true prodLocalMtimeUnchanged=true",
+    "detailsLine": "details: statusOk=true statusJsonBytes=3214 listNotesOk=true listNotesCount=50 settingsGetOk=true settingsGetBytes=874 checkedPaths=36",
+    "installedToProductionProfile": false
+  },
+  "independentReviews": [
+    {
+      "round": 1,
+      "mode": "independent read-only reviewer on git diff + new modules",
+      "blockersFound": ["B1 reservation lifecycle (fast-settle race, fatal drain / dedupe leaks, crash-resume unreserved)", "B2 missing retryable coerced to false -> single soft failure DEAD_LETTER"],
+      "suggestionsFound": ["S1 recordBatchOutcome dropped during dryRun (incl. 412/429 hold)", "S2 cancel_batch released reservations while runners still aborting", "S3 explicit items[].bvid lacked BV format validation", "S4 in-flight overlap across batches + auto idempotency key hitting cancelled terminal job + no queue-internal bvid dedupe", "S5 120s cap on providerRetryAfterMs + garbage providerRetryAfterMs masking via ??"],
+      "status": "all fixed and covered by regression tests"
+    },
+    {
+      "round": 2,
+      "mode": "fresh independent read-only reviewer with inline reproduction",
+      "newBlockers": ["N1 dryRun(refresh:true) own noteStop holdUntilAt flushed to disk when deferred batch outcomes triggered writeStateFile"],
+      "newSuggestions": ["N2 zombie cancelled job files with running:1 causing permanent 20s get_progress timeouts", "N3 numericHint(true) === 1 masking valid retryAfterMs"],
+      "usabilityNotes": ["C1 inFlightJobIds on all-overlap empty result", "C2 nextAction text on terminal dedupe + distinct explicit key semantics", "C3 stale 120s comments + post-sleep canStartRetry recheck"],
+      "status": "all fixed and covered by regression tests"
+    },
+    {
+      "round": 3,
+      "mode": "fresh independent focused read-only reviewer",
+      "verifiedClosed": ["N1", "N2", "N3", "C1", "C2", "C3"],
+      "independentTestsRun": { "exitCode": 0, "tests": 35, "pass": 35, "fail": 0 },
+      "conclusion": "无新增阻断或建议修问题；明确接受 300s 上游退避封顶为合理工程折衷。"
+    }
+  ],
+  "honestBoundaries": [
+    "F1/F2 production token and step-count gains require the user to install the 0.16.0 tgz in a maintenance window, fully restart DSH and run follow-up sessions (with F3-F6 external items tracked separately).",
+    "Upstream Retry-After hints <=300s are honored in full via max(localBackoff, upstream); pathological hints >300s are capped at 300s (reviewer-accepted tradeoff) with post-sleep window re-check.",
+    "All test runs used os.tmpdir() temporary workspaces and offline mocked Bilibili fetch / model stream; production DSH was never restarted and production settings.json, kb.json and local/ mtimes were asserted unchanged.",
+    "Pre-existing historical .tgz files in plugin/ (0.14.0, 0.14.3, 0.14.6) predate this task and were left untouched."
+  ]
+}

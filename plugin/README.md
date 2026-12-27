@@ -4,7 +4,9 @@
 
 当前正式发行版本：**0.14.5**（2026-12-27，[GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5)） · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发，不发布到 npm。
 
-> **当前源码/本机构建 0.15.1（2026-12-28 00:55，未推送 main、未发 Release）：成文共享指南去重、长材料分块断点续跑与局部 diff 重试。** `auto` 7 套模板指南共享段只注入一次（-10,315 字符）且体裁多样性不变；超字节预算材料 map-reduce 并逐块原子 checkpoint（崩溃/超时后跨实例只补未完成块，提交后清理）；字幕引文保守模糊对齐带告警且不虚构，claim 级错误局部精简重试加严格槽位护栏。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
+> **当前源码/本机构建 0.16.0（2026-12-28 01:36，未推送 main、未发 Release）：异步批量作业队列与上游 Retry-After 退避。** `bili_notes.poll` 新增 `plan_batch`/`start_batch`/`get_progress`/`get_result`/`cancel_batch`/`advance_batch`（持久化后台队列、幂等键去重、崩溃恢复 `done` 不重跑、共享模型租约预算、轻量进度与分页结果），普通 `cycle` 默认预算降为 **3 分钟**（低于宿主提示词缓存 ~5 分钟 TTL）；插件侧模型重试退避取 `max(本地退避, providerRetryAfterMs)`（300s 内完整服从上游提示）。至此 v2.1 实施清单内插件侧 S0–S5-A 全部闭环。生产激活仍需在维护窗口安装新 tgz 并完全退出重开 DSH。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
+
+> **0.15.1 · 成文共享指南去重、长材料分块断点续跑与局部 diff 重试（2026-12-28）：** `auto` 7 套模板指南共享段只注入一次（-10,315 字符）且体裁多样性不变；超字节预算材料 map-reduce 并逐块原子 checkpoint（崩溃/超时后跨实例只补未完成块，提交后清理）；字幕引文保守模糊对齐带告警且不虚构，claim 级错误局部精简重试加严格槽位护栏。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
 
 > **0.15.0 · 工具返回契约与语义设置门禁（2026-12-28）：** Agent `list_notes` 的字符串 bvid 过滤真正生效并默认游标分页；`get_note` 支持 `fields` 投影、`settings.get` 默认精简并支持 `sections` 按需读取（模型目录 30s TTL 缓存）；`status` 与 Agent `bootstrap` 默认轻量（`watch.selection` 契约不变），面板路径保持原样；`poll` 按 reason 聚合跳过项并从只读缓存分页（翻页不重跑轮询），`watch-state` 按批落盘；`tier`/提示词修改须用户确认（`confirmSemanticChange:true`+`userIntent`），面板自改不受影响。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
 
@@ -74,7 +76,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 | 工具 | 用途 |
 |---|---|
 | `bili_notes.status` | 依赖、工作区、写闸与服务状态；同时承载工作区说明 |
-| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成证据笔记、整理任务或只读检查收藏夹；按规则手动跑一轮轮询，不受每夹勾选限制且不消费自动基线；单次默认约 8 分钟预算（`maxDurationMs` 可调），到点保留已完成进度并返回 `stoppedBy:"TIME_BUDGET"`，再次调用续跑剩余队列。`poll` 支持 `concurrency`（1–8，默认读 `editorial.runtime.concurrency`=3）同夹并发与 `forceRetry`（绕过退避与死信立即重试）；调用方取消时返回 `stoppedBy:"ABORTED"`，取消的模型调用不计入失败退避 |
+| `bili_notes.run` / `bili_notes.poll` | 按功能模型配置生成证据笔记、整理任务或只读检查收藏夹；`poll` 默认 `action:"cycle"` 按规则手动跑一轮轮询（不受每夹勾选限制且不消费自动基线），单次默认预算 **180,000 ms（3 分钟）**（低于宿主缓存 TTL），到点保留进度返回 `stoppedBy:"TIME_BUDGET"` 再调即续跑；支持 `concurrency`（1–8）与 `forceRetry`。大批量用 `action` 的 `plan_batch` → `start_batch`（后台持久化作业队列，立即返回 `jobId`，幂等键去重、崩溃恢复 `done` 不重跑）→ `get_progress`（默认 20s 长轮询、轻量摘要）/`advance_batch`（默认 30s、上限 120s）→ `get_result` 分页，或 `cancel_batch` 取消。取消时 `signal` 直达模型流且取消不计失败 |
 | `bili_notes.kb_search` | 检索本地知库 |
 | `bili_notes.transcript_lookup` | 按视频与时间回查原话 |
 | `bili_notes.rule` / `bili_notes.conventions` / `bili_notes.skills` | 查看、预览或编辑轮询间隔与 1–99 上限的规则，以及约定与用户技能 |
@@ -118,7 +120,7 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 
 Agent 写入该对象的任何字段都会整包失败且不保存：`bili_notes.settings({action:'update', patch:{editorial:{runtime:{concurrency:4}}}})` → `ok:false`、`MODEL_POLICY_USER_ONLY`、`requiresUser:true`，并追加 `model-policy-denied` 审计；混合合法非模型字段的请求也不会部分保存。
 
-**精简回执与批量指引（0.14.6）。** `bili_notes.settings` 的 `update` 成功默认只回 `ok/persisted/changed/updatedAt`，不再带整份 `settings` 与 `editorial`（此前约 40–50 KB/次）；确需从设置页同款回显才传 `includeSettings:true`，平常另调 `get`。`bili_notes.library` 的 `list_notes` 默认只回摘要（`id/title/bvid/模板/时间/归属/导语前 200 字`），正文/`claims`/证据/模板数据用 `get_note`，确需完整列表才传 `payload.includeBody:true`。工作区说明与 `poll` 描述要求批量时在同一次 `run_code` 内集中调度，`poll` 传调用方超时允许的较大 `maxDurationMs`（如 30–60 分钟）一次推进整批，不要每 8 分钟结束一步重读上下文；逐条 `run` 在同一程序里循环并只输出精简字段。失败不要立即换模型或反复 `forceRetry`。插件后台作业队列/异步进度仍是后续项。
+**精简回执与批量指引（0.14.6）。** `bili_notes.settings` 的 `update` 成功默认只回 `ok/persisted/changed/updatedAt`，不再带整份 `settings` 与 `editorial`（此前约 40–50 KB/次）；确需从设置页同款回显才传 `includeSettings:true`，平常另调 `get`。`bili_notes.library` 的 `list_notes` 默认只回摘要（`id/title/bvid/模板/时间/归属/导语前 200 字`），正文/`claims`/证据/模板数据用 `get_note`，确需完整列表才传 `payload.includeBody:true`。工作区说明与 `poll` 描述要求批量时在同一次 `run_code` 内集中调度，逐条 `run` 在同一程序里循环并只输出精简字段，失败不要立即换模型或反复 `forceRetry`。注：早期 0.14.6 曾建议把 `poll` 的 `maxDurationMs` 设到 30–60 分钟——该做法会越过宿主约 5 分钟提示词缓存 TTL 导致整段缓存重付，自 **0.16.0** 起已不再推荐：`poll` 默认预算改为 3 分钟，插件后台作业队列/异步进度也已落地（`poll` 的 `start_batch`/`get_progress`/`get_result` 等动作）。
 
 用户可写字段如下：
 
