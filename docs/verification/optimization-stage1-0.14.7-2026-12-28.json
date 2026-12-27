@@ -1,0 +1,31 @@
+{
+  "recordedAt": "2026-12-28T00:05:00+08:00",
+  "version": "0.14.7",
+  "codeCommit": "af5e929",
+  "docsCommit": "9bb2a19",
+  "scope": "S0 (A6/A7/B0) + S1 (B1-B4) + S2 (C1-C4) + E4 speech cache layer. No production install, no DSH restart.",
+  "verify": {
+    "exitCode": 0,
+    "unitPass": 859,
+    "unitFail": 0,
+    "chromePass": 141,
+    "chromeFail": 0,
+    "interactionPass": 130,
+    "interactionFail": 0,
+    "clientSmokePass": true,
+    "checkSizePass": true,
+    "typecheckExit": 0
+  },
+  "independentReview": {
+    "mode": "clean-context read-only subagent on Stage 1 diff",
+    "criticalFixesReported": 3,
+    "allClosedWithRegressionTests": true,
+    "regressionTestFile": "plugin/tests/opt-review-fixes.test.mjs"
+  },
+  "a6IsolatedInstall": {
+    "exitCode": 0,
+    "stdout": "PASS isolated-install version=0.14.7 files=70 statusBytes=4903 statusUnderSpill=true prodSettingsUnchanged=true prodKbUnchanged=true prodLocalMtimeUnchanged=true",
+    "details": "statusOk=true statusJsonBytes=3534 listNotesOk=true listNotesCount=394 settingsGetOk=true settingsGetBytes=81330 checkedPaths=36"
+  },
+  "backupBeforeWork": "C:/Users/78221/.dsh/backups/zhiku-before-v2.1-opt-20261227-1529"
+}
