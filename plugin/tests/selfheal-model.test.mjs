@@ -45,9 +45,11 @@ test('classifyModelFailure separates queue 406, content-safety 406, timeouts and
   assert.equal(safety.switchRoute, true)
   assert.equal(safety.breakerWorthy, false, 'one flagged video must not trip a model-wide breaker')
 
-  const timeout = classifyModelFailure({ ok: false, code: 'EDITORIAL_MODEL_TIMEOUT' })
-  assert.equal(timeout.kind, 'timeout')
-  assert.equal(timeout.lowerEffort, true)
+ const timeout = classifyModelFailure({ ok: false, code: 'EDITORIAL_MODEL_TIMEOUT' })
+ assert.equal(timeout.kind, 'timeout')
+  assert.equal(timeout.retrySameRoute, false, 'a full-budget timeout is never resent to the same route')
+  assert.equal(timeout.switchRoute, true, 'only an explicitly enabled fallback may still be tried')
+  assert.equal(timeout.lowerEffort, false, 'timeout never lowers the authorized effort')
 
   const auth = classifyModelFailure({ ok: false, code: 'EDITORIAL_MODEL_FAILED', message: '401 unauthorized token invalid' })
   assert.equal(auth.kind, 'client_error')
@@ -189,6 +191,13 @@ function fakeLlm({ script, efforts = ['low', 'medium', 'high', 'max'], extraProv
           if (delayMs) await new Promise((r) => setTimeout(r, delayMs))
           const item = script(options, index)
           if (item instanceof Error) throw item
+          if (item && item.__hang) {
+            await new Promise((_, reject) => {
+              if (options.signal?.aborted) { reject(new Error('aborted')); return }
+              options.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+            })
+            return
+          }
           if (item && item.__finish) {
             if (item.text) yield { type: 'text-delta', text: item.text }
             yield { type: 'finish', reason: item.__finish }
@@ -698,4 +707,82 @@ test('poll batch uses shared lease: mid-batch authorization change pauses and re
   assert.equal(store.listNotes().length, 0)
   const persisted = JSON.parse(fs.readFileSync(paths.watchStateFile, 'utf8'))
   assert.equal(persisted.lastCycle.stoppedBy, 'AUTHORIZED_ROUTE_CHANGED')
+})
+
+
+
+test('a full-budget synthesis timeout is not resent to the same route and enters dead letter as retryable:false', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const made = makeOrchestrator(t, {
+    script: (opts, index) => (index === 0 ? WORTH : { __hang: true }),
+  })
+  let settled = false
+  const pending = made.orchestrator.run({ request: 'BV1Gx411c7hQ' }).then((value) => { settled = true; return value })
+  for (let i = 0; i < 500 && made.calls.length < 2; i += 1) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(made.calls.length, 2, 'assessment and synthesis were dispatched')
+  assert.equal(settled, false)
+  t.mock.timers.tick(240000)
+  const result = await pending
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'EDITORIAL_MODEL_TIMEOUT')
+  assert.equal(result.modelStage, 'synthesis')
+  assert.equal(result.retryable, false, 'timeout must not be auto-requeued by the watch soft-failure loop')
+  assert.equal(result.selfHeal.retries, 0)
+  assert.equal(made.calls.filter((row) => row.provider === 'magpie' && row.model === 'main-m').length, 2, 'one assessment + one synthesis; the timed-out synthesis prompt is never resent')
+  assert.equal(made.calls.length, 2)
+})
+
+test('after a synthesis timeout only an explicitly enabled fallback may be tried, and only once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const made = makeOrchestrator(t, {
+    model: { synthModel: { provider: 'magpie', model: 'main-m', reasoningEffort: 'max' } },
+    runtime: { fallbackEnabled: true, fallbackModels: [{ provider: 'altB', model: 'alt-m', reasoningEffort: 'low' }] },
+    script: (opts, index) => {
+      if (index === 0) return WORTH
+      if (opts.provider === 'magpie') return { __hang: true }
+      return DRAFT
+    },
+  })
+  let settled = false
+  const pending = made.orchestrator.run({ request: 'BV1Gx411c7hQ' }).then((value) => { settled = true; return value })
+  for (let i = 0; i < 500 && made.calls.length < 2; i += 1) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(made.calls.length, 2)
+  t.mock.timers.tick(240000)
+  const result = await pending
+  assert.equal(settled, true)
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 1000))
+  assert.equal(result.provider, 'altB', 'the user-enabled fallback produced the note')
+  assert.equal(result.model, 'alt-m')
+  assert.equal(made.calls.length, 3, 'assessment + one main synthesis timeout + one fallback synthesis')
+  assert.equal(made.calls[2].provider, 'altB')
+  assert.equal(made.calls.filter((row) => row.provider === 'magpie' && row.model === 'main-m').length, 2, 'main synthesis is not retried after timing out')
+  assert.equal(result.selfHeal.routeSwitches, 1)
+  assert.equal(result.selfHeal.retries, 1, 'the only retry counter increment is the explicitly enabled fallback switch; no same-route resend happened')
+})
+
+test('verbatim subtitle excerpts may begin or end mid-row and across rows, preserving exact text and real video times', async (t) => {
+  const partial = structuredClone(DRAFT)
+  partial.claims[0].evidence = [{ channel: 'transcript', quote: '带皮切成两厘米' }]
+  partial.claims[1].evidence = [{ channel: 'transcript', quote: '泡软再下锅。\n第一次炸定型' }]
+  partial.claims[2].evidence = [{ channel: 'transcript', quote: '第二次高温复炸' }]
+  const { orchestrator, calls, store } = makeOrchestrator(t, {
+    script: (opts, index) => (index === 0 ? WORTH : partial),
+  })
+  const result = await orchestrator.run({ request: 'BV1Gx411c7hQ' })
+  assert.equal(result.ok, true, JSON.stringify(result).slice(0, 1200))
+  assert.equal(calls.length, 2, 'assessment once + synthesis once; the valid partial-row quote needs no rewrite')
+  const note = store.getNote(result.noteId)
+  const anchors = Array.isArray(note.anchors) ? note.anchors : []
+  const first = anchors.find((row) => row.quote === '带皮切成两厘米')
+  assert.ok(first, 'the mid-row quote is kept verbatim as an anchor: ' + JSON.stringify(anchors).slice(0, 800))
+  assert.equal(first.start, 12.5)
+  assert.equal(first.end, 14)
+  const spanning = anchors.find((row) => row.quote === '泡软再下锅。\n第一次炸定型，')
+  assert.ok(spanning, 'the cross-row excerpt is kept verbatim with its line break')
+  assert.equal(spanning.start, 14.1)
+  assert.equal(spanning.end, 37.5)
+  const last = anchors.find((row) => row.quote === '第二次高温复炸。')
+  assert.ok(last)
+  assert.equal(last.start, 35)
+  assert.equal(last.end, 37.5)
 })

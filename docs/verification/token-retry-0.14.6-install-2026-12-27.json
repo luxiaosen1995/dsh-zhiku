@@ -1,0 +1,50 @@
+{
+  "recordedAt": "2026-12-27T06:54:28.891Z",
+  "commit": "38f9136",
+  "scope": "本机 desktop profile 升级安装（保留业务数据与设置）；未推送、未发 Release",
+  "changeSet": "0.14.6 省时省 token：超时不同路由重发、字幕引文子串校验、validationRetries 默认 1、settings.update/list_notes 精简回执、批量调用指引",
+  "package": {
+    "path": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.6-token-retry-20261227.tgz",
+    "bytes": 898563,
+    "sha256": "da81679ce59d62676ea547b6c9eb735b40c157a69757da13bcb1bfc458970c4d",
+    "entries": 68
+  },
+  "backupBeforeInstall": "C:/Users/78221/.dsh/backups/zhiku-before-token-retry-20261227",
+  "backupVersion": "0.14.5",
+  "cli": {
+    "remove": "dsh plugin --profile desktop remove dsh-zhiku -> exit 0 (removed 0.14.5)",
+    "add": "dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.6-token-retry-20261227.tgz -> exit 0 (added 0.14.6)"
+  },
+  "verification": {
+    "installedVersion": "0.14.6",
+    "profileDependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.6-token-retry-20261227.tgz",
+    "installDirRealNotSymlink": true,
+    "nestedSymlinks": 0,
+    "byteForByteMatch": {
+      "identical": 68,
+      "total": 68,
+      "missing": [],
+      "extra": [],
+      "mismatch": []
+    },
+    "filesChangedFromBackup": [
+      "package.json",
+      "README.md",
+      "src/editorial-selfheal.js",
+      "src/model-profiles.js",
+      "src/orchestrator.js",
+      "src/tools.js"
+    ],
+    "newFiles": [],
+    "businessDataIntact": {
+      "settingsSha256": "e06901b09a4cfc39fdc0cfa91fb1412b3efe73930cc9bf0f32123e0b8658c1b8",
+      "settingsMtime": "2026-12-27T06:36:38.049Z",
+      "settingsUntouchedSinceSnapshot": true,
+      "noteJsonFiles": 370,
+      "watchKnownBvids": 505,
+      "existingFailures": 92,
+      "watchLastCycleAt": "2026-12-27T06:51:59.807Z"
+    }
+  },
+  "activationNote": "node_modules 与本地归档已为 0.14.6；正在承载会话的 DSH 进程内存仍是旧插件实例，需要完全退出并重开 DSH 后新后端代码（超时不重发、validationRetries 默认 1、精简回执）才生效。未强制退出宿主。"
+}

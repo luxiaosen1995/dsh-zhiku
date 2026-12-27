@@ -178,7 +178,7 @@ test('soft failures enter dead letter after 4 attempts and forceRetry bypasses R
   let ok = false
   const env = makeEnv(t, {
     list,
-    run: async (input) => ok ? okNote(input.request) : { ok: false, code: 'EDITORIAL_MODEL_TIMEOUT', message: 'timeout', retryable: true },
+    run: async (input) => ok ? okNote(input.request) : { ok: false, code: 'EDITORIAL_MODEL_FAILED', message: 'transient upstream failure', retryable: true },
   })
   const r1 = await env.watch.runCycle({ manual: true })
   assert.equal(r1.failed.length, 1)

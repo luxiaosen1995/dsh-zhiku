@@ -227,8 +227,8 @@ function validateRuntimePatch(value) {
     return true
   }
   if (!intRange('concurrency', 1, 8, '必须是 1–8 的整数（轮询并发数）') ||
-      !intRange('modelTimeoutRetries', 0, 4, '必须是 0–4 的整数（超时/网络等瞬时失败的额外重试次数）') ||
-      !intRange('validationRetries', 0, 3, '必须是 0–3 的整数（输出校验失败的额外重试次数）') ||
+      !intRange('modelTimeoutRetries', 0, 4, '必须是 0–4 的整数（网络/5xx/限流/截断等瞬时失败的额外重试次数；超时不再自动重发）') ||
+      !intRange('validationRetries', 0, 3, '必须是 0–3 的整数（输出校验失败后的额外重写次数，默认 1）') ||
       !intRange('retryBackoffMs', 0, 60000, '必须是 0–60000 的整数（重试基础退避毫秒）') ||
       !intRange('circuitBreakerThreshold', 0, 10, '必须是 0–10 的整数（0 关闭熔断，否则连续失败多少次熔断）') ||
       !intRange('circuitBreakerCooldownMs', 1000, 600000, '必须是 1000–600000 的整数（熔断冷却毫秒）') ||

@@ -139,21 +139,31 @@ test('bili_notes.settings get proves host-follow inherits host effort (ignoring 
       editorial: { assessment: { threshold: 70 }, synthesis: { prompt: { user: '非模型提示词 {{evidenceJson}}' } } },
     },
   })
-  assert.equal(updated.ok, true, JSON.stringify(updated))
-  assert.equal(saves, 1)
-  assert.equal(updated.persisted, true)
-  assert.equal(updated.settings.reading.receiptDefaultOpen, false)
-  assert.equal(updated.settings.editorial.assessment.threshold, 70)
-  assert.equal(updated.settings.editorial.synthesis.model.reasoningEffort, 'low', 'model config remains the original host-follow entry')
-  const fixed = updated.editorial.capabilities.stages.synthesis
-  assert.equal(fixed.available, true)
-  assert.equal(fixed.reasoningEffort, 'high', 'still inherits host effort; Agent did not change it')
-  assert.equal(fixed.effortSource, 'host')
-  assert.equal(fixed.fallbackFrom, undefined)
-  const assessed = updated.editorial.capabilities.stages.assessment
-  assert.equal(assessed.config.threshold, 70)
-  assert.equal(updated.editorial.settings.synthesis.tier, 'web', 'siblings survive a partial editorial update')
-  assert.equal(updated.editorial.settings.synthesis.tier, 'web', 'siblings survive a partial editorial update')
+ assert.equal(updated.ok, true, JSON.stringify(updated))
+ assert.equal(saves, 1)
+ assert.equal(updated.persisted, true)
+  assert.equal(updated.settings, undefined, 'update returns a compact receipt, not the entire settings object')
+  assert.ok(updated.changed.includes('reading.receiptDefaultOpen'))
+  assert.ok(updated.changed.includes('editorial.assessment.threshold'))
+  assert.ok(updated.changed.includes('editorial.synthesis.prompt.user'))
+  const after = await h.run('bili_notes.settings', { action: 'get' })
+  assert.equal(after.ok, true)
+  assert.equal(after.settings.reading.receiptDefaultOpen, false)
+  assert.equal(after.settings.editorial.assessment.threshold, 70)
+  assert.equal(after.settings.editorial.synthesis.model.reasoningEffort, 'low', 'model config remains the original host-follow entry')
+  const fixed = after.editorial.capabilities.stages.synthesis
+ assert.equal(fixed.available, true)
+ assert.equal(fixed.reasoningEffort, 'high', 'still inherits host effort; Agent did not change it')
+ assert.equal(fixed.effortSource, 'host')
+ assert.equal(fixed.fallbackFrom, undefined)
+  const assessed = after.editorial.capabilities.stages.assessment
+ assert.equal(assessed.config.threshold, 70)
+  assert.equal(after.editorial.settings.synthesis.tier, 'web', 'siblings survive a partial editorial update')
+  // The legacy opt-in still returns the full echo for callers that really need it.
+  const full = await h.run('bili_notes.settings', { action: 'update', patch: { reading: { chatDefaultOpen: false } }, includeSettings: true })
+  assert.equal(full.ok, true, JSON.stringify(full))
+  assert.equal(full.settings.reading.chatDefaultOpen, false)
+  assert.equal(full.editorial.capabilities.stages.synthesis.available, true)
 })
 
 test('bili_notes.settings reports unavailable when the host has no config editor or no save capability', async (t) => {
@@ -448,4 +458,36 @@ test('bili_notes.run surfaces modelPolicy and complete modelAudit on success, sk
   assert.deepEqual(drift.modelAudit, audit)
   assert.equal(drift.modelPolicy, undefined, 'old lease has no refreshed authorization for a rejected run')
   assert.equal(seen.length, 4)
+})
+
+
+test('bili_notes.library list_notes returns a compact inventory by default and keeps full notes behind get_note/includeBody', async (t) => {
+  const bigBody = '正文'.repeat(5000)
+  const fullNote = {
+    id: 'note_demo', title: '示例笔记', bvid: 'BV1demo11111', template: 'cooking', templateId: 'recipe', templateVersion: 'v1',
+    createdAt: '2026-12-26T00:00:00.000Z', updatedAt: '2026-12-26T01:00:00.000Z', collectionIds: ['fav_1'],
+    overview: '导语'.repeat(200), body: bigBody, claims: [{ text: 'claim', evidence: [{ channel: 'transcript', quote: 'quote' }] }],
+    templateData: { steps: ['x'.repeat(1000)] }, source: { bvid: 'BV1demo11111', url: 'https://www.bilibili.com/video/BV1demo11111' },
+  }
+  const seen = []
+  const h = makeTools(t, { extra: { manageDispatch: async (action, payload) => { seen.push({ action, payload }); return { ok: true, notes: [structuredClone(fullNote)] } } } })
+  const brief = await h.run('bili_notes.library', { action: 'list_notes' })
+  assert.equal(brief.ok, true, JSON.stringify(brief).slice(0, 400))
+  assert.equal(brief.compact, true)
+  assert.equal(brief.noteCount, 1)
+  assert.deepEqual(brief.notes[0], {
+    id: 'note_demo', title: '示例笔记', template: 'cooking', templateId: 'recipe', templateVersion: 'v1',
+    createdAt: '2026-12-26T00:00:00.000Z', updatedAt: '2026-12-26T01:00:00.000Z', collectionIds: ['fav_1'],
+    overview: brief.notes[0].overview.slice(0, 200), bvid: 'BV1demo11111',
+  })
+  assert.equal(brief.notes[0].overview.length, 200)
+  assert.equal(brief.notes[0].body, undefined, 'list_notes must not carry the full note body')
+  assert.equal(brief.notes[0].claims, undefined)
+  assert.equal(brief.notes[0].templateData, undefined)
+  assert.ok(JSON.stringify(brief).length < 1200, 'compact receipt is a small fraction of the full note')
+  const full = await h.run('bili_notes.library', { action: 'list_notes', payload: { includeBody: true, collectionId: 'fav_1' } })
+  assert.equal(full.compact, undefined)
+  assert.equal(full.notes[0].body, bigBody)
+  assert.equal(seen.at(-1).payload.includeBody, true)
+  assert.equal(seen.at(-1).payload.collectionId, 'fav_1')
 })

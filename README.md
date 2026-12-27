@@ -1,7 +1,7 @@
 <p align="center"><img src="./assets/readme/banner.png" width="100%" alt="知库 dsh-zhiku —— 把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记"></p>
 
 <p align="center">
-  <img alt="Version 0.14.5" src="https://img.shields.io/badge/version-0.14.5-C86432?style=flat-square">
+  <img alt="Version 0.14.6" src="https://img.shields.io/badge/version-0.14.6-C86432?style=flat-square">
   <img alt="DeepSeek Harness ^0.3.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1-4D6BFE?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/data-local--first-47725E?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-2F855A?style=flat-square">
@@ -13,7 +13,9 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（v0.14.5 正式版，2026-12-27）：** 当前发行版本是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。它把 0.14.0 正式版之后的 Agent 工具化、思考等级继承、模板与来源卡改进，以及本轮的模型授权收口一并带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4` 包不含本轮修复，不能用来核对 0.14.5。正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.14.6，2026-12-27，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.14.6** 的省时省 token 构建，需完全退出并重开 DSH 才加载新后端代码；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+
+> **v0.14.6 · 省时省 token：** 复核 `local/model-calls.ndjson` 的 1111 次真实调用发现：成文写作占累计等待的 89.4%（并发相加 116.0M ms）与 52.6% token，成功率仅 33.5%；329 次超时占等待 58.8%。本版让**完整超时的成文不再同路由自动重发整篇**（只有用户显式开启的备用路由可切一次），`retryable:false` 直接进入死信，不按 1h/6h/24h 自动重跑，需要时由用户 `forceRetry:true`；**字幕引文接受规范化后的连续子串**（可在一行中部起止或跨行，回映原文与真实起止秒数并保留紧邻标点，歧义/伪造仍拒绝）；`validationRetries` 默认从 2 降为 1；`settings.update` 只回 `changed` 摘要、`library list_notes` 默认只回摘要；工作区说明引导在同一次 `run_code` 内集中批量调用，减少宿主每步重读长上下文。重试尝试（`attempt>1`）占直连 token 的 31.8%、占等待的 49.4%；宿主侧大 token 主要仍是多步代理循环的缓存重读。完整数据、边界与验证见 [CHANGELOG.md](./CHANGELOG.md)。
 
 > **v0.14.5 · 模型授权收口：** 会话事后取证确认主模型配置未变，但知库 Agent 多次用 `bili_notes.settings.update` 改写评估/成文/备用模型，真实调用消耗了额度。现在模型路由、思考等级、阶段启用、团队开关、备用策略、重试/并发/调用预算只由用户在设置页显式修改；Agent 写入得到 `MODEL_POLICY_USER_ONLY` 且整包不保存。手动运行和整轮 poll 冻结授权摘要，变化或触达预算即停；不再自动降低思考等级或静默换备用，备用默认关闭且需用户逐项勾选。插件独立记录策略变更、越权拒绝、真实调用路由/结果/数值用量到数据根 `local/`，不替代宿主 `dsh-usage`。完整根因、实现、测试与部署记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
@@ -187,11 +189,11 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
 轮询不再把「抓取 + 模型 + 快照」整篇串行化：同收藏夹内默认并发 3 跑流水线（`editorial.runtime.concurrency` 或 `poll.concurrency` 可调 1–8），只有写笔记、`kb.json`、评估记录和 `watch-state.json` 进短提交锁，共享轮询状态由主循环串行落盘，`limit` 按在途预留不超上限；同 BVID 并发共享同一执行，重试复用短期材料缓存。外层不必再写脆弱的 `while` 大循环去反复调 `poll`。
 
 模型与质量自愈内建在 `orchestrator` 中：
-- **分类有限重试，绝不降档**：超时、网络/5xx、空回复、max-tokens 截断、排队 406 只在同一授权路由、同一思考等级上按预算有限重试并退避；不再因超时/截断/空回复自动降低思考等级。等级不受支持时如实失败；单阶段超过 1.5 倍超时预算后不再发起新瞬时重试。每次实际发出的尝试（包括失败）都消耗调用预算并写入调用审计。
+- **超时一次即止，其他瞬时失败有限重试**：`EDITORIAL_MODEL_TIMEOUT` 已用完单次 240 秒（评估 120 秒）预算，**不在同一路由自动重发整篇**，并返回 `retryable:false` 直接进死信，不会被 watch 的 1h/6h/24h 退避自动重跑；只有用户显式开启了备用模型才切换尝试一次备用，之后仍失败就停。需要再次尝试时由用户明确 `forceRetry:true`。网络/5xx、空回复、max-tokens 截断、排队 406 仍在同一授权路由、同一思考等级上按 `modelTimeoutRetries` 有限重试并退避；单阶段超过 1.5 倍超时预算后不发起新瞬时重试。不再因任何失败自动降低思考等级。每次实际发出的尝试（包括失败）都消耗调用预算并写入调用审计。
 - **两类 406 分开处理**：排队 406（`WaitingInLine`）退避；内容安全 406 不向原模型重发同一 prompt，也不触发模型熔断。
 - **模型熔断 + 用户显式开启的备用路由**：按阶段和模型统计连续故障（默认 3 次熔断 3 分钟，冷却后半开恢复）。**备用默认关闭**：即使旧配置里已有 `fallbackModels`，缺少 `fallbackEnabled:true` 也永远不会调用备用；仅用户本人在设置页勾选并保存后才按列表尝试。切换不改保存的主模型、不触发重载，且仍受同一授权租约与调用预算约束。回执顶层 `provider/model`、`synthesis.provider/model/reasoningEffort` 及 `modelAudit` 如实报告实际路由，另保留规划配置。
 - **冻结授权与调用预算**：每次手动 `run` 或整轮 `poll` 开始时生成只读策略租约，对规范化后的阶段启用/路由/团队/备用/重试/并发/预算和宿主当前选择取 SHA-256。实际请求发送前再次核对：配置或宿主选择一变即返回 `AUTHORIZED_ROUTE_CHANGED` 并暂停整批，不再发出下一个模型请求；等待中的在飞请求不会被强行断言未发送。预算默认每条笔记最多 **8** 次（`maxModelCallsPerRun` 1–32）、每轮 poll 最多 **200** 次（`maxModelCallsPerBatch` 1–5000），超限返回 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED`，不会自动换模型继续。
-- **引文修复与失败草稿**：弹幕/评论引文被模型改写时自动对齐到对应 id 的真实原文（或反查正确 id），多余坏旁证只在不影响该主张仍有合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，产出引文全部来自原数据，`web` 档外部来源不放宽也不自动降档；失败草稿保存在 `local/drafts/<bvid>.json` 供抢救，成功生成后自动清理。
+- **引文修复与失败草稿**：字幕引文按标点/空白规范化后在整份字幕里做连续子串匹配，允许从字幕行中部开始或结束、跨相邻行，也允许模型只引用整行中的一段；命中后回映为字幕原文精确片段和覆盖到的起止秒数，并保留紧邻原文标点（如句末「。」）。仍要求**唯一命中**，伪造、改写后对不上或歧义（`QUOTE_AMBIGUOUS`）仍拒绝，绝不猜测；`web` 档外部来源不放宽也不自动降档。弹幕/评论引文被模型改写时自动对齐到对应 id 的真实原文（或反查正确 id），多余坏旁证只在不影响该主张仍有合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，产出引文全部来自原数据；失败草稿保存在 `local/drafts/<bvid>.json` 供抢救，成功生成后自动清理。
 - **死信与手动强制重跑**：硬失败（`retryable:false`）一次、软失败连续 4 次进入死信（`DEAD_LETTER`），不再每轮反复白耗模型时间；传 `forceRetry:true` 立即重跑。取消任务时 `AbortSignal` 一路传到模型流，返回 `stoppedBy:"ABORTED"`，取消的条目不会被记为失败退避。
 
 `editorial.runtime` **仅由用户在设置页界面修改**，经 `set_settings` 持久化到 `local/settings.json`（即时生效、不重载插件）；Agent 写入整个对象会得到 `MODEL_POLICY_USER_ONLY`。设置页入口在「设置 → 笔记操作 → 判断与信源 → 批处理并发与备用模型」折叠卡：可改默认并发数，勾选「允许主模型失败时自动切换备用模型」（默认不勾选），再增删最多 4 条备用模型（提供方/模型/思考等级下拉选择）。只保存休眠列表不会启用切换；用户勾选后才生效，保存结果与后端和界面一致。笔记保存时也会即时写入对应收藏夹的 `entries[].noteIds` 与文件夹 `index.json` 镜像并同步侧边栏计数，不必等收藏夹对账；打开笔记时的面包屑同样显示真实所属收藏夹。
@@ -199,8 +201,8 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
 | 字段 | 默认值 | 范围 | 作用 |
 |---|---|---|---|
 | `concurrency` | 3 | 1–8 | 轮询同夹默认并发数 |
-| `modelTimeoutRetries` | 2 | 0–4 | 瞬时模型失败额外重试次数 |
-| `validationRetries` | 2 | 0–3 | 输出校验失败额外重试次数 |
+| `modelTimeoutRetries` | 2 | 0–4 | 非超时瞬时失败（网络/5xx/空回复/截断/排队 406）的额外重试次数；**超时不再自动重发** |
+| `validationRetries` | 1 | 0–3 | 输出校验失败后的额外整篇重写次数（0.14.6 起默认 1；已保存的显式旧值保留） |
 | `retryBackoffMs` | 3000 | 0–60000 | 瞬时失败基础退避毫秒 |
 | `circuitBreakerThreshold` | 3 | 0–10 | 熔断阈值（0 关闭） |
 | `circuitBreakerCooldownMs` | 180000 | 1000–600000 | 熔断冷却毫秒 |
@@ -208,6 +210,8 @@ dsh plugin --profile desktop add .\dsh-zhiku-0.14.5.tgz
 | `fallbackModels` | `[]` | 最多 4 项 | 备用模型路由 `[{provider, model, reasoningEffort?}]`；关闭时仅休眠保存，不读取调用 |
 | `maxModelCallsPerRun` | 8 | 1–32 | 每条笔记跨判断/成文及重试的硬调用预算 |
 | `maxModelCallsPerBatch` | 200 | 1–5000 | 整轮 poll 所有任务共享的硬调用预算 |
+
+**令牌回执与批量调用。** `bili_notes.settings` 的 `update` 成功回执默认只含 `ok/persisted/changed/updatedAt`，不再回显整份设置与模型目录（此前单次约 40–50 KB）；确需同次回显传 `includeSettings:true`，或另调 `get`。`bili_notes.library` 的 `list_notes` 默认只回摘要（`id/title/bvid/模板/时间/归属/导语前 200 字`），正文、`claims`、证据与模板数据用 `get_note` 读取，确需完整列表才传 `payload.includeBody:true`。工作区说明与 `poll` 描述要求批量时在同一次 `run_code` 内集中调度、给 `poll` 传调用方允许的较大 `maxDurationMs`（如 30–60 分钟）一次推进整批，并只输出精简字段，减少每步重读长上下文；失败不要立即换模型或反复 `forceRetry`。插件后台作业队列/异步进度仍是后续项，当前仍由 Agent 驱动轮询。
 
 **独立审计与授权证据。** 插件在数据根的 `local/` 追加两份 NDJSON：`model-policy-audit.ndjson` 记录用户策略变更（前后摘要与 `actor:user-settings-ui`）、Agent 写入被拒（`kind:model-policy-denied`、`actor:agent-tool`、所涉字段、`persisted:false`）以及运行中摘要漂移（`authorized-route-changed`）；`model-calls.ndjson` 每次真实发出的判断/成文请求一条，记录 `runId`、策略摘要、阶段、尝试序、实际与规划提供方/模型、思考等级、是否备用、是否发送、成功/错误码/HTTP 状态、耗时与清洗后的数值用量。审计只保留数值 usage 白名单字段，不写提示词、凭据或原始响应；审计写失败不影响已授权调用，也不会回退写入进程工作目录。该审计覆盖知库插件自身的编辑模型调用，不替代 DSH 宿主账本，也不能给独立计费的外部 API 补账。
 

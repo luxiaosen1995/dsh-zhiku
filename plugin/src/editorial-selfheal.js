@@ -16,7 +16,9 @@ const bounded = (n, min, max, fallback) => (Number.isInteger(n) && n >= min && n
 export const DEFAULT_EDITORIAL_RUNTIME = Object.freeze({
   concurrency: 3,
   modelTimeoutRetries: 2,
-  validationRetries: 2,
+  // One bounded repair rewrite is enough; repeated full-prompt resends after
+  // schema/quote errors are the second-largest avoidable token sink.
+  validationRetries: 1,
   retryBackoffMs: 3000,
   circuitBreakerThreshold: 3,
   circuitBreakerCooldownMs: 180000,
@@ -82,7 +84,12 @@ export function classifyModelFailure(result) {
     return { kind: 'aborted', retrySameRoute: false, switchRoute: false, lowerEffort: false, breakerWorthy: false, ...base }
   }
   if (code === 'EDITORIAL_MODEL_TIMEOUT') {
-    return { kind: 'timeout', retrySameRoute: true, switchRoute: true, lowerEffort: true, breakerWorthy: true, ...base }
+    // A timed-out attempt already spent its full wall-clock budget. Resending
+    // the same prompt to the same route only burns another full timeout window
+    // (and the tokens generated before the abort). Keep the route only as a
+    // breaker signal; a switch is permitted solely via the user-enabled
+    // fallback path in the orchestrator.
+    return { kind: 'timeout', retrySameRoute: false, switchRoute: true, lowerEffort: false, breakerWorthy: true, ...base }
   }
   if (code === 'EDITORIAL_MODEL_EMPTY') {
     return { kind: 'empty', retrySameRoute: true, switchRoute: false, lowerEffort: true, breakerWorthy: false, ...base }

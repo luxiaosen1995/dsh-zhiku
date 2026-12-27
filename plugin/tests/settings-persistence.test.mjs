@@ -84,12 +84,14 @@ test('a settings update persists locally and survives re-activation without a co
   assert.equal(updated.ok, true, JSON.stringify(updated.error || updated))
   assert.equal(updated.persisted, true)
   assert.equal(editCalls, 0, 'the host config editor is not used for editable settings')
-  assert.equal(updated.settings.reading.receiptDefaultOpen, false)
-  assert.equal(updated.settings.reading.chatDefaultOpen, false)
+  assert.equal(updated.settings, undefined, 'compact update receipt does not echo the whole settings tree')
+  assert.ok(updated.changed.includes('reading.receiptDefaultOpen'))
+  assert.ok(updated.changed.includes('reading.chatDefaultOpen'))
   // The same live state sees the update immediately (no reload needed).
   const sameProcess = await settingsTool(getLastState()).execute({ action: 'get' })
   assert.equal(sameProcess.ok, true)
   assert.equal(sameProcess.settings.reading.receiptDefaultOpen, false)
+  assert.equal(sameProcess.settings.reading.chatDefaultOpen, false)
 
   const file = path.join(getLastState().paths.localDir, 'settings.json')
   assert.equal(fs.existsSync(file), true)

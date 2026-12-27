@@ -2,6 +2,29 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [0.14.6] — 省时省 token：超时不重发整篇、字幕引文子串校验、校验重写默认 1 次与精简回执（2026-12-27，本机构建，未推送 main、未发 Release）
+
+### 复核根因（只读审计，不改生产数据）
+
+- 固定 `local/model-calls.ndjson` 快照共 **1111 次真实请求**（2026-12-27 03:50:35–14:28:11 北京时间，10 小时 38 分窗口；文件仍在追加）：**成文写作（synthesis）633 次**，成功 212 次（33.5%），累计请求等待 116.01M ms（32.22 小时，并发相加）占全部等待 **89.4%**、token 14.03M 占 **52.6%**；**收录判断（assessment）478 次**，成功 438 次（91.6%），累计等待 13.78M ms（3.83 小时）占 10.6%、token 12.63M 占 47.4%。总等待 129.79M ms（36.05 小时），总 token 26.66M（输入 17.76M + 输出 3.81M + 缓存读 5.09M）。成文单阶段 421 次失败：307 次 `EDITORIAL_MODEL_TIMEOUT`（每次吃满 240 秒）、62 FAILED、50 ABORTED、2 EMPTY；失败占成文时间 72.0%、占成文 token 17.3%。
+- **时间主因是重试，但 token 不是“全是重试”**：全部 461 次失败调用占累计等待 66.7%、token 10.2%（2.71M）。`attempt>1` 的重试尝试共 397 次（242+138+17），占累计等待 **49.4%**（64.17M ms）、直连 token **31.8%**（8.47M），也贡献了 149 次成功（占成功 22.9%）；其中 325 次失败重试发生在最终成功的同一 `bvid|stage` 组，占等待 46.1%、token 9.3%。**329 次超时**合计 76.32M ms（占全部等待 **58.8%**）、2.42M token（9.1%）。
+- 宿主侧大 token 主要来自多步代理循环的缓存重读：事故会话 `session-a806ca40…` 7 小时 42 分、220 条 assistant 消息/219 次 `run_code`，`totalTokens=52,735,250`（其中 cacheRead 52,563,699、输出 171,332），平均每步约 24 万 token；它等待 `bili_notes.poll` 21 次累计 16.71M ms（4 小时 39 分）与 `bili_notes.run` 9 次 1.63M ms，两项占整场 66%。知库数据根 36 个会话合计 `totalTokens=375.93M`（cacheRead 372.84M）；整改后 15 个会话仍 134.92M/761 步（含本次开发主线）。所以 0.14.6 同时压缩重试、校验重写与代理步数。
+- 审计快照、脚本与结果保存在仓库外 `tmp/`（不计入发布包）。
+
+### 行为变更
+
+- **超时不再同路由自动重发整篇**：`classifyModelFailure(EDITORIAL_MODEL_TIMEOUT)` 的 `retrySameRoute` 改为 `false`、`lowerEffort:false`；`askJson` 在超时后直接 `persistDraft` 并返回失败，`buildFailure` 对 `EDITORIAL_MODEL_TIMEOUT` 返回 `retryable:false`，`watch` 立即记死信（`dead:true`），不再按 1h/6h/24h 自动重跑。只有用户显式 `fallbackEnabled:true` 时才允许切换备用路由一次；备用也失败即停。需要再试由用户明确 `forceRetry:true`。网络/5xx、空回复、max-tokens 截断、排队 406 的同路由有限重试、指数退避、熔断、预算、租约与 §406 内容安全语义保留；`modelTimeoutRetries` 名称沿用，含义收窄为非超时瞬时失败的额外重试次数（文案已同步）。
+- **字幕引文放宽为规范化连续子串**：`matchSubtitleQuote` 不再要求引文恰好等于若干整行字幕的拼接；对每行建立规范化字符→原文下标映射，在整份字幕规范化串中查找唯一命中（可在一行中部起止或跨相邻行），回映原文精确片段、覆盖的起止秒数，并保留紧邻命中末尾的原文标点（如句末「。」）。仍执行控制字符/纯净检查，仍拒绝找不到（`QUOTE_NOT_FOUND`）与多处歧义（`QUOTE_AMBIGUOUS`），不放宽来源、不猜测改写。修复了逐字符归一化误用全局正则 `lastIndex` 的问题。同时修复“仅中段也按原话逐字命中”的写作/旧两步 claims 两种入口。
+- **校验重写默认 1 次**：`DEFAULT_EDITORIAL_RUNTIME.validationRetries` 由 2 改为 1；老存盘未显式写该字段时自动用新默认，已保存的显式值保留（当前生产 `settings.json` 的 `editorial.runtime` 未固化该字段，重启后生效为 1）。`modelTimeoutRetries` 默认仍为 2（只作用于非超时瞬时失败）。
+- **精简回执**：`bili_notes.settings` 的 `update` 成功回执默认只含 `ok/persisted/changed/updatedAt`（`changed` 是本次 patch 的叶子路径），不再回显整份 `settings` + `editorial`（约 40–50KB/次）；新增布尔参数 `includeSettings:true` 才附带完整回显，供确需同次读取的调用方。`bili_notes.library` 的 `list_notes` 默认只回摘要（`id/title/bvid/template/templateId/templateVersion/createdAt/updatedAt/collectionIds/titleSource/demo`/导语前 200 字），不再带正文、`claims`、证据与 `templateData`（此前单次可达 50KB）；`get_note` 读全文，确需完整列表传 `payload:{includeBody:true}`。HTTP `set_settings`/面板/持久化本身不变。
+- **批量调用指引**：工作区说明新增「省时省 token 的批量用法」，`bili_notes.poll` 描述改为优先在同一次 `run_code` 内用较大的 `maxDurationMs`（调用方超时允许内，如 30–60 分钟）一次推进整批，不要每 8 分钟结束一步后让宿主重读上下文；逐条 `run` 在同一程序里循环并只输出精简字段；超时/熔断/不可用不要立即换模型或 `forceRetry`。未做项：插件后台作业队列/异步进度（仍由 Agent 驱动轮询，后续单列）。
+
+### 测试与验证
+
+- 新增/更新测试：`selfheal-model.test.mjs` 新增“成文满预算超时不同路由重发并 `retryable:false`”“超时后只有显式备用切一次”“字幕引文可在一行中部与跨行命中并回映秒数/原文/标点”，更新失败分类断言；`agent-control-tools.test.mjs` 更新 `settings.update` 精简回执并新增 `includeSettings:true` 与 `list_notes` 摘要/`includeBody:true` 行为测试；`settings-persistence.test.mjs` 改从 `get` 读回持久化值；`model-profiles.test.mjs` 默认 `validationRetries` 1；`editorial.test.mjs` 四个“默认三次/四次”断言按新默认改为“初始+1 次重写”；`watch-concurrency.test.mjs` 软失败测试改用非超时错误码；`pipeline.test.mjs` 原引文全行断言不改（我们的回映保留标点后保持通过）。
+- `node plugin/scripts/verify.mjs` 6/6 全绿：单元/契约 **815 pass / 0 fail / 0 skipped**；`client-smoke` PASS；`interaction-smoke` **130 pass / 0 fail**；真实 Chrome browser-smoke **141 pass / 0 fail / 0 page skip**（9 个静态 keyboard-only SKIP 不计通过）；`check-size`：`plugin/client.js` 1,558,371 B（预算 1,572,864 B 的 99.1%，余 14,493 B）。`npm run typecheck` 通过。本轮未改 `client.js`。
+- 本机构建与安装记录见 [token-retry-0.14.6-install-2026-12-27.json](./docs/verification/token-retry-0.14.6-install-2026-12-27.json)；公开发行仍为 0.14.5，0.14.6 未推送远程、未创建 Release。
+
 ## [0.14.5] — 模型授权收口：Agent 只读、租约冻结、预算硬停与独立审计（2026-12-27，正式发布 GitHub Release v0.14.5；本机已安装，未发布到 npm）
 
 ### 事故根因

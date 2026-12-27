@@ -568,9 +568,9 @@ test('no subtitle or transcription is insufficient material before any model cal
   assert.equal(orchestrator.listAssessments().counts.insufficient, 1)
 })
 
-test('three invalid model outputs fail retryably with an actionable notice and leave no note or ledger record', async (t) => {
+test('invalid model outputs fail after the default one validation rewrite, retryably with an actionable notice and no note or ledger record', async (t) => {
   const { orchestrator, store, model } = makeOrchestrator(t, {
-    responses: ['not json', '{"scores":', '[1,2,3]'],
+    responses: ['not json', '{"scores":'],
     config: editorialConfig('basic', true, false),
   })
   const result = await orchestrator.run({ request: BVID })
@@ -585,7 +585,7 @@ test('three invalid model outputs fail retryably with an actionable notice and l
   assert.equal(result.notice.includes('未写入“未收录”'), true)
   assert.equal(Array.isArray(result.errors), true)
   assert.equal(result.errors.length >= 1, true)
-  assert.equal(model.calls.length, 3)
+  assert.equal(model.calls.length, 2, 'initial attempt + the single default validation rewrite')
   assert.equal(store.listNotes().length, 0)
   assert.equal(fs.existsSync(path.join(store.paths.localDir, 'assessments.json')), false)
   assert.equal(orchestrator.listAssessments().total, 0)
@@ -826,7 +826,7 @@ test('web tier rejects invalid model external evidence with precise paths and ne
     assert.equal(result.errors.some((entry) => entry.includes('claims[0].evidence[0]') && row.pattern.test(entry)), true, 'case ' + index + ': ' + JSON.stringify(result.errors))
     assert.equal(result.notice.includes('不是视频不值得'), true, 'case ' + index)
     assert.equal(result.notice.includes('未写入“未收录”'), true, 'case ' + index)
-    assert.equal(model.calls.length, 4, 'case ' + index)
+    assert.equal(model.calls.length, 3, 'case ' + index)
     assert.equal(store.listNotes().length, 0, 'case ' + index)
     assert.equal(orchestrator.listAssessments().total, 0, 'case ' + index)
   }
@@ -869,12 +869,12 @@ test('basic and community tiers do not accept model external evidence and assess
   assert.equal(result.code, 'EDITORIAL_OUTPUT_INVALID')
   assert.equal(result.notice.includes('不是视频不值得'), true)
   assert.equal(result.errors.some((entry) => entry.includes('claims[0].evidence[0]') && entry.includes('外部证据只在联网档')), true, JSON.stringify(result.errors))
-  assert.equal(model.calls.length, 3)
+  assert.equal(model.calls.length, 2)
   assert.equal(store.listNotes().length, 0)
   assert.equal(orchestrator.listAssessments().total, 0)
 })
 
-test('a fabricated quote/id is rejected three times with path in notice, writes no note; README contract remains valid', async (t) => {
+test('a fabricated quote/id is rejected after the default single validation rewrite with path in notice, writes no note; README contract remains valid', async (t) => {
   const bad = structuredClone(DRAFT_BASIC)
   bad.claims[0].evidence = [{ channel: 'comment', id: 'c_999', quote: '完全不存在的评论。' }]
   const { orchestrator, store, model } = makeOrchestrator(t, {
@@ -885,7 +885,7 @@ test('a fabricated quote/id is rejected three times with path in notice, writes 
   assert.equal(result.ok, false)
   assert.equal(result.code, 'EDITORIAL_OUTPUT_INVALID')
   assert.equal(result.retryable, true)
-  assert.equal(model.calls.length, 4)
+  assert.equal(model.calls.length, 3, 'assessment once + synthesis initial attempt + one rewrite')
   assert.equal(result.errors.some((row) => row.includes('评论 id 不存在')), true)
   assert.equal(result.errors.some((row) => row.includes('claims[0].evidence[0]')), true)
   assert.equal(result.notice.includes('不是视频不值得'), true)

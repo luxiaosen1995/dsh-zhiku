@@ -791,6 +791,9 @@ export const WRITING_LIMITS = Object.freeze({
 const WRITING_CONTROL_RE = /[\u0000-\u001f\u007f]/
 const QUOTE_NORMALIZE_RE =
   /[\s\u00a0\u3000，。！？；：、,.!?;:'"“”‘’（）()【】\[\]《》<>—…·|]/g
+// QUOTE_NORMALIZE_RE is global for replace(); a per-character test must use a
+// non-global copy because RegExp.test() advances lastIndex on global regexes.
+const QUOTE_NORMALIZE_CHAR_RE = new RegExp('^' + QUOTE_NORMALIZE_RE.source + '$')
 
 function collapseWhitespace(value) {
   return String(value ?? '')
@@ -851,6 +854,22 @@ function normalizeRawSubtitleRows(rows) {
   return out
 }
 
+// Normalize one subtitle row while remembering where each kept character came from.
+// This lets a verbatim quote start or end in the middle of a row (or span rows)
+// and still return the exact original substring plus its real time range.
+function normalizedWithIndexMap(text) {
+  const value = String(text ?? '')
+  let normalized = ''
+  const map = []
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i]
+    if (QUOTE_NORMALIZE_CHAR_RE.test(ch)) continue
+    normalized += ch
+    map.push(i)
+  }
+  return { normalized, map }
+}
+
 function matchSubtitleQuote(quote, rows) {
   if (typeof quote !== 'string' || !quote.trim()) return { ok: false, reason: 'QUOTE_EMPTY' }
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(quote)) {
@@ -859,32 +878,55 @@ function matchSubtitleQuote(quote, rows) {
   if (!checkBodyPurity(quote, 'quote').ok) return { ok: false, reason: 'QUOTE_IMPURE' }
   const wanted = normalizeQuoteForMatch(quote)
   if (!wanted) return { ok: false, reason: 'QUOTE_EMPTY' }
-  const normalizedRows = rows.map((row) => normalizeQuoteForMatch(row.text))
-  const matches = []
-  for (let startIndex = 0; startIndex < rows.length; startIndex += 1) {
-    let accumulated = ''
-    for (let endIndex = startIndex; endIndex < rows.length; endIndex += 1) {
-      accumulated += normalizedRows[endIndex]
-      if (accumulated === wanted) {
-        matches.push({
-          start: rows[startIndex].start,
-          end: rows[endIndex].end,
-          quoteText: rows
-            .slice(startIndex, endIndex + 1)
-            .map((row) => row.text)
-            .join('\n'),
-          rowStart: startIndex,
-          rowEnd: endIndex,
-        })
-        break
-      }
-      if (accumulated.length >= wanted.length) break
-    }
-    if (matches.length > 1) break
+  let joined = ''
+  const rowMaps = []
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const { normalized, map } = normalizedWithIndexMap(rows[rowIndex].text)
+    rowMaps.push({ start: joined.length, end: joined.length + normalized.length, map })
+    joined += normalized
   }
-  if (matches.length === 0) return { ok: false, reason: 'QUOTE_NOT_FOUND' }
-  if (matches.length > 1) return { ok: false, reason: 'QUOTE_AMBIGUOUS' }
-  return { ok: true, ...matches[0] }
+  // A verbatim excerpt of a subtitle is a contiguous substring after punctuation/
+  // whitespace normalization. Row boundaries are not part of the transcript text.
+  const found = []
+  let from = 0
+  while (from <= joined.length - wanted.length) {
+    const at = joined.indexOf(wanted, from)
+    if (at < 0) break
+    found.push(at)
+    if (found.length > 1) break
+    from = at + 1
+  }
+  if (found.length === 0) return { ok: false, reason: 'QUOTE_NOT_FOUND' }
+  if (found.length > 1) return { ok: false, reason: 'QUOTE_AMBIGUOUS' }
+  const startAt = found[0]
+  const endAt = startAt + wanted.length - 1
+  const startRow = rowMaps.findIndex((row) => startAt >= row.start && startAt < row.end)
+  const endRow = rowMaps.findIndex((row) => endAt >= row.start && endAt < row.end)
+  if (startRow < 0 || endRow < 0 || endRow < startRow) return { ok: false, reason: 'QUOTE_NOT_FOUND' }
+ const startRaw = rowMaps[startRow].map[startAt - rowMaps[startRow].start]
+  let endRaw = rowMaps[endRow].map[endAt - rowMaps[endRow].start]
+  // Keep punctuation directly attached to the last matched character (e.g. the
+  // trailing 。 of a subtitle line) so quotes stay readable and identical to the
+  // whole-row excerpts returned before partial-row matching was allowed.
+  const endRowText = rows[endRow].text
+  while (endRaw + 1 < endRowText.length && QUOTE_NORMALIZE_CHAR_RE.test(endRowText[endRaw + 1])) endRaw += 1
+ let quoteText
+  if (startRow === endRow) {
+    quoteText = rows[startRow].text.slice(startRaw, endRaw + 1)
+  } else {
+    const parts = [rows[startRow].text.slice(startRaw)]
+    for (let k = startRow + 1; k < endRow; k += 1) parts.push(rows[k].text)
+    parts.push(rows[endRow].text.slice(0, endRaw + 1))
+    quoteText = parts.join('\n')
+  }
+  return {
+    ok: true,
+    start: rows[startRow].start,
+    end: rows[endRow].end,
+    quoteText,
+    rowStart: startRow,
+    rowEnd: endRow,
+  }
 }
 
 function resolveModelClaims({
@@ -2120,7 +2162,10 @@ export function createOrchestrator(options = {}) {
           tier,
           warnings,
           selfHeal: { ...healStats },
-          retryable: retryableOverride ?? (fields.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && fields.code !== 'EDITORIAL_MODEL_ABORTED' && fields.code !== 'EDITORIAL_TEAM_UNAVAILABLE'),
+          // A full-budget timeout is not automatically resent, either in this run
+          // or by the watch soft-failure loop. It enters the dead letter directly;
+          // the user can ask for one explicit retry with forceRetry:true later.
+          retryable: retryableOverride ?? (fields.code !== 'EDITORIAL_MODEL_UNAVAILABLE' && fields.code !== 'EDITORIAL_MODEL_ABORTED' && fields.code !== 'EDITORIAL_TEAM_UNAVAILABLE' && fields.code !== 'EDITORIAL_MODEL_TIMEOUT'),
         }
         return { ...failed, notice: failureNotice(failed) }
       }

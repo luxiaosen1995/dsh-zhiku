@@ -84,7 +84,7 @@ test('default settings expose independent stage model, team and prompt fields; n
       teamCollaboration: false, prompt: { system: null, user: null },
     },
     runtime: {
-      concurrency: 3, modelTimeoutRetries: 2, validationRetries: 2, retryBackoffMs: 3000,
+      concurrency: 3, modelTimeoutRetries: 2, validationRetries: 1, retryBackoffMs: 3000,
       circuitBreakerThreshold: 3, circuitBreakerCooldownMs: 180000, fallbackEnabled: false, fallbackModels: [],
       maxModelCallsPerRun: 8, maxModelCallsPerBatch: 200,
     },

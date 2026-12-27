@@ -2,7 +2,9 @@
 
 把 B 站收藏夹里的视频变成**可回查原片秒数的本地证据笔记**，也在 DeepSeek Harness（DSH）里整理你的收藏夹。一篇笔记可以整合同一视频的字幕或转写、弹幕、评论，以及联网档由模型自带搜索返回的外部网页引用。
 
-当前正式版本：**0.14.5**（2026-12-27，[GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5)） · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发，不发布到 npm。
+当前正式发行版本：**0.14.5**（2026-12-27，[GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5)） · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发，不发布到 npm。
+
+> **当前源码/本机构建 0.14.6（2026-12-27，未推送 main、未发 Release）：省时省 token。** 复核真实调用审计后：成文写作占累计等待 89.4%、占直连 token 52.6%，成功率 33.5%；329 次超时占等待 58.8%；重试尝试（`attempt>1`）占直连 token 31.8%、等待 49.4%。本版让完整超时不再同路由自动重发整篇（仅用户显式开启的备用可切一次，`retryable:false` 直接死信，不自动轮询重跑）；字幕引文接受规范化连续子串（可在一行中部或跨行命中，回映原文与秒数并保留紧邻标点，歧义/伪造仍拒绝）；`validationRetries` 默认 1；`settings.update` 只回 `changed` 摘要，`library list_notes` 默认只回摘要；工作区说明引导集中批量调用减少 `run_code` 步数。后台作业队列仍是后续项。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
 
 > **0.14.5 模型授权修复。** 模型路由、思考等级、阶段启用、团队开关、备用策略与调用/重试预算只由用户在设置页修改，Agent 的 `bili_notes.settings.update` 对这些字段一律返回 `MODEL_POLICY_USER_ONLY` 且不保存。手动运行和整轮轮询冻结授权摘要，运行中变化即停；不再自动降低思考等级或静默切备用。备用默认关闭，仅用户勾选「允许主模型失败时自动切换备用模型」并保存后生效。插件独立审计见第 5.1 节。
 
@@ -97,24 +99,28 @@ dsh plugin --profile desktop add .\dsh-zhiku\plugin\dsh-zhiku-0.14.0.tgz
 批量转笔记默认开启同收藏夹并发 3：抓取、模型调用与快照下载在锁外并行，只有写笔记/`kb.json`/评估记录/`watch-state.json` 进短提交锁串行（共享内存状态由主协调循环统一更新），`limit` 按在途预留不会超上限；同一 BVID 并发请求共享同一流水线，重试时复用 15 分钟内的成功材料缓存。
 
 自愈机制（无需外部 agent 写重试循环）：
-- **模型瞬时失败有限重试，不降档**：超时、网络/5xx、空回复、max-tokens 截断、排队 406（`WaitingInLine`）默认额外重试 2 次（指数退避），每次都在同一授权路由、同一思考等级上重试；不再自动降低推理等级，等级不受支持如实失败。单阶段耗时超过 1.5 倍单次超时后不再发起新瞬时重试。每次实际发出的请求（含失败）都计入运行预算并写审计。
+- **超时一次即止，其他瞬时失败有限重试，不降档**：`EDITORIAL_MODEL_TIMEOUT` 已耗尽单次 240 秒（评估 120 秒）等待预算，**不再向同一路由自动重发整篇**，并返回 `retryable:false` 直接进入死信，不按 1h/6h/24h 自动重跑；只有用户显式开启的备用模型可切换尝试一次，之后仍失败立即停止。需要再试时由用户明确 `forceRetry:true`。网络/5xx、空回复、max-tokens 截断、排队 406（`WaitingInLine`）仍按 `modelTimeoutRetries`（默认 2）指数退避，只在同一授权路由、同一思考等级上重试；不再自动降低推理等级，等级不受支持如实失败。单阶段耗时超过 1.5 倍单次超时后不再发起新瞬时重试。每次实际发出的请求（含失败）都计入运行预算并写审计。
 - **区分两类 406**：排队 406 退避重试；内容安全 406（如 `content safety`/`Session blocked`）不向同一模型重发原 prompt、不计入熔断。只有用户显式开启备用时才尝试备用候选，默认直接如实失败并保留草稿。
 - **熔断与用户显式开启的备用列表**：按 `阶段:provider/model` 统计连续上游故障（默认 3 次熔断 180 秒，半开恢复）。备用默认关闭，旧存盘有 `fallbackModels` 但缺 `fallbackEnabled:true` 也不会调用。仅用户在设置页勾选并保存后，主模型熔断/限流/内容安全拒答才按列表尝试备用；仍受同一租约、同一预算约束，不改持久化主模型、不重载插件。
 - **授权租约与硬预算**：每次手动 `run` 或整轮 `poll` 开始时冻结模型策略摘要（规范化阶段启用/路由/团队/备用/运行时预算及宿主当前选择）。每个真实请求发送前重新验证；任何字段或宿主选择变化即返回 `AUTHORIZED_ROUTE_CHANGED`、不派发下一请求，poll 整批暂停。单条默认最多 8 次、整批默认最多 200 次；预算在派发前预留，仅 `requestSent!==true` 时归还，触线返回 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED` 且不会自动换模型或加预算。
 - **独立审计**：数据根 `local/model-policy-audit.ndjson` 记录策略变更前后摘要、Agent 越权拒绝、租约漂移；`local/model-calls.ndjson` 每次真实模型请求一条，记录 `runId`、`policyDigest`、阶段、尝试、实际/规划提供方与模型、思考等级、`fallback`、`requestSent`、结果码/HTTP 状态、耗时和数值清洗后的 `usage`。不写提示词、凭据、原始响应或其他 usage 字段。审计写失败不抛入模型执行。该审计只覆盖知库自身编辑模型调用，不替代 DSH 宿主的用量账本。
-- **引文确定性修复与失败草稿**：弹幕/评论引文写歪时对齐到该 id 的真实原文 `row.text`（或反查正确 id），无法救回的多余社区旁证在该 claim 仍有 ≥1 条合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，绝不伪造引文或自动降 `tier`；最终失败的草稿落盘 `local/drafts/<bvid>.json`，下次成功自动清除。
+- **引文确定性修复与失败草稿**：字幕引文按标点/空白规范化后在整份字幕中查找连续子串，可从一行中部开始/结束或跨相邻行，并回映为字幕原文精确片段与覆盖到的起止秒数、保留紧邻标点；必须唯一命中，改写后对不上/歧义（`QUOTE_AMBIGUOUS`）仍拒绝。弹幕/评论引文写歪时对齐到该 id 的真实原文 `row.text`（或反查正确 id），无法救回的多余社区旁证在该 claim 仍有 ≥1 条合法证据时剔除并记 `EVIDENCE_QUOTE_REPAIRED`，绝不伪造引文或自动降 `tier`；最终失败的草稿落盘 `local/drafts/<bvid>.json`，下次成功自动清除。
 - **死信与强制重试**：硬失败（`retryable:false`）或连续 4 次软失败进入死信（`skips` 返回 `DEAD_LETTER`），普通轮询不再反复空耗预算；传 `forceRetry:true` 立即重跑，`dryRun:true` 同样可预览。
 - **取消即停且不记过**：`signal` 贯通到模型流和退避 sleep，`EDITORIAL_MODEL_ABORTED` 不写失败退避、不消耗 `limit`。
 
 `editorial.runtime` **只能由用户在设置页界面修改**，持久化到 `local/settings.json` 并即时生效（不重载插件）。设置页路径：「设置 → 笔记操作 → 判断与信源 → 批处理并发与备用模型」折叠卡：可改默认并发数（1–8），在“兜底备用模型（默认关闭）”中勾选「允许主模型失败时自动切换备用模型」后再增删最多 4 条备用模型（下拉选提供方/模型/思考等级，点保存后写盘并回读服务端结果）。只保存休眠列表不生效；用户勾选才启用，取消勾选保存即关闭。保存失败时保留草稿并显示具体原因；用户策略变更会记入审计。
 
-Agent 写入该对象的任何字段都会整包失败且不保存：`bili_notes.settings({action:'update', patch:{editorial:{runtime:{concurrency:4}}}})` → `ok:false`、`MODEL_POLICY_USER_ONLY`、`requiresUser:true`，并追加 `model-policy-denied` 审计；混合合法非模型字段的请求也不会部分保存。用户可写字段如下：
+Agent 写入该对象的任何字段都会整包失败且不保存：`bili_notes.settings({action:'update', patch:{editorial:{runtime:{concurrency:4}}}})` → `ok:false`、`MODEL_POLICY_USER_ONLY`、`requiresUser:true`，并追加 `model-policy-denied` 审计；混合合法非模型字段的请求也不会部分保存。
+
+**精简回执与批量指引（0.14.6）。** `bili_notes.settings` 的 `update` 成功默认只回 `ok/persisted/changed/updatedAt`，不再带整份 `settings` 与 `editorial`（此前约 40–50 KB/次）；确需从设置页同款回显才传 `includeSettings:true`，平常另调 `get`。`bili_notes.library` 的 `list_notes` 默认只回摘要（`id/title/bvid/模板/时间/归属/导语前 200 字`），正文/`claims`/证据/模板数据用 `get_note`，确需完整列表才传 `payload.includeBody:true`。工作区说明与 `poll` 描述要求批量时在同一次 `run_code` 内集中调度，`poll` 传调用方超时允许的较大 `maxDurationMs`（如 30–60 分钟）一次推进整批，不要每 8 分钟结束一步重读上下文；逐条 `run` 在同一程序里循环并只输出精简字段。失败不要立即换模型或反复 `forceRetry`。插件后台作业队列/异步进度仍是后续项。
+
+用户可写字段如下：
 
 | 字段 | 默认 | 范围 | 说明 |
 |---|---|---|---|
 | `concurrency` | 3 | 1–8 | 轮询同夹默认并发数（`poll` 参数可单次覆盖） |
-| `modelTimeoutRetries` | 2 | 0–4 | 瞬时模型失败额外重试次数 |
-| `validationRetries` | 2 | 0–3 | 输出校验失败额外重试次数 |
+| `modelTimeoutRetries` | 2 | 0–4 | 非超时瞬时失败（网络/5xx/空回复/截断/排队 406）的额外重试次数；**超时不再自动重发** |
+| `validationRetries` | 1 | 0–3 | 输出校验失败后的额外整篇重写次数（0.14.6 起默认 1；已保存的显式旧值保留） |
 | `retryBackoffMs` | 3000 | 0–60000 | 瞬时失败基础退避毫秒 |
 | `circuitBreakerThreshold` | 3 | 0–10 | 连续上游故障熔断阈值（0 关闭） |
 | `circuitBreakerCooldownMs` | 180000 | 1000–600000 | 熔断冷却毫秒 |
