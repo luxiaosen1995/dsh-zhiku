@@ -2,7 +2,37 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
-## [0.15.0] — 工具返回契约重构：`list_notes` 过滤与分页、`get_note`/`settings.get` 投影、轻量 `status`/bootstrap、`poll` 跳过聚合与 E5 语义门禁（2026-12-28 00:32，本机构建，未推送 main、未发 Release；代码提交 `4b29680`）
+## [0.15.1] — 成文提示共享指南去重、长材料分块 map-reduce 与逐块断点续跑、字幕引文模糊对齐告警与局部 diff 重试（2026-12-28 00:55，本机构建，未推送 main、未发 Release；代码提交 `a3ffd87`）
+
+### 范围说明（S4 收尾：E1 安全子集 + E2 + E3；E4/E5 已在前序版本落地）
+
+- 对应 `optimization-plan-2026-12-27.md`（v2.1）S4：**E1** 按清单预先批准的回退分支采用「**共享常量去重 + 无损社区去重**」安全子集（**不做未经验证的强制单模板注入**，保住 `auto` 模板多样性 100% 不下降）；**E2** 字节预算分块 + map-reduce + 逐块 checkpoint 断点续跑；**E3** transcript 引文保守模糊对齐 + 显式 warning + 局部 diff 重试；**E4**（ASR 磁盘缓存与逐块断点）已在 `0.14.7` 接入生效；**E5**（tier/提示词语义门禁）已在 `0.15.0` 按清单归口建议落在设置工具权限层。至此 S4 全部条目闭环。
+- 提示词模板默认常量文本、用户自定义模板、`templateHash` 均未改动（模型/tier/提示词指纹语义不变）。
+
+### 行为变更与机制
+
+- **E1 共享指南去重与无损社区去重**：
+  - 当 `templateChoice: 'auto'` 拼接 7 套模板指南（`templatePrompt`）时调用 `template-prompts.js` 的纯函数 `dedupeTemplateGuidePrompt`：把 7 套里重复的 `NOTE_BASICS` 与 `NOTE_DEPTH_RULES` 共享段提取到开头**只输出一次**，7 个 `===== 模板 id：xxx` 标题块与每套独有指南全部原样保留、顺序不变。实测模板指南块从 **24,870 字符降至 14,555 字符（每次成文省 10,315 字符 / -41.5%）**（单次 synthesis 输入随之约省 ~3K token，且保持全部模板体裁可见）。
+  - assessment 与 synthesis 提示渲染传 `dedupeExactCommunity: true`：仅对**完全相同文本**的弹幕/评论做无损折叠（保留首行原 `id`/`time`/`text`/`likes`，绝不改写文本、不做 Top-N 截断）。刻意不直接调用 `sources.dedupeNoise`（它会剥掉 `id/time` 并截断，破坏证据 id 契约）；`pack` 原数组保持不变，因此即便模型引用了被折叠行的 `id`，`resolveEditorialEvidence` 仍能在原 `pack` 中按 id 找到原文核验（不会误拒）。
+- **E2 超长材料 map-reduce 与逐块原子 checkpoint（借鉴 BiliNote `request_chunker.py` 思路的本地实现，零外部服务）**：
+  - 触发条件：`planMaterialChunks` 估算 `{transcriptRows, danmaku, comments}` UTF-8 字节超过阈值（默认 `DEFAULT_CHUNK_THRESHOLD_BYTES` **96 KB**，可用非模型配置 `editorialChunkThresholdBytes` 调整；默认单块预算 `DEFAULT_CHUNK_MAX_BYTES` **64 KB**，可选 `editorialChunkMaxBytes` 调整，硬顶 **128 KB**）才启用。正常长度视频**完全走原单次成文路径**（不改一次调用、不增加模型调用次数）。
+  - 预算护栏：`remainingRunBudget = maxModelCallsPerRun - runModelCalls`；**只有 `remainingRunBudget >= 2` 且计划 map 块数 `<= maxMapCalls`（`min(12, remainingRunBudget - 1)`）** 才进入分块——否则（例如剩余预算只有 1 次）回退非分块单次成文，避免把宝贵预算浪费在 map 块上导致 reduce 必死。所有 map 与 reduce 调用全部经过 `askJson`（统一执行模型策略租约 `verifyModelPolicyLease`、硬预算 `runModelCalls`/`batchUsed` 预留、熔断、审计 `model-calls.ndjson`、超时与失败分类），绝不绕过授权与预算。
+  - map 阶段：按字幕行连续切分不重叠主区间（单行超预算独占一块、绝不从行中切断；`contextBefore` 仅作相邻衔接参考单独标注），每块用精简提取 prompt 输出 `{claims:[...]}`；`mapCheck` 只保留能在本块（含 overlap 行）真实通过 `resolveEditorialEvidence` 校验的证据，保留原始 `id` 与逐字 `quote` 供 reduce 与全量复核。
+  - 原子 checkpoint：每块成功结果以 `.tmp` → `rename` 原子落盘到 `local/synthesis-checkpoints/<bvid>/`；`ckMeta` 绑定 `bvid/part/provider/model/tier/templateHash/chunkIndex/chunkContentHash`（内容哈希只含实质材料与模型配置、**不含可变 `warnings`**，跨重启/重试稳定）。进程崩溃、超时或后续块失败时已完成的块文件**保留不删**，下次进入 map-reduce 时同 `ckMeta` 命中直接复用、**不再调用对应块模型**，只补跑未完成块。笔记成功提交时在与 `clearEditorialDraft` 同一个 `runSerialized` 提交锁内调用 `clearSynthesisCheckpoints` 清理该 bvid 全部断点（非分块成功路径同样清理历史残留）。
+  - reduce 阶段：`dedupeMapClaims` 按规范化文本确定性合并去重各块候选 claim（合并 evidence 并去重、保留原顺序，不做无依据文本拼接），放进 `{ ...pack, transcriptRows: [], mapClaims, danmaku: slice(0,200) }`（弹幕留 200 条样本、**热评 `comments` 保留**供模型补充社区旁证与冲突）。渲染证据 JSON 附带 `mapClaimsNote` 说明其含义；最终 `checkSynthesis` **仍在完整原 `pack` 上**逐条运行 `mapEditorialDraft`（`matchSubtitleQuote` 规范化唯一子串回映真实原文与起止秒数）与 `validateTemplateData`——checkpoint 或 map 结果里的任何幻觉引文/id 都无法写进笔记。
+- **E3 字幕引文对齐、部分修复保留与局部 diff 重试**：
+  - `repairSynthesisDraft` 显式传 `transcriptRows` 与 `matchTranscriptQuote`（对接 `matchSubtitleQuote`），`repairDraftEvidence` 对 `transcript` 失败证据先规范化唯一精确对齐、再保守模糊对齐（阈值 ≥0.85、种子行 trigram/bigram 粗筛 + ≤150 窗口预算/claim 与全局 1500 窗口上限、相似度与次佳窗口 margin 约束），命中后取**原字幕逐字原文片段**且必须 `checkEvidence` 通过才接受；**绝不虚构引文、绝不静默丢弃不可修复的 transcript 证据**。整篇修复或部分修复被采用时均输出告警：`EVIDENCE_QUOTE_REPAIRED`，若发生模糊对齐额外附 **`QUOTE_FUZZY_ALIGNED_TRANSCRIPT`**（可审计）。
+  - `askJson` 支持**部分修复成果保留与去重计数**：局部修复即使因其它 claim 未过而暂未整篇通过，也更新 `lastDraftRaw` 供后续局部合并与草稿落盘使用；用按 **`claimIndex + 证据签名`** 维度去重的账本只把新发生的净变化计入 `healStats.quoteRepairs`（先按 claim 内配对「减少+新增」替换再算纯丢弃 `quoteDrops`），避免多次重试重复计数、避免跨 claim 引用同一热评或收敛到同一目标句时碰撞/误报为 drop（专项测试钉死两个不同 claim 收敛到同一 `T0` 时 `quoteRepairs=2, quoteDrops=0`）。
+  - **局部 diff 重试（`buildLocalDiffRetry` + `askJson` `buildRetryPrompt` 钩子）**：仅当 `lastErrors` **全部**以 `claims[` 开头（纯 claim 级错误，不含 `title/overview/templateData` 顶层错误）且能提取非空失败下标时启用（否则回退原有完整重试提示）。上下文用失败 claim 的 `text`/引文 bigram 相关性筛选最多 30 行字幕窗口（bigram 零命中时按全片均匀间隔抽 30 行而非只取开头 30 行）+ 失败 claim 引用的 `id` 对应评论/弹幕（经 `buildClaimPatchRetryContext` 压缩，预算 `maxChars:30000`），并配**专用纯局部修复 `system`**（明确只输出 `{"targetIndices":[...],"claims":[...]}`，不诱导模型输出完整笔记 JSON，也不重发 7 套模板指南）。
+  - **防错配合并护栏（两轮独立审查重点验证）**：仅当 ① 响应带 `targetIndices` 且其长度等于 `claims.length`、每项都属于允许槽位集合，或 ② 未带 `targetIndices` 且 `claims` 条数恰好等于允许槽位数（严格按允许槽位顺序对应）时才调用 `applyClaimPatch` 合并，且 `cleanPatch` **只传 `targetIndices?` 与 `claims`**（不透传 `title/overview/templateData/conflicts`——基础模板的标题、导语与结构不被局部修复改动）；否则（例如模型无视局部格式返回完整 N 条草稿且无 `targetIndices`）**不合并，直接把响应当完整草稿走完整 `check`**。合并后仍必须通过完整 `checkSynthesis`（全量引文回映 + 模板 schema 校验）才返回成功。`askJson` 内 `currentSystem`/`activePatchPlan` 在每次构建重试前统一重置，局部重试遇 transport 重试时保持同一三元组重发配对一致；每次进入局部重试在运行 warnings 记 `LOCAL_DIFF_RETRY`。
+
+### 测试与两轮独立审查
+
+- `npm run verify` **6/6 全绿（exit 0）**：单测 **895 pass / 0 fail**（0.15.0 的 884 + 净增 11）；`client-smoke` PASS；`interaction-smoke` 130 pass / 0 fail；真实 Chrome `browser-smoke` **141 pass / 0 fail**；`check-size` PASS（未改 `client.js`）。`npm run typecheck` exit 0。
+- 新增 `plugin/tests/opt-s4-orchestration.test.mjs`（11 项离线编排测试）：E1 共享段计数 ==1 且 7 模板全保留+无损去重、E3 模糊漂移零重写修复 + 告警码 / 编造引文拒绝修复且不静默丢弃、E3 局部重试 prompt 大幅缩小且兄弟要点原样保留、E2 长材料 map-reduce 消费 `mapClaims` 并提交后清理 checkpoint、E2 最后块失败保留前序 checkpoint 且换全新 orchestrator 实例后**只补调 1 次 map 模型**续跑成功；以及审查回归反例（无 `targetIndices` 完整草稿不错位混合、混合越权 `targetIndices` 拒绝整包合并、部分 fuzzy 修复计数/告警保留且收敛同目标 `quoteRepairs=2/quoteDrops=0`、剩余预算 1 次时跳过 map-reduce 完成单次成文）。
+- **两轮独立只读审查闭环**：第 1 轮复现并报告局部合并错配（`[C0,C1,FULL_C0]`）、部分修复计数/告警丢失、低预算强制分块 3 项「建议修」；修复后第 2 轮复核确认主路径全部通过，另指出统计去重跨 claim 副作用与 `#1b` 测试判别力可加强——已改为按 `claimIndex` 维度账本 + 过滤前替换配对 + 纯 `claims` patch + 高判别力反例测试，精确测试验证通过。
+
+
 
 ### 依据与定位（S3 D1–D9 + E5，按已拍板 v2.1 方案）
 

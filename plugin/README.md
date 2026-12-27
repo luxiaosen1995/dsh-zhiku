@@ -4,7 +4,9 @@
 
 当前正式发行版本：**0.14.5**（2026-12-27，[GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5)） · [MIT License](./LICENSE) · 仅从 [GitHub Releases](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发，不发布到 npm。
 
-> **当前源码/本机构建 0.15.0（2026-12-28 00:32，未推送 main、未发 Release）：工具返回契约与语义设置门禁。** Agent `list_notes` 的字符串 bvid 过滤真正生效并默认游标分页；`get_note` 支持 `fields` 投影、`settings.get` 默认精简并支持 `sections` 按需读取（模型目录 30s TTL 缓存）；`status` 与 Agent `bootstrap` 默认轻量（`watch.selection` 契约不变），面板路径保持原样；`poll` 按 reason 聚合跳过项并从只读缓存分页（翻页不重跑轮询），`watch-state` 按批落盘；`tier`/提示词修改须用户确认（`confirmSemanticChange:true`+`userIntent`），面板自改不受影响。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
+> **当前源码/本机构建 0.15.1（2026-12-28 00:55，未推送 main、未发 Release）：成文共享指南去重、长材料分块断点续跑与局部 diff 重试。** `auto` 7 套模板指南共享段只注入一次（-10,315 字符）且体裁多样性不变；超字节预算材料 map-reduce 并逐块原子 checkpoint（崩溃/超时后跨实例只补未完成块，提交后清理）；字幕引文保守模糊对齐带告警且不虚构，claim 级错误局部精简重试加严格槽位护栏。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
+
+> **0.15.0 · 工具返回契约与语义设置门禁（2026-12-28）：** Agent `list_notes` 的字符串 bvid 过滤真正生效并默认游标分页；`get_note` 支持 `fields` 投影、`settings.get` 默认精简并支持 `sections` 按需读取（模型目录 30s TTL 缓存）；`status` 与 Agent `bootstrap` 默认轻量（`watch.selection` 契约不变），面板路径保持原样；`poll` 按 reason 聚合跳过项并从只读缓存分页（翻页不重跑轮询），`watch-state` 按批落盘；`tier`/提示词修改须用户确认（`confirmSemanticChange:true`+`userIntent`），面板自改不受影响。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。
 
 > **0.14.7 · 快照规范化指纹与轻量探测复用、included 缓存穿透护栏、评估缓存扩容与 ASR 断点缓存（2026-12-28）：** 快照 `hashVersion:2` 剥离 `capturedAt` 与动态页面字段，探测一致时直接复用 capture 与视频备份（`refresh` 穿透）；自动轮询对同指纹有效笔记短路复用、显式 `run`/`forceRetry`/`refresh` 一律穿透，指纹保留模型/tier/提示词并支持旧记录读时迁移；评估记录 300→5,000 加索引 LRU 与单 bvid 终身尝试闸门（默认 12）；ASR 逐块 checkpoint 落盘缓存命中仍写侧车；另交付度量基线脚本、116 重复 run 场景分解与隔离安装验证。完整说明见 [CHANGELOG.md](https://github.com/luxiaosen1995/dsh-zhiku/blob/main/CHANGELOG.md)。生产激活仍需在维护窗口安装新 tgz 并重开 DSH。
 

@@ -4,7 +4,7 @@
 - Node.js ESM（`package.json` `type: module`），TypeScript 类型检查（`tsc -p tsconfig.json`）；无运行时第三方依赖。
 - esbuild 单入口构建 CJS 插件壳，`client.js` 为 React external 的前端产物，体积上限 1,572,864 B。
 - 测试与验收：`npm run verify`（= `node plugin/scripts/verify.mjs` 6 步 + `npm run typecheck`）；单测入口 `node --test tests/*.test.mjs`（cwd 必须为 `plugin`）。
-- 版本声明位置：`package.json`、`package-lock.json`（`version` 与 `packages[""].version`）、`plugin/package.json`（`0.15.0`）、根 `README.md` 徽章与「当前源码/本机构建」行、`plugin/README.md`「当前源码/本机构建」行（`client.js` 内不硬编码版本号）。
+- 版本声明位置：`package.json`、`package-lock.json`（`version` 与 `packages[""].version`）、`plugin/package.json`（`0.15.1`）、根 `README.md` 徽章与「当前源码/本机构建」行、`plugin/README.md`「当前源码/本机构建」行（`client.js` 内不硬编码版本号）。
 
 ## 架构
 - `plugin/src/`：知库插件核心。工具入口在 `tools.js` / `contracts.js`，HTTP 面板在 `http.js`；成文主链为 `orchestrator.js` + `editorial.js` + `editorial-prompts.js` + `editorial-selfheal.js` + `model-runner.js`；批量与监听为 `watch.js`；模板/收藏夹/快照分别在 `templates.js`、`collections.js`、`snapshots.js`。
@@ -42,7 +42,7 @@
 - openviking 记忆注入 311 次 / 4.12 MB，其中 `user/message` 注入留存约 23.75M token（cacheRead 6.13%），单块 9,003 B 重复出现 42 次。
 - 宿主账号级限流：DevEco `UserSessionLimitExceeded`（429/403）7 次，与 31 个并行 worker 高峰重合；重试忽略 `providerRetryAfterMs: 60000`（1.2–1.4 s 后即重试再 429）。
 - compaction 净收益为正（每次把每步 cacheRead 降约 250K token），当前每 391 步一次，建议改为按 cacheRead 阈值触发；`compaction/prune` 59 次已省 195,538 token。
-- 本次 token/速度审计报告（**v2.1**，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`；可执行实施清单（S0–S5，**已按方案评审修订为 v2.1**）见 `docs/analysis/optimization-plan-2026-12-27.md`。实施进度：Stage 1（`0.14.7`，commit `af5e929`）完成 S0 脚本+S1+S2 与 E4 缓存层；Stage 2（`0.15.0`，commit `4b29680`）完成 S3（D1–D9）+ E5 语义设置门禁；S4 编排（E1–E3）与 S5-A（F1/F2）在后续阶段实施。所有代码均未装进生产 `desktop` profile、未重启 DSH（仍需用户按 `docs/analysis/s0-user-runbook-2026-12-27.md` 在维护窗口操作）。
+- 本次 token/速度审计报告（**v2.1**，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`；可执行实施清单（S0–S5，**已按方案评审修订为 v2.1**）见 `docs/analysis/optimization-plan-2026-12-27.md`。实施进度：Stage 1（`0.14.7`，commit `af5e929`）完成 S0 脚本+S1+S2 与 E4 缓存层；Stage 2（`0.15.0`，commit `4b29680`）完成 S3（D1–D9）+ E5 语义设置门禁；Stage 3（`0.15.1`，commit `a3ffd87`）完成 S4（E1 安全子集、E2 分块 checkpoint、E3 模糊对齐与局部重试，E4/E5 已提前落地）；只剩 S5-A（F1 队列与 F2 退避）在 `0.16.0` 实施。所有代码均未装进生产 `desktop` profile、未重启 DSH（仍需用户按 `docs/analysis/s0-user-runbook-2026-12-27.md` 在维护窗口操作）。
 - **v2.1 评审关键结论**：上下文 `tool/result` 是 Agent 的 `util.inspect` 输出（中位 1,272 B，超 spill 阈值的仅占 7.3%），因此「插件返回瘦身」直接省上下文 token 的上限有限（估 15–40M cacheRead），总 token 降幅主要来自减少步数与 `inspect` 次数。实施缓存短路必须穿透 `forceRetry`/`forceRefresh`/显式 run、保留 `provider/model` 维度、`materialHash` 用完整去重集合哈希，改哈希算法需灰度迁移避免存量缓存一次性失效。
 
 ## 0.14.7 实施要点与踩坑沉淀（2026-12-28 00:03）
@@ -64,3 +64,9 @@
 - **E5 门禁**：`model-policy.js` `semanticConfirmationVerdict(patch, {confirmSemanticChange, userIntent})` 只认顶层 options（≥6 字 userIntent），拦 `synthesis.tier`、`assessment.prompt`、`synthesis.prompt`（不拦 `threshold`）。接在 `tools.js` `settings.update` 的模型策略拦截之后，面板 HTTP `set_settings` 不过此门禁。拒绝/成功分别写 `semantic-policy-denied`/`semantic-policy-confirmed` 到 `model-policy-audit.ndjson`。
 - **renderJson 预算兜底**：非 execute 限制，仅渲染层超 20,000 字符时转可解析摘要（键名全部截断、三档缩减 + 固定键 `minimalRenderSummary` + 非对象分支），保证任何极端输入渲染文本 <24,847 且 `JSON.parse` 通过。
 - **端到端验证脚本**：`node plugin/scripts/verify-s3-contract-e2e.mjs [--out x.json]`（离线临时根 60 篇合法种子笔记，走 `tools → manageDispatch → http.dispatchAction → store` 真链路，同时断言面板路径不变，脚本入口有 main 守卫可重复运行）。TDD 下一阶段的 `.test.pending` 文件不要留在 `tests/*.test.mjs` 通配里跑全量 verify（`node --test` 会把它们跑进去）。
+
+## 0.15.1 S4 成文链路要点
+
+- **E1 安全子集**：orchestrator `auto` 分支对拼接指南调 `dedupeTemplateGuidePrompt`（实测 24,870→14,555 字符，7 头全在），assessment/synthesis `renderEditorialPrompt` 传 `dedupeExactCommunity:true`（只去完全相同文本保留首行 id，`pack` 原数组不动所以后行 id 仍能校验通过）。
+- **E2 分块 map-reduce**：阈值 `editorialChunkThresholdBytes`（默认 96KB）与块上限 `editorialChunkMaxBytes`（默认 64KB，硬顶 128KB）可在非模型 config 调；仅当 `remainingRunBudget >= 2 && chunks.length <= maxMapCalls` 才分块，否则回退单次成文。map/reduce 都走 `askJson`（租约、预算、熔断、审计全生效）；checkpoint 在 `local/synthesis-checkpoints/<bvid>`，`chunkContentHash` 不含 warnings 防漂移；笔记提交 `runSerialized` 内 `clearSynthesisCheckpoints` 清理，失败保留续跑；reduce `reducePack` 去掉大 transcript 但保留 `mapClaims`、热评 `comments` 与 200 条弹幕样本，`checkSynthesis` 闭包仍对完整原 `pack` 复核。
+- **E3 局部重试与账本**：`askJson` 支持 `buildRetryPrompt` 返回 `{prompt, system?, patchPlan}` 与 `currentSystem`/`activePatchPlan` 状态机。merge 严格限制：显式 `targetIndices` 长度等于 claims 且全部属于 `idxList`，或未带 `targetIndices` 但条数恰好等于 `idxList.length`；`cleanPatch` 只含 `targetIndices?/claims`（不透传 title/overview/templateData/conflicts），否则直接当完整草稿 `check`。修复统计用 `claimIndex + 证据签名` 去重账本，先算每 claim 未过滤净差配对替换再算纯 drop（防跨 claim 同引文误算 drop）。`DATA_RULE` 文本含裸 `<evidence>` 开标签，测试解析 evidence JSON 必须从 `options.messages` 而非拼接了 system 的字符串提取（本阶段踩坑）。
