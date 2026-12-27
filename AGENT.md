@@ -41,4 +41,4 @@
 - openviking 记忆注入 311 次 / 4.12 MB，其中 `user/message` 注入留存约 23.75M token（cacheRead 6.13%），单块 9,003 B 重复出现 42 次。
 - 宿主账号级限流：DevEco `UserSessionLimitExceeded`（429/403）7 次，与 31 个并行 worker 高峰重合；重试忽略 `providerRetryAfterMs: 60000`（1.2–1.4 s 后即重试再 429）。
 - compaction 净收益为正（每次把每步 cacheRead 降约 250K token），当前每 391 步一次，建议改为按 cacheRead 阈值触发；`compaction/prune` 59 次已省 195,538 token。
-- 本次 token/速度审计报告（v2，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`。
+- 本次 token/速度审计报告（v2，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`；**可执行实施清单（S0–S5，含改动位置、关键改法、验收、回滚、依赖与排期）见 `docs/analysis/optimization-plan-2026-12-27.md`**。当前状态：仅完成审计与计划，**未改任何生产代码**。
