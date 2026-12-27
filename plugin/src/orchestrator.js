@@ -144,6 +144,7 @@ import {
   extractFailingClaimIndices,
   buildClaimPatchRetryContext,
   applyClaimPatch,
+  retryDelayMsForFailure,
 } from './editorial-selfheal.js'
 import { dedupeTemplateGuidePrompt } from './template-prompts.js'
 import {
@@ -157,6 +158,7 @@ import {
   DEFAULT_CHUNK_MAX_BYTES,
   DEFAULT_CHUNK_THRESHOLD_BYTES,
 } from './material-chunker.js'
+import { createJobQueue, computeBatchPlan } from './job-queue.js'
 
 export const DEMO_WARNING =
   '演示模式：实时证据不可用，本次使用本地 fixture（标记 demo:true），不是真实原片证据；请以真实 run 结果为准。'
@@ -2443,14 +2445,22 @@ export function createOrchestrator(options = {}) {
           if (cls.retrySameRoute && transportLeft > 0 && canStartRetry()) {
             transportLeft -= 1
             healStats.retries += 1
-            const backoffBase = cls.retryAfterMs > 0 ? Math.min(cls.retryAfterMs, 30000) : runtime.retryBackoffMs
             const attemptIndex = Math.max(0, runtime.modelTimeoutRetries - transportLeft - 1)
-            const waitMs = Math.min(30000, Math.round(backoffBase * Math.pow(2, Math.min(4, attemptIndex))) + Math.floor(Math.random() * 400))
+            const localBackoffMs = Math.round(runtime.retryBackoffMs * Math.pow(2, Math.min(4, attemptIndex))) + Math.floor(Math.random() * 400)
+            // F2: wait max(localBackoff, providerRetryAfterMs) (upstream hints
+            // honored up to 300s inside helper, local exponential backoff no
+            // longer discarded by an earlier 30s ceiling).
+            const waitMs = retryDelayMsForFailure({ localBackoffMs, result: called, failureClass: cls })
             const nextIdx = findUsableCandidate(true)
             if (nextIdx >= 0 && (cls.kind === 'queue_busy' || !breaker.canUse(currentRoute, modelStage))) {
               switchCandidate(nextIdx)
             }
             if (waitMs > 0) await sleepWithSignal(waitMs, signal)
+            // Re-check stage retry window and abort AFTER a potentially long
+            // upstream cooldown sleep; never fire a blind call past budget/time.
+            if (!canStartRetry() || signal?.aborted) {
+              return buildFailure(failureFields, false)
+            }
             continue
           }
 
@@ -4921,11 +4931,187 @@ export function createOrchestrator(options = {}) {
     }
   }
 
-  return {
+  // F1: lazy single-process persistent batch job queue. Runtime reservations
+  // (`jobId -> Set<bvid>`) mirror `watch.reserveBatchBvids` and are released
+  // as each item settles (runner finally) and on cancel/dispose. Crash restart
+  // rebuilds them naturally as resumed jobs re-enter the runner.
+  let batchQueueInstance = null
+  let batchWatchRef = null
+  const batchJobReservations = new Map()
+
+  function reserveBatchForJob(jobId, bvids) {
+    const list = (Array.isArray(bvids) ? bvids : [])
+      .map((bvid) => (typeof bvid === 'string' ? bvid.trim() : ''))
+      .filter(Boolean)
+    if (list.length === 0) return
+    if (!batchJobReservations.has(jobId)) batchJobReservations.set(jobId, new Set())
+    const set = batchJobReservations.get(jobId)
+    for (const bvid of list) set.add(bvid)
+    batchWatchRef?.reserveBatchBvids?.(list, jobId)
+  }
+
+  function releaseBatchForJob(jobId, bvids = null) {
+    const tracked = batchJobReservations.get(jobId)
+    const list = Array.isArray(bvids) ? bvids : tracked ? [...tracked] : []
+    if (list.length > 0) batchWatchRef?.releaseBatchBvids?.(list, jobId)
+    if (bvids === null) {
+      batchJobReservations.delete(jobId)
+    } else if (tracked) {
+      for (const bvid of bvids) tracked.delete(bvid)
+      if (tracked.size === 0) batchJobReservations.delete(jobId)
+    }
+  }
+
+  function getBatchQueue(options = {}) {
+    if (isPlainObject(options) && options.watch && typeof options.watch === 'object') {
+      batchWatchRef = options.watch
+    }
+    if (!batchQueueInstance) {
+      const configuredConcurrency = config?.editorial?.runtime?.concurrency
+      const defaultConcurrency = Number.isInteger(configuredConcurrency)
+        ? Math.min(4, Math.max(1, configuredConcurrency))
+        : 3
+      batchQueueInstance = createJobQueue({
+        dir: path.join(store.paths.localDir, 'jobs'),
+        defaultConcurrency,
+        maxItemAttempts: 1,
+        leaseFactory: () => orchestrator.modelPolicyLease(),
+        logger: { warn: (message) => baseCtx.logger?.warn?.(message) },
+        // Job-level reservation covers fresh, resumed and bulk-drained items;
+        // runner's own reserve/release covers fast-settling and in-flight items.
+        onJobActive: (jobId, bvids) => reserveBatchForJob(jobId, bvids),
+        onJobSettled: (jobId) => releaseBatchForJob(jobId, null),
+        runner: async (item, { signal, jobId, modelPolicyLease, options: jobOptions = {} } = {}) => {
+          // First line before any await: guarantee this BVID holds a reservation
+          // while its runner is executing, including crash-resumed runs.
+          reserveBatchForJob(jobId, [item.bvid])
+          const forceRetry = jobOptions.forceRetry === true
+          const explicitRerun = jobOptions.explicitRunRerun === true
+          let result = null
+          try {
+            result = await orchestrator.run({
+              request: item.bvid,
+              allowDemo: false,
+              explicitRunRerun: explicitRerun,
+              trigger: 'watch',
+              ...(item.templateId ? { templateId: item.templateId } : {}),
+              ...(forceRetry ? { forceRetry: true } : {}),
+              ...(signal ? { signal } : {}),
+              ...(modelPolicyLease ? { modelPolicyLease } : {}),
+            })
+            const skippedByEditorial = result?.ok === true && result.mode === 'skipped' && result.created === false
+            if (result?.ok === true) {
+              if (skippedByEditorial) {
+                return { ok: true, skipped: true, noteId: null, message: '评估未收录（已记缓存，未重复调用模型）' }
+              }
+              return {
+                ok: true,
+                noteId: typeof result.noteId === 'string' && result.noteId ? result.noteId : null,
+                message: result.cached === true || result.reusedExistingNote === true ? '复用已有笔记（缓存短路）' : '',
+              }
+            }
+            return {
+              ok: false,
+              code: typeof result?.code === 'string' && result.code ? result.code : 'JOB_ITEM_FAILED',
+              message: typeof result?.message === 'string' ? result.message : (typeof result?.notice === 'string' ? result.notice : '笔记生成失败'),
+              // Mirror watch applyOutcome: only explicit retryable:false is a hard
+              // failure (dead-letter); absent retryable is a soft backoff failure.
+              ...(typeof result?.retryable === 'boolean' ? { retryable: result.retryable } : {}),
+            }
+          } catch (cause) {
+            result = { ok: false, code: typeof cause?.code === 'string' ? cause.code : 'JOB_ITEM_THROW' }
+            return {
+              ok: false,
+              code: result.code,
+              message: cause instanceof Error ? cause.message : String(cause),
+              ...(typeof cause?.retryable === 'boolean' ? { retryable: cause.retryable } : {}),
+            }
+          } finally {
+            releaseBatchForJob(jobId, [item.bvid])
+            if (!signal?.aborted) {
+              const skippedByEditorial = result?.ok === true && result.mode === 'skipped' && result.created === false
+              const statusForWatch = result?.ok === true ? (skippedByEditorial ? 'skipped' : 'done') : 'failed'
+              try {
+                batchWatchRef?.recordBatchOutcome?.({
+                  bvid: item.bvid,
+                  sourceId: item.sourceId,
+                  status: statusForWatch,
+                  code: typeof result?.code === 'string' ? result.code : '',
+                  message: typeof result?.message === 'string' ? result.message : (typeof result?.notice === 'string' ? result.notice.slice(0, 300) : ''),
+                  ...(typeof result?.retryable === 'boolean' ? { retryable: result.retryable } : {}),
+                  ...(result?.retryAfterMs !== undefined ? { retryAfterMs: result.retryAfterMs } : {}),
+                  ...(result?.cooldownUntil !== undefined ? { cooldownUntil: result.cooldownUntil } : {}),
+                })
+              } catch (cause) {
+                baseCtx.logger?.warn?.(`batch queue outcome sync failed: ${cause instanceof Error ? cause.message : String(cause)}`)
+              }
+            }
+          }
+        },
+      })
+    }
+    return batchQueueInstance
+  }
+
+  const orchestrator = {
     store,
     paths: store.paths,
     config,
     mode,
+
+    /** Lazily create (and optionally bind `watch` for reservations) the F1 job queue. */
+    getBatchQueue,
+
+    /** Pure deterministic batch planner (reuses watch planning rules). */
+    computeBatchPlan(input = {}) {
+      return computeBatchPlan(input)
+    },
+
+    /** Persist and immediately background-start a batch, reserving BVIDs in watch. */
+    async startBatchJob(input = {}) {
+      const opts = isPlainObject(input) ? input : {}
+      const queue = getBatchQueue({ watch: opts.watch ?? batchWatchRef })
+      if (opts.watch?.running === true || batchWatchRef?.running === true) {
+        return {
+          ok: false,
+          code: 'CYCLE_RUNNING',
+          message: '当前有一轮 poll 轮询正在运行，为避免重复处理请先等本轮 poll 结束（或使用 get_progress 查看已有批量作业）。',
+        }
+      }
+      const items = Array.isArray(opts.items) ? opts.items : []
+      return queue.startBatch({
+        items,
+        idempotencyKey: typeof opts.idempotencyKey === 'string' ? opts.idempotencyKey : '',
+        concurrency: opts.concurrency,
+        options: isPlainObject(opts.options) ? opts.options : {},
+        forceNew: opts.forceNew === true,
+        autoStart: true,
+      })
+    },
+
+    /** Sorted unique BVIDs currently reserved by active batch jobs (for plan dedupe). */
+    getActiveBatchBvids() {
+      const set = new Set()
+      for (const bvids of batchJobReservations.values()) {
+        for (const bvid of bvids) set.add(bvid)
+      }
+      return [...set].sort()
+    },
+
+    /** Release watch reservations for one finished or cancelled batch job. */
+    releaseBatchReservations(jobId) {
+      if (typeof jobId === 'string' && jobId) releaseBatchForJob(jobId, null)
+      return { ok: true }
+    },
+
+    /** Release all in-memory watch reservations and stop queue timers cleanly. */
+    async disposeBatchQueue({ cancel = false } = {}) {
+      for (const jobId of [...batchJobReservations.keys()]) {
+        releaseBatchForJob(jobId, null)
+      }
+      if (!batchQueueInstance) return { ok: true, skipped: true }
+      return batchQueueInstance.dispose({ cancel: cancel === true })
+    },
 
     /** Run one request end to end. Never throws for expected failures. */
     async run({
@@ -5193,6 +5379,8 @@ export function createOrchestrator(options = {}) {
       }
     },
   }
+
+  return orchestrator
 }
 
 /**

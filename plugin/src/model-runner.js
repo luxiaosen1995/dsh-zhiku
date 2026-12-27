@@ -22,6 +22,10 @@ function causeMessage(cause) {
 }
 
 function numericHint(value) {
+  // Only finite positive numbers or non-blank numeric strings: reject booleans
+  // (Number(true)===1), arrays ([5000]) and objects so they cannot mask hints.
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  if (typeof value === 'string' && value.trim() === '') return null
   const n = Number(value)
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null
 }
@@ -40,9 +44,30 @@ function transportHints(source) {
   if (status) out.httpStatus = status
   const code = source?.providerErrorCode ?? source?.failure?.code ?? source?.failure?.type
   if (typeof code === 'string' && code.trim()) out.providerErrorCode = code.trim().slice(0, 80)
-  const retryAfterMs = numericHint(source?.retryAfterMs ?? source?.failure?.retryAfterMs)
-  if (retryAfterMs) out.retryAfterMs = retryAfterMs
-  else if (numericHint(source?.retryAfter ?? source?.failure?.retryAfter)) out.retryAfterMs = numericHint(source?.retryAfter ?? source?.failure?.retryAfter) * 1000
+  // F2: preserve upstream providerRetryAfterMs as well as retryAfterMs so
+  // classifyModelFailure / retryDelayMsForFailure never lose the server hint.
+  // Iterate candidates so a garbage value (e.g. providerRetryAfterMs:"soon") does
+  // not mask a valid fallback retryAfterMs via `??`.
+  const firstNumericHint = (values) => {
+    for (const value of values) {
+      const parsed = numericHint(value)
+      if (parsed !== null) return parsed
+    }
+    return null
+  }
+  const retryAfterMs = firstNumericHint([
+    source?.providerRetryAfterMs,
+    source?.retryAfterMs,
+    source?.failure?.providerRetryAfterMs,
+    source?.failure?.retryAfterMs,
+  ])
+  if (retryAfterMs !== null) out.retryAfterMs = retryAfterMs
+  else {
+    const seconds = firstNumericHint([source?.retryAfter, source?.failure?.retryAfter])
+    if (seconds !== null) out.retryAfterMs = seconds * 1000
+  }
+  const providerRetryAfterMs = firstNumericHint([source?.providerRetryAfterMs, source?.failure?.providerRetryAfterMs])
+  if (providerRetryAfterMs !== null) out.providerRetryAfterMs = providerRetryAfterMs
   return out
 }
 
@@ -54,7 +79,10 @@ function safeFailure(value, depth = 0) {
   if (Array.isArray(value)) return value.slice(0, 8).map((row) => safeFailure(row, depth + 1))
   if (isPlainObject(value)) {
     const out = {}
-    for (const key of Object.keys(value).slice(0, 16)) out[key] = safeFailure(value[key], depth + 1)
+    // Always keep retry/backoff keys first so the 16-key cap can never drop them.
+    const priority = ['providerRetryAfterMs', 'retryAfterMs', 'retryAfter', 'code', 'type', 'status']
+    const keys = [...priority.filter((k) => Object.hasOwn(value, k)), ...Object.keys(value).filter((k) => !priority.includes(k))]
+    for (const key of keys.slice(0, 24)) out[key] = safeFailure(value[key], depth + 1)
     return out
   }
   return '[unavailable]'

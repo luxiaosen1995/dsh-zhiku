@@ -521,7 +521,9 @@ test('F2: retryDelayMsForFailure respects providerRetryAfterMs, local max and cl
   assert.equal(retryDelayMsForFailure({ localBackoffMs: 3000, result: { failure: { providerRetryAfterMs: 45000 } } }), 45000)
   assert.equal(retryDelayMsForFailure({ localBackoffMs: 1000, result: { headers: { 'retry-after': '5' } } }), 5000)
   assert.equal(retryDelayMsForFailure({ failureClass: classifyModelFailure({ code: 'HTTP_429', retryAfterMs: 12000 }) }), 12000)
-  assert.equal(retryDelayMsForFailure({ localBackoffMs: 1000, result: { providerRetryAfterMs: 99999999 } }), 120000)
+  // F2 S5 (0.16.0): realistic Retry-After up to 300s is honored unclamped; pathological multi-hour values cap at 300s.
+  assert.equal(retryDelayMsForFailure({ localBackoffMs: 1000, result: { providerRetryAfterMs: 300000 } }), 300000)
+  assert.equal(retryDelayMsForFailure({ localBackoffMs: 1000, result: { providerRetryAfterMs: 99999999 } }), 300000)
   assert.equal(classifyModelFailure({ code: 'HTTP_429', providerRetryAfterMs: 60000 }).retryAfterMs, 60000)
   assert.equal(classifyModelFailure({ code: 'HTTP_429', failure: { providerRetryAfterMs: 41000 } }).retryAfterMs, 41000)
   assert.equal(classifyModelFailure({ code: 'HTTP_429', providerRetryAfterMs: 60000, retryAfterMs: 12000 }).retryAfterMs, 60000)

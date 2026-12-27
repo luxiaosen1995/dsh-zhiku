@@ -1277,6 +1277,13 @@ export function createWatch(options = {}) {
   let catchUpAt = null
   // Server-side cooldown (epoch ms) written by a stop; it only ever delays a run.
   let holdUntilMs = null
+  // BVIDs currently owned by non-terminal async batch jobs (F1):
+  // Map<bvid, Set<ownerToken>> so overlapping batches never release each
+  // other's reservation early. Ordinary runCycle passes skip reserved BVIDs.
+  const batchReservedOwners = new Map()
+  // Real batch outcomes that finish while a dryRun cycle holds inRunCycle are
+  // queued here and replayed in runCycle's finally (never silently dropped).
+  let pendingBatchOutcomes = []
 
   function warn(message) {
     try {
@@ -1644,6 +1651,8 @@ export function createWatch(options = {}) {
     disposed = true
     started = false
     pendingAuto = false
+    batchReservedOwners.clear()
+    pendingBatchOutcomes = []
     clearTimer()
     catchUpAt = null
   }
@@ -2221,6 +2230,11 @@ export function createWatch(options = {}) {
       warnings.push('dryRun 带了 refresh：会读一次收藏夹，但不会写任何本地文件')
     }
 
+    // Snapshot pre-cycle state for dryRun so that any in-memory dryRun mutation
+    // on `state` (e.g. noteStop writing state.holdUntilAt on refresh 412/429) can
+    // be rolled back BEFORE replaying real deferred batch outcomes & flushing.
+    const preCycleDryState = dryRun ? structuredClone(state) : null
+    const preCycleHoldMs = holdUntilMs
     inRunCycle = true
     runCycleDryRun = dryRun
     try {
@@ -2252,7 +2266,7 @@ export function createWatch(options = {}) {
           const stop = stopCodeOf(sync)
           if (stop) {
             stoppedBy = stop
-            noteStop(sync)
+            if (!dryRun) noteStop(sync)
             break
           }
           if (!sync || sync.ok === false) {
@@ -2319,6 +2333,17 @@ export function createWatch(options = {}) {
         let assessedInFolder = 0
         let skippedInFolder = 0
         let failedInFolder = 0
+
+        if (batchReservedOwners.size > 0) {
+          const beforeReserved = plan.runnable.length
+          plan.runnable = plan.runnable.filter((entry) => {
+            if (!batchReservedOwners.has(entry.bvid)) return true
+            skipped.push({ bvid: entry.bvid, reason: 'BATCH_RESERVED', sourceId: folder.sourceId })
+            skippedInFolder += 1
+            return false
+          })
+          if (plan.runnable.length !== beforeReserved) plan.backlog = plan.runnable.length
+        }
 
         if (plan.baseline) {
           // First automatic contact with this folder: everything already there
@@ -2566,7 +2591,27 @@ export function createWatch(options = {}) {
       runCycleDryRun = false
       running = false
       activeKind = null
-      if (!dryRun) {
+      const hadDeferredBatchOutcomes = pendingBatchOutcomes.length > 0
+      if (preCycleDryState) {
+        // Roll back ALL dryRun in-memory side effects on state/holdUntilMs before
+        // applying real batch outcomes, so only genuine batch effects persist.
+        state = preCycleDryState
+        holdUntilMs = preCycleHoldMs
+      }
+      if (hadDeferredBatchOutcomes) {
+        const replay = pendingBatchOutcomes.splice(0, pendingBatchOutcomes.length)
+        for (const entry of replay) {
+          try {
+            recordBatchOutcome(entry, { deferWrite: true })
+          } catch (cause) {
+            warn(`watch: deferred batch outcome replay failed (${messageOf(cause)})`)
+          }
+        }
+      }
+      // Replayed batch outcomes are REAL outcomes (incl. 412/429 holds), so they
+      // flush even when the enclosing cycle itself was a dryRun. dryRun's own
+      // folder state changes are never persisted by this flush.
+      if (!dryRun || hadDeferredBatchOutcomes) {
         try {
           writeStateFile({ force: true })
         } catch (cause) {
@@ -2641,6 +2686,161 @@ export function createWatch(options = {}) {
     }
   }
 
+  /**
+   * Read-only planning snapshot for F1 deterministic batch planning. Uses the
+   * exact same `folderInputs()` source as runCycle (rules, per-folder state
+   * incl. failures/knownBvids, entries, and notedBvids including suppressed
+   * recycle-bin BVIDs) without syncing favourites or writing state.
+   */
+  function getBatchPlanInputs({ folderIds = null } = {}) {
+    if (!started && !running) {
+      rules = readRulesFile()
+      state = readStateFile()
+    }
+    const inputs = folderInputs()
+    if (!inputs.ok) return inputs
+    const wanted = Array.isArray(folderIds) && folderIds.length > 0
+      ? new Set(folderIds.map((value) => String(value).trim()).filter(Boolean).map((value) => value.replace(/^fav_/, '')))
+      : null
+    const rows = inputs.rows
+      .filter((row) => wanted === null || wanted.has(String(row.sourceId)))
+      .map((row) => ({
+        id: row.id,
+        sourceId: row.sourceId,
+        title: row.title,
+        rule: clone(row.rule ?? null),
+        folderState: structuredClone(row.folderState),
+        entries: row.entries.map((entry) => ({ ...entry })),
+        notedBvids: [...row.notedBvids],
+        error: row.error ? { ...row.error } : null,
+      }))
+    return { ok: true, rules: clone(rules), folders: rows }
+  }
+
+  function reserveBatchBvids(bvids, ownerToken = 'default') {
+    const owner = String(ownerToken || 'default')
+    for (const bvid of Array.isArray(bvids) ? bvids : []) {
+      if (typeof bvid !== 'string' || !bvid.trim()) continue
+      const key = bvid.trim()
+      if (!batchReservedOwners.has(key)) batchReservedOwners.set(key, new Set())
+      batchReservedOwners.get(key).add(owner)
+    }
+    return batchReservedOwners.size
+  }
+
+  function releaseBatchBvids(bvids, ownerToken = 'default') {
+    const owner = String(ownerToken || 'default')
+    for (const bvid of Array.isArray(bvids) ? bvids : []) {
+      if (typeof bvid !== 'string' || !bvid.trim()) continue
+      const key = bvid.trim()
+      const owners = batchReservedOwners.get(key)
+      if (!owners) continue
+      owners.delete(owner)
+      if (owners.size === 0) batchReservedOwners.delete(key)
+    }
+    return batchReservedOwners.size
+  }
+
+  /**
+   * Serial watch-state bookkeeping for one batch-queue item outcome, mirroring
+   * runCycle's applyOutcome semantics (knownBvids on note/assessment skip,
+   * failure attempts/backoff/dead-letter on ordinary failure, hold on
+   * Bilibili 412/429). Never penalises caller cancellation, batch lease budget
+   * exhaustion or policy route changes, and never touches state mid-dryRun.
+   */
+  function recordBatchOutcome(input = {}, { deferWrite = false } = {}) {
+    const bvid = typeof input.bvid === 'string' ? input.bvid.trim() : ''
+    if (!bvid) return { ok: false, code: 'BVID_REQUIRED' }
+    if (disposed) return { ok: true, bvid, skipped: true }
+    if (inRunCycle && runCycleDryRun) {
+      // Never apply dryRun's transient state clone / never write during dryRun;
+      // queue this real batch outcome and replay it in runCycle's finally.
+      pendingBatchOutcomes.push({ ...input, bvid })
+      return { ok: true, bvid, deferred: true }
+    }
+    if (!started && !inRunCycle) {
+      rules = readRulesFile()
+      state = readStateFile()
+    }
+    const rawSourceId = input.sourceId !== undefined && input.sourceId !== null ? String(input.sourceId).trim() : ''
+    const sourceId = rawSourceId.replace(/^fav_/, '')
+    const code = typeof input.code === 'string' && input.code ? input.code : ''
+    const nonPenaltyCodes = new Set([
+      'ABORTED',
+      'EDITORIAL_MODEL_ABORTED',
+      'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED',
+      'AUTHORIZED_ROUTE_CHANGED',
+      'JOB_FATAL_ABORTED',
+      'JOB_NOT_FOUND',
+    ])
+    const status = input.status
+    let folderKey =
+      sourceId && isPlainObject(state.folders[`fav_${sourceId}`])
+        ? `fav_${sourceId}`
+        : sourceId && isPlainObject(state.folders[sourceId])
+          ? sourceId
+          : sourceId
+            ? `fav_${sourceId}`
+            : Object.keys(state.folders).find((key) => {
+                const row = state.folders[key]
+                return Array.isArray(row?.knownBvids) && row.knownBvids.includes(bvid)
+              }) ?? null
+
+    // Explicit batch items may omit sourceId: resolve the owning favourite
+    // collection from local store entries so knownBvids/failures still land.
+    if (!folderKey) {
+      try {
+        const collections = typeof store.listCollections === 'function' ? store.listCollections() : []
+        for (const collection of Array.isArray(collections) ? collections : []) {
+          const cid = typeof collection?.id === 'string' ? collection.id : ''
+          if (!cid) continue
+          const detail = store.getCollection(cid)
+          if (Array.isArray(detail?.entries) && detail.entries.some((entry) => entry?.bvid === bvid)) {
+            folderKey = cid
+            break
+          }
+        }
+      } catch (cause) {
+        warn(`watch: batch folder lookup failed for ${bvid} (${messageOf(cause)})`)
+      }
+    }
+
+    if (status === 'done' || status === 'skipped') {
+      if (folderKey) {
+        const folderState = folderStateFor(folderKey)
+        if (!folderState.knownBvids.includes(bvid)) folderState.knownBvids.push(bvid)
+        delete folderState.failures[bvid]
+      }
+      if (!deferWrite) writeStateFile({ force: !inRunCycle })
+      return { ok: true, bvid, status: status === 'done' ? 'known' : 'assessed' }
+    }
+
+    if (status === 'failed') {
+      const isBiliStop = stopCodeOf(input) !== null
+      const requestedHoldMs = stopDelayMs(input, nowMs())
+      if (isBiliStop) noteStop({ ...input, retryAfterMs: requestedHoldMs > 0 ? requestedHoldMs : 10 * 60 * 1000 })
+      const holdDelay = isBiliStop ? (requestedHoldMs > 0 ? requestedHoldMs : 10 * 60 * 1000) : 0
+      if (folderKey && !nonPenaltyCodes.has(code)) {
+        const folderState = folderStateFor(folderKey)
+        const attempts = (folderState.failures[bvid]?.attempts ?? 0) + 1
+        const hardFailure = input.retryable === false
+        const dead = hardFailure || attempts >= 4
+        folderState.failures[bvid] = {
+          code: code || 'RUN_FAILED',
+          attempts,
+          nextRetryAt: dead ? null : new Date(nowMs() + retryDelayMs(attempts)).toISOString(),
+          ...(dead ? { dead: true } : {}),
+          ...(input.message ? { message: String(input.message).slice(0, 300) } : {}),
+        }
+      }
+      if (!deferWrite) writeStateFile({ force: !inRunCycle })
+      return { ok: true, bvid, status: 'failed', holdMs: holdDelay }
+    }
+
+    // Cancelled or unknown terminal bookkeeping: release reservation only.
+    return { ok: true, bvid, status: String(status ?? 'ignored') }
+  }
+
   return {
     start,
     dispose,
@@ -2650,6 +2850,10 @@ export function createWatch(options = {}) {
     listFolders,
     preview,
     runCycle,
+    getBatchPlanInputs,
+    reserveBatchBvids,
+    releaseBatchBvids,
+    recordBatchOutcome,
     /** Read-only diagnostics for tests and status output. */
     get paths() {
       return { rules: paths.watchRulesFile, state: paths.watchStateFile }

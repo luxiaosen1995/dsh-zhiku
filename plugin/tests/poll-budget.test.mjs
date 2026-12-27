@@ -125,7 +125,7 @@ test('a pre-aborted signal performs no work and still finishes cleanly', async (
   assert.equal(env.watch.getStatus().running, false)
 })
 
-test('bili_notes.poll forwards the caller signal and an 8-minute default budget', async (t) => {
+test('bili_notes.poll forwards the caller signal and a 3-minute default budget below cache TTL', async (t) => {
   const workspacePath = tempDir(t)
   const paths = resolvePaths({ workspacePath })
   const store = createStore({ workspacePath })
@@ -164,7 +164,7 @@ test('bili_notes.poll forwards the caller signal and an 8-minute default budget'
   const controller = new AbortController()
   const first = await poll.execute({ dryRun: true }, { signal: controller.signal })
   assert.equal(first.ok, true)
-  assert.equal(calls[0].maxDurationMs, 480000)
+  assert.equal(calls[0].maxDurationMs, 180000)
   assert.equal(calls[0].signal, controller.signal)
   await poll.execute({ dryRun: true, maxDurationMs: 5000 })
   assert.equal(calls[1].maxDurationMs, 5000)

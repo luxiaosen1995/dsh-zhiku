@@ -1229,6 +1229,11 @@ export async function apply(ctx, config = {}) {
             // best effort: the timer may already be gone
           }
           try {
+            void orchestrator?.disposeBatchQueue?.({ cancel: false })
+          } catch {
+            // best effort: the timer may already be gone
+          }
+          try {
             autoSync?.stop?.()
           } catch {
             // best effort: the scheduler timer may already be gone

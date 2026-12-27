@@ -47,6 +47,7 @@ import {
 import { describeCatalog, getCatalogEntry } from './catalog.js'
 import { lookupTranscript } from './transcript-lookup.js'
 import { summarizeWatchSkips, watchSelectionSummary, WATCH_MAX_PER_RUN } from './watch.js'
+import { computeBatchPlan } from './job-queue.js'
 import { WRITE_ACTIONS } from './gates.js'
 import { editorialRuntimeInfo } from './editorial.js'
 import { applySettingsPatch } from './settings-patch.js'
@@ -59,9 +60,10 @@ import {
 } from './model-policy.js'
 
 // A single agent poll call is bounded so it returns before the caller's PTC
-// deadline instead of surfacing as `tool call aborted` with the result thrown
-// away. Completed work is persisted after every video; the next poll resumes.
-const AGENT_POLL_BUDGET_DEFAULT_MS = 8 * 60 * 1000
+// deadline AND stays below the host's ~5-minute (300s) prompt-cache TTL lower
+// bound (F1): default 180s (3 min) instead of 8 min so cacheRead hits survive
+// between poll steps. Large batches use start_batch + short get_progress.
+export const AGENT_POLL_BUDGET_DEFAULT_MS = 3 * 60 * 1000
 const AGENT_POLL_BUDGET_MIN_MS = 1000
 const AGENT_POLL_BUDGET_MAX_MS = 24 * 60 * 60 * 1000
 
@@ -124,7 +126,7 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '',
   '在本工作区，插件的一切功能都通过下列插件工具在对话内完成（它们只在本工作区对你可见）。不论查询、任务、设置还是排障，都不得使用自动电脑操作/CUA、桌面自动化、截图、页面 DOM 或模拟键鼠去打开知库设置页或插件界面：',
   '- `bili_notes.status`：先看工作区状态（默认轻量心跳：依赖概要、写闸、`watch.selection` 已选/未选收藏夹名单与计数、快照 totals 汇总；传 `diagnostic:true` 才展开快照明细与完整 watch folders/rules）；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
-  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；默认是显式运行会穿透 included 缓存重做，`watch`/`poll` 自动轮询命中同指纹有效笔记才短路复用。实际使用的模型、思考强度、阈值和提示词以 `bili_notes.settings({action:"get",sections:["settings","editorial"]})` 返回的规范化配置与 `editorial.capabilities.stages` 为准，查宿主模型目录与各模型支持的推理等级用 `sections:["catalog"]`。若用户要整理、检查或去重收藏夹，`run` 只做只读检查并返回 `kind:"favorite_audit"` 的现状，不改线上；要真正整理，用 `bili_notes.library` 的 `organize_favorites` 先预览、再按用户确认执行。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
+  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；默认是显式运行会穿透 included 缓存重做，`watch`/`poll` 自动轮询命中同指纹有效笔记才短路复用。实际使用的模型、思考强度、阈值和提示词以 `bili_notes.settings({action:"get",sections:["settings","editorial"]})` 返回的规范化配置与 `editorial.capabilities.stages` 为准，查宿主模型目录与各模型支持的推理等级用 `sections:["catalog"]`。若用户要整理、检查或去重收藏夹，`run` 只做只读检查并返回 `kind:"favorite_audit"` 的现状，不改线上；要真正整理，用 `bili_notes.library` 的 `organize_favorites` 先预览、再按用户确认执行。`bili_notes.poll`：默认 `action:"cycle"` 按当前规则手动跑一轮轮询（单次默认预算 3 分钟，低于缓存 TTL）；大批量用 `plan_batch` → `start_batch` 后台作业队列 + 短 `get_progress`/`advance_batch` 推进，不受收藏夹自动笔记勾选限制。',
   '- `bili_notes.folders`：查看已同步的收藏夹，每项带 `selected` / `autoNote`，顶层 `selection` 给出已选/未选名单；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则，`action:"get"` 返回 `rules`、`status` 与 `selection`。设置页的勾选变更会立即保存到后端并同步侧边栏，不需要先点保存。',
   '- `bili_notes.settings`：`action:"get"` 默认回精简配置（`settings` 与 `editorial.settings`/`editorial.capabilities.stages` 可用状态与实际路由）；传 `sections:["catalog"]` 才在 `editorial.catalog.providers[].models[].reasoning.efforts` 给出宿主真实支持的提供方、模型、思考等级，传 `sections:["templates"]` 才回完整提示词模板文本。`action:"update"` 只可修改非模型策略白名单字段（reading、snapshot、collections、transcript、versions、visual、assessment.threshold 等）；`editorial.synthesis.tier` 与 `editorial.*.prompt` 属于改变成文语义的约束（R6 事故教训），修改前必须向用户说明影响并取得明确同意，再传顶层 `confirmSemanticChange:true` 与 `userIntent`（用户原话或摘要，≥6 字），否则返回 SEMANTIC_SETTINGS_CONFIRM_REQUIRED 不保存。模型路由、reasoningEffort、阶段启用开关（assessment/synthesis.enabled）、团队协作、备用开关/列表、重试/并发/调用预算（editorial.runtime）仅由用户在设置页管理；Agent 的 update 写入这些字段会被 MODEL_POLICY_USER_ONLY 拒绝。模型不可用、超时、额度不足时如实报告并等用户决定，不得改模型或改用其他模型；不存在“修复兼容错误”的自行改模型例外，备用模型默认关闭，也不会自动降低思考等级或切换。模型跟随宿主（provider/model 为 null）时两阶段都继承宿主当前选择的思考等级，保存的 reasoningEffort 在该路径被忽略（不会再强制 low）；只有自定义模型的显式推理等级才按目录校验，不支持会报错不降级。',
   '- `bili_notes.account`：账号运行时能力。`action:"status"` 看当前账号、写闸、授权状态与可用写动作；`accounts` 列出已保存账号（不含 Cookie）；`switch`/`logout`/`remove` 用于已保存账号的切换/退出/移除（`switch`/`remove` 需 mid，三者都必须 `confirm:true`，只在用户明确要求时调用，会改变登录状态并撤销写授权，绝不自行调用）；`action:"write"` 带 `write:{action:"fav-add"|"fav-remove"|"fav-move"|"folder-create"|"folder-rename"|"folder-delete"|"follow"|"unfollow"|"group-create"|"group-rename"|"group-delete"|"group-move"|"toview-add"|"toview-remove", object?|objects?, idempotencyKey?}`，在用户已开启授权时执行真实收藏夹/关注/稍后再看写入；`journal` 读写入日志与可回滚批次（可带 limit/cursor），`reconcile` 用 seq 或 operationId 只读核对未知结果，`rollback` 用 batchId 安全回滚，`relation_groups` 读关注分组。授权默认关闭、不设过期；一个账号的授权只在用户手动确认后开启，手动关闭、退出登录或切换账号立即撤销，短暂登录检查失败或重新登录同一账号不会自动恢复已撤销的授权。未授权时工具会按写闸拒绝：把真实状态告诉用户并请其本人在设置页开启一次，绝不可代点。完成任务后也不要自动关闭授权。',
@@ -137,7 +139,7 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '全功能工具化硬规则（最高优先级）：本插件任何可在界面或后端执行的功能，都必须调用对应插件工具完成；包括查看设置与通过工具修改获准的非模型设置（阈值、快照、阅读、版本、视觉、同步间隔等；tier/提示词语义约束修改须先取得用户同意并带 confirmSemanticChange:true+userIntent，模型策略仅用户设置页可改）、轮询、收藏夹与关注写入、日志核对/回滚、重复收藏计划预览/应用、账号列表与会话管理、笔记的读取/编辑/回收站/版本/导出导入/快照清理/画面证据、工作区调位、语音模型准备与模板。严禁以「自动电脑操作」「CUA」「computer-use」「桌面自动化」「截图」「页面 DOM」「模拟点击」去进入、操作或排查知库设置页/插件页面，也不得用 shell/Node/Python 直读 `.credentials.yaml`、Cookie、Token 或 B站私有写接口，或直接改动插件数据根中的 local 状态/授权/闸门文件来绕过工具。授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除、模型路由/思考强度/阶段启用/团队协作/备用模型及调用预算策略是仅限本人操作的安全边界：需要时说明原因并请用户在设置页操作，不能伪人工代点。账号切换/退出/移除和移动整个工作区数据根只可按用户明确要求、先说明影响再带 confirm:true 调用，绝不能自行执行；除此之外不得把本可由工具完成的事推给用户。',
   '',
  '工具报错时的处理：先按错误码与返回内容调用 `bili_notes.status` / `bili_notes.settings` 等只读工具定位。若报 EDITORIAL_MODEL_UNAVAILABLE、模型不支持当前推理等级、EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED、超时、限流或额度不足：如实说明实际提供方/模型与原因，停止，不改用别的模型、不提高并发或预算、不改写模型策略。模型、思考强度、阶段启用开关、团队协作、备用模型和调用/重试预算只有用户能在设置页调整；等用户明确授权并修改后，再按新配置重试原任务。仅非模型策略的可安全修复配置可用 bili_notes.settings.update 做最小修改，并向用户说明改了什么。若是工具缺失、宿主未提供能力或权限未开，如实报告具体错误与缺少的能力，绝不改用 CUA/截图/键鼠、直连 API 或自行修改本地状态文件来“绕过”。',
-  '省时省 token 的批量与上下文用法：每一步都会让宿主重读整段上下文，所以请在**同一次 run_code 程序内**集中调度，而不是每完成一条就结束一步。批量推进时在同一个程序内循环调用有界预算的 `bili_notes.poll`（默认 maxDurationMs 内推进一段并返回精简汇总与 skipped 按 reason 聚合，需要细节再用游标/参数取）直到队列收尾，只把最后一次精简汇总 `console.log`/`return` 出去；逐条 `bili_notes.run` 也在同一个程序里循环并只汇总精简字段（bvid、ok、created、code、score）。**不要整片 `inspect` 大返回对象或对大 JSON 字符串 `slice` 拼接**（整片 inspect 会成为下一步上下文里的文本被反复重读）；工具已默认给分页、摘要或聚合结构，优先读 `total`/`hasMore`/`byReason` 等汇总字段，必须看明细时用 `filter`/`fields`/`sections`/`cursor` 精确取。失败按工具返回如实汇总，超时/熔断/不可用不要立刻换模型或 forceRetry，把失败清单交给用户决定。',
+  '省时省 token 的批量与上下文用法：每一步都会让宿主重读整段上下文，所以请在**同一次 run_code 程序内**集中调度，而不是每完成一条就结束一步。大批量（>20 条或跨夹）首选后台作业队列：先 `bili_notes.poll({action:"plan_batch"})` 看确定性计划，再 `start_batch`（立即返回 jobId 并后台推进，配幂等 idempotencyKey），随后在同一程序内循环 `get_progress`（默认 waitMs:20000 有进展即提前返回）或 `advance_batch`（单次 ≤120s）直到 status 进入 succeeded/failed/cancelled，最后用 `get_result` 分页取 failed 或必要条目——**单次阻塞务必远低于 5 分钟缓存 TTL**（不要再给 poll 设 30–60 分钟 maxDurationMs，否则缓存过期一步产生数百万未缓存 input）。小批量同步轮询用 `bili_notes.poll` 默认预算（3 分钟，低于缓存 TTL）推进并只读 skipped 按 reason 聚合汇总；逐条 `bili_notes.run` 也在同一个程序里循环并只汇总精简字段（bvid、ok、created、code、score）。**不要整片 `inspect` 大返回对象或对大 JSON 字符串 `slice` 拼接**（整片 inspect 会成为下一步上下文里的文本被反复重读）；工具已默认给分页、摘要或聚合结构，优先读 `total`/`hasMore`/`byReason` 等汇总字段，必须看明细时用 `filter`/`fields`/`sections`/`cursor` 精确取。失败按工具返回如实汇总，超时/熔断/不可用不要立刻换模型或 forceRetry，把失败清单交给用户决定。',
   '模型与会话锁定（A3）及 worker 纪律（A4）：长任务开始第一步先确认并锁定当前 model 与 reasoningEffort，运行中不切换模型或思考等级；模型不可用/限流/超时优先等待或如实报告用户，必须切换模型时由用户决定并尽量在上下文最小处切换。预计 <10 步就能完成的短任务**不要拆子代理 worker**（实测 2–5 步短 worker 的系统提示静态开销占比 84%–97%，纯属重复重读静态上下文）；确需多 worker 并行时把并发控制在宿主账号限流上限内，出现 429 先降并发并尊重退避，不要 1 秒后立即重试。',
  '状态查询硬规则：当用户问「我勾选了哪些收藏夹/文件夹」「自动轮询开了吗」「写闸/授权是什么状态」或其他插件状态时，必须先调用插件后端工具取数：首选 `bili_notes.status`（`watch.selection`）；收藏夹勾选再调用 `bili_notes.rule({action:"get"})` 或 `bili_notes.folders({})`。已保存的勾选只以这三个工具返回的 `watch.selection` / `selection` 为准（`selected`、`unselected` 与计数；`revision` 是 `rules.updatedAt`，`complete:false` 表示收藏夹行没读全、不要猜测），也可用 `bili_notes.folders` 的 `folders[].selected`，并在回答里点名已选与未选的收藏夹。注意：`bili_notes.poll` 或 `rule({action:"preview",manual:true})` 的 `folders[].selected` 只表示本轮手动计划范围（不受勾选限制），不能拿来判断用户勾选。严禁用「自动电脑操作」、桌面自动化、截图、页面 DOM 或模拟点击代替后端读取；截图只能看到像素，不能作为勾选、授权或插件状态的依据。查询勾选时不要调用 poll（会生成笔记）或 rule set。只有后端工具报错或不可用时，才如实说明读取失败和原因，绝不改用截图猜测。',
   '',
@@ -583,6 +585,34 @@ const watchOutputSchema = {
   },
   required: ['ok'],
   additionalProperties: true,
+}
+
+// `bili_notes.poll` also serves F1 batch job actions whose `status` is a job
+// status string ('running' | 'succeeded' | ...) and whose timestamps / `error`
+// are nullable. Keep every legacy watchOutputSchema field for action:'cycle'.
+const pollOutputSchema = {
+  ...watchOutputSchema,
+  properties: {
+    ...watchOutputSchema.properties,
+    action: { type: 'string' },
+    status: {
+      oneOf: [
+        { type: 'object', additionalProperties: true },
+        { type: 'string' },
+      ],
+    },
+    jobStatus: { type: 'string' },
+    startedAt: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+    finishedAt: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+    error: {
+      oneOf: [
+        errorProperty,
+        { type: 'null' },
+      ],
+    },
+  },
 }
 
 /** Read-only library overview (`knowledge.sources`, M5). */
@@ -1950,11 +1980,318 @@ export function registerTools(ctx, options = {}) {
   const POLL_SKIPS_CACHE_TTL_MS = 10 * 60 * 1000
   const MAX_POLL_CACHE_ITEMS = 10_000
 
+  const POLL_BATCH_ACTIONS = Object.freeze([
+    'plan_batch',
+    'start_batch',
+    'get_progress',
+    'get_result',
+    'cancel_batch',
+    'advance_batch',
+  ])
+  const POLL_ACTIONS = Object.freeze(['cycle', ...POLL_BATCH_ACTIONS])
+  const BATCH_TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled'])
+  const BATCH_ITEM_STATUSES = new Set(['pending', 'running', 'done', 'failed', 'skipped', 'cancelled'])
+  // Match project canonical rules (bili.js BVID_FULL_RE / contracts.js TEMPLATE_ID_RE).
+  const ITEM_BVID_RE = /^BV[0-9A-Za-z]{10}$/
+  const ITEM_TEMPLATE_ID_RE = /^[a-z][a-z0-9_-]{0,39}$/
+
+  async function executePollBatchAction(action, args, exec, source) {
+    const queue = typeof orchestrator?.getBatchQueue === 'function'
+      ? orchestrator.getBatchQueue({ watch })
+      : null
+    if (!queue) return failure('BATCH_QUEUE_UNAVAILABLE', '当前编排器不支持异步批量作业队列。')
+
+    if (args?.forceRetry !== undefined && typeof args.forceRetry !== 'boolean') {
+      return failure('INVALID_FORCE_RETRY', 'forceRetry 必须是布尔值')
+    }
+    if (args?.forceNew !== undefined && typeof args.forceNew !== 'boolean') {
+      return failure('INVALID_FORCE_NEW', 'forceNew 必须是布尔值')
+    }
+    if (args?.manual !== undefined && typeof args.manual !== 'boolean') {
+      return failure('INVALID_MANUAL', 'manual 必须是布尔值')
+    }
+    if (args?.idempotencyKey !== undefined && (typeof args.idempotencyKey !== 'string' || args.idempotencyKey.length > 200)) {
+      return failure('INVALID_IDEMPOTENCY_KEY', 'idempotencyKey 必须是长度不超过 200 的字符串')
+    }
+    if (args?.batchLimit !== undefined && (!Number.isInteger(args.batchLimit) || args.batchLimit < 1 || args.batchLimit > 1000)) {
+      return failure('INVALID_BATCH_LIMIT', 'batchLimit 必须是 1 到 1000 之间的整数')
+    }
+    if (args?.itemsLimit !== undefined && (!Number.isInteger(args.itemsLimit) || args.itemsLimit < 1 || args.itemsLimit > 200)) {
+      return failure('INVALID_ITEMS_LIMIT', 'itemsLimit 必须是 1 到 200 之间的整数')
+    }
+    if (args?.concurrency !== undefined && (!Number.isInteger(args.concurrency) || args.concurrency < 1 || args.concurrency > 4)) {
+      return failure('INVALID_CONCURRENCY', '批量作业 concurrency 必须是 1 到 4 的整数')
+    }
+
+    const requireJobId = () => {
+      if (typeof args?.jobId !== 'string' || !args.jobId.trim()) {
+        return failure('INVALID_JOB_ID', `action:"${action}" 需要非空字符串 jobId。`)
+      }
+      return null
+    }
+
+    const computePlanNow = () => {
+      if (typeof watch.getBatchPlanInputs !== 'function') {
+        return { error: failure('BATCH_PLAN_INPUT_UNAVAILABLE', '当前 watch 服务不支持只读批量规划输入。') }
+      }
+      const folderIds = normalizeToolFolderIds(args?.folderIds)
+      if (!folderIds.ok) return { error: failure(folderIds.code, folderIds.message) }
+      const snapshot = watch.getBatchPlanInputs({ folderIds: folderIds.value ?? null })
+      if (!snapshot?.ok) {
+        return { error: failure(snapshot?.code ?? 'COLLECTIONS_READ_FAILED', snapshot?.message ?? '收藏夹读取失败') }
+      }
+      let notes = []
+      try {
+        notes = typeof store?.listNotes === 'function' ? store.listNotes() : []
+      } catch {
+        notes = []
+      }
+      const excludeBvids = typeof orchestrator.getActiveBatchBvids === 'function'
+        ? orchestrator.getActiveBatchBvids()
+        : []
+      const plan = computeBatchPlan({
+        folders: snapshot.folders,
+        rules: snapshot.rules,
+        notes,
+        excludeBvids,
+        forceRetry: args.forceRetry === true,
+        manual: args.manual !== false,
+        limit: Number.isInteger(args.batchLimit) ? args.batchLimit : null,
+        now: now(),
+      })
+      let assessmentTotals = null
+      try {
+        const summary = orchestrator.listAssessments?.({ limit: 1 })
+        if (isPlainObject(summary?.counts)) assessmentTotals = summary.counts
+      } catch {
+        assessmentTotals = null
+      }
+      return { plan, assessmentTotals }
+    }
+
+    if (action === 'plan_batch') {
+      const planned = computePlanNow()
+      if (planned.error) return planned.error
+      const { plan, assessmentTotals } = planned
+      const itemsLimit = Number.isInteger(args.itemsLimit) ? args.itemsLimit : 50
+      return {
+        ok: true,
+        action,
+        ...plan,
+        items: plan.items.slice(0, itemsLimit),
+        itemsLimit,
+        itemsReturned: Math.min(plan.items.length, itemsLimit),
+        itemsPreviewHasMore: plan.items.length > itemsLimit,
+        deadLetters: plan.deadLetters.slice(0, itemsLimit),
+        deadLettersTotal: plan.deadLetters.length,
+        assessmentTotals,
+        source: source.sourceId,
+        hint: '只读确定性计划（不写状态、不调模型），已排除已有笔记/失败退避/死信/其它在跑批次 BV（BATCH_IN_FLIGHT）并跨夹去重、映射 templateId。执行 start_batch 时不传 items 即按同一计划启动；未变化的评估/笔记指纹在执行时由 C1/C2 缓存 0 模型调用短路。',
+      }
+    }
+
+    if (action === 'start_batch') {
+      let items
+      let planMeta = null
+      let maxItemsTruncated = false
+      let skippedInFlightCount = 0
+      if (args.items !== undefined) {
+        if (!Array.isArray(args.items) || args.items.length === 0 || args.items.length > 1000 ||
+          args.items.some((item) => !isPlainObject(item) || typeof item.bvid !== 'string' || !ITEM_BVID_RE.test(item.bvid.trim()))) {
+          const badSample = Array.isArray(args.items)
+            ? args.items.map((item) => (typeof item?.bvid === 'string' ? item.bvid : String(item?.bvid))).filter((b) => !ITEM_BVID_RE.test(b.trim())).slice(0, 3).join('、')
+            : ''
+          return failure('INVALID_BATCH_ITEMS', `items 必须是非空数组（最多 1000 项），每项 bvid 必须是合法 BV 号（BV 开头共 12 位，如 BV1xx411c7mD）${badSample ? '，非法示例：' + badSample : ''}。`)
+        }
+        for (const raw of args.items) {
+          if (raw.templateId !== undefined && raw.templateId !== null && raw.templateId !== '') {
+            if (typeof raw.templateId !== 'string' || !ITEM_TEMPLATE_ID_RE.test(raw.templateId)) {
+              return failure('INVALID_TEMPLATE_ID', `items[].templateId 必须是合法模板 id（小写字母开头、字母/数字/_/- 共 1–40 字符），非法值：${String(raw.templateId)}`)
+            }
+          }
+        }
+        // Explicit idempotencyKey goes straight to queue idempotency dedupe
+        // (an idempotent retry of an already-running batch returns its jobId).
+        const explicitIdem = typeof args.idempotencyKey === 'string' && args.idempotencyKey.trim() !== ''
+        const activeBatchBvids = new Set(!explicitIdem && typeof orchestrator.getActiveBatchBvids === 'function' ? orchestrator.getActiveBatchBvids() : [])
+        const seen = new Set()
+        items = []
+        for (const raw of args.items) {
+          const bvid = raw.bvid.trim()
+          if (seen.has(bvid)) continue
+          seen.add(bvid)
+          if (activeBatchBvids.has(bvid)) {
+            skippedInFlightCount += 1
+            continue
+          }
+          items.push({
+            bvid,
+            title: typeof raw.title === 'string' && raw.title ? raw.title : bvid,
+            sourceId: raw.sourceId !== undefined && raw.sourceId !== null ? String(raw.sourceId) : null,
+            templateId: typeof raw.templateId === 'string' && raw.templateId ? raw.templateId : null,
+          })
+        }
+        if (items.length === 0) {
+          const inFlightJobIds = (queue.listJobs({ limit: 20 })?.jobs ?? [])
+            .filter((row) => row.status === 'queued' || row.status === 'running')
+            .map((row) => row.jobId)
+          return {
+            ok: true,
+            action,
+            jobId: null,
+            status: 'empty',
+            total: 0,
+            skippedInFlightCount,
+            inFlightJobIds,
+            source: source.sourceId,
+            message: '指定条目全部已在其它未完成的批量作业中处理（预留中），本次未重复创建作业。可用 inFlightJobIds 里的 jobId 直接调 get_progress 跟踪原作业。',
+            nextAction: inFlightJobIds.length > 0
+              ? `用 action:"get_progress" + jobId:"${inFlightJobIds[0]}" 跟踪正在处理这些条目的已有作业。`
+              : undefined,
+          }
+        }
+      } else {
+        const planned = computePlanNow()
+        if (planned.error) return planned.error
+        planMeta = planned.plan
+        items = planMeta.items
+        if (items.length > 1000) {
+          items = items.slice(0, 1000)
+          maxItemsTruncated = true
+        }
+        if (items.length === 0) {
+          return {
+            ok: true,
+            action,
+            jobId: null,
+            status: 'empty',
+            total: 0,
+            plannedCount: 0,
+            skippedCount: planMeta.skippedCount,
+            skipsByReason: planMeta.skipsByReason,
+            planHash: planMeta.planHash,
+            deadLettersTotal: planMeta.deadLetters.length,
+            source: source.sourceId,
+            message: '当前确定性计划没有待处理视频（已有笔记、失败退避或死信已排除），未创建作业。',
+          }
+        }
+      }
+      const jobOptions = {
+        planHash: planMeta?.planHash ?? (typeof args.planHash === 'string' ? args.planHash : ''),
+        forceRetry: args.forceRetry === true,
+        explicitRunRerun: false,
+        trigger: 'batch',
+      }
+      const started = typeof orchestrator.startBatchJob === 'function'
+        ? await orchestrator.startBatchJob({
+            items,
+            idempotencyKey: typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '',
+            ...(args.concurrency !== undefined ? { concurrency: args.concurrency } : {}),
+            options: jobOptions,
+            forceNew: args.forceNew === true,
+            watch,
+          })
+        : await queue.startBatch({
+            items,
+            idempotencyKey: typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '',
+            ...(args.concurrency !== undefined ? { concurrency: args.concurrency } : {}),
+            options: jobOptions,
+            forceNew: args.forceNew === true,
+          })
+      if (!started?.ok) return failure(started?.code ?? 'BATCH_START_FAILED', started?.message ?? '批量作业启动失败')
+      const inFlightJobIds = skippedInFlightCount > 0
+        ? (queue.listJobs({ limit: 20 })?.jobs ?? []).filter((row) => row.status === 'queued' || row.status === 'running').map((row) => row.jobId)
+        : []
+      return {
+        ok: true,
+        ...started,
+        action,
+        source: source.sourceId,
+        planHash: jobOptions.planHash || null,
+        ...(skippedInFlightCount > 0 ? { skippedInFlightCount, inFlightJobIds } : {}),
+        ...(planMeta ? { plannedCount: planMeta.plannedCount, skippedCount: planMeta.skippedCount, skipsByReason: planMeta.skipsByReason } : {}),
+        ...(maxItemsTruncated ? { maxItemsTruncated: true } : {}),
+        nextAction: BATCH_TERMINAL_STATUSES.has(started.status)
+          ? `该作业当前已是终态（status=${started.status}，未重复推进）；请用 action:"get_result" + jobId:"${started.jobId}" 查看条目结果，如需另起重跑可传 forceNew:true。`
+          : started.deduplicated
+            ? `命中正在进行的已有作业（未重复派发），本调用立即返回。用 action:"get_progress" + jobId:"${started.jobId}" 跟踪该作业，完成后用 action:"get_result" 分页取结果。`
+            : `作业已在后台异步推进，本调用立即返回。用 action:"get_progress" + jobId:"${started.jobId}"（默认 waitMs:20000 长轮询，有进展即提前返回）跟踪，完成后用 action:"get_result" 分页取结果；不要反复 inspect 大数组。`,
+      }
+    }
+
+    const invalidJobId = requireJobId()
+    if (invalidJobId) return invalidJobId
+    const jobId = args.jobId.trim()
+
+    if (action === 'get_progress') {
+      if (args.waitMs !== undefined && (!Number.isInteger(args.waitMs) || args.waitMs < 0 || args.waitMs > 30000)) {
+        return failure('INVALID_WAIT_MS', 'waitMs 必须是 0 到 30000 之间的整数（毫秒）。')
+      }
+      const waitMs = args.waitMs === undefined ? 20000 : args.waitMs
+      const signal = exec?.signal && typeof exec.signal === 'object' ? exec.signal : undefined
+      const progress = await queue.getProgress({ jobId, waitMs, ...(signal ? { signal } : {}) })
+      if (!progress?.ok) return failure(progress?.code ?? 'JOB_PROGRESS_FAILED', progress?.message ?? '读取作业进度失败')
+      return { ...progress, action }
+    }
+
+    if (action === 'get_result') {
+      const limit = args.limit === undefined ? 50 : args.limit
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        return failure('INVALID_LIMIT', 'get_result 的 limit 必须是 1 到 200 之间的整数。')
+      }
+      if (args.itemStatus !== undefined && !BATCH_ITEM_STATUSES.has(args.itemStatus)) {
+        return failure('INVALID_ITEM_STATUS', 'itemStatus 只接受 pending/running/done/failed/skipped/cancelled 或省略。')
+      }
+      const cursorParsed = parseOffsetCursor(args.cursor)
+      if (!cursorParsed.ok) return failure('INVALID_CURSOR', cursorParsed.message)
+      const page = await queue.getResult({
+        jobId,
+        status: args.itemStatus ?? null,
+        limit,
+        cursor: cursorParsed.offset,
+      })
+      if (!page?.ok) return failure(page?.code ?? 'JOB_RESULT_FAILED', page?.message ?? '读取作业结果失败')
+      return {
+        ...page,
+        action,
+        ...(BATCH_TERMINAL_STATUSES.has(page.jobStatus) ? {} : { hint: '作业仍在推进中，条目状态变化可能影响分页偏移；建议作业进入终态后再分页读取完整结果。' }),
+      }
+    }
+
+    if (action === 'cancel_batch') {
+      // Reservation release is driven by job-queue once in-flight runners have
+      // actually settled (counts.running===0), never prematurely on cancel.
+      const cancelled = await queue.cancelJob({ jobId })
+      if (!cancelled?.ok) return failure(cancelled?.code ?? 'BATCH_CANCEL_FAILED', cancelled?.message ?? '取消批量作业失败')
+      return { ...cancelled, action }
+    }
+
+    // advance_batch: bounded time-slice pump (≤120s, far below the 300s cache TTL).
+    if (args.maxDurationMs !== undefined && (!Number.isInteger(args.maxDurationMs) || args.maxDurationMs < 1000 || args.maxDurationMs > 120000)) {
+      return failure('INVALID_MAX_DURATION', 'advance_batch 的 maxDurationMs 必须是 1000 到 120000 之间的整数（保持单次推进低于缓存 TTL）。')
+    }
+    const maxDurationMs = args.maxDurationMs === undefined ? 30000 : args.maxDurationMs
+    const advanced = await queue.pumpJob({ jobId, maxDurationMs })
+    if (!advanced?.ok) return failure(advanced?.code ?? 'BATCH_ADVANCE_FAILED', advanced?.message ?? '推进批量作业失败')
+    return { ...advanced, action }
+  }
+
   async function executePoll(args, exec) {
     const source = resolveToolSource(args)
     if (source.ok === false) return source
     const unavailable = requireWatch(watch)
     if (unavailable) return unavailable
+    const action = args?.action === undefined ? 'cycle' : args.action
+    if (typeof action !== 'string' || !POLL_ACTIONS.includes(action)) {
+      return failure('INVALID_POLL_ACTION', `action 只接受 ${POLL_ACTIONS.join(' / ')}。`)
+    }
+    if (action !== 'cycle') {
+      try {
+        return await executePollBatchAction(action, args, exec, source)
+      } catch (cause) {
+        return failure(typeof cause?.code === 'string' ? cause.code : 'BATCH_ACTION_FAILED', messageOf(cause))
+      }
+    }
     if (args?.dryRun !== undefined && typeof args.dryRun !== 'boolean') {
       return failure('INVALID_DRY_RUN', 'dryRun 必须是布尔值。')
     }
@@ -2079,6 +2416,7 @@ export function registerTools(ctx, options = {}) {
         baselineHasMore: bPage.hasMore,
         fromPollCache: false,
         source: source.sourceId,
+        action: 'cycle',
       }
     } catch (cause) {
       return failure(
@@ -3076,51 +3414,117 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.poll',
       description:
-        '按当前规则手动跑一轮收藏夹轮询：默认处理所有收藏夹（显式 autoNote:false 也包含），传 folderIds 可只跑指定收藏夹；遵守单轮与单夹上限（1–99）。' +
-        '手动运行不记录或消费自动轮询的基线，不改变下次自动运行时间。已有笔记、已做过和处于失败退避期的视频会跳过。返回本轮新增/跳过/失败清单（skipped 与 baselineSkipped 默认各最多返回前 50 条并带各自独立的游标分页（skipsCursor/skipsNextCursor 与 baselineCursor/baselineNextCursor）；翻页传游标时只读最近一次 poll 的内存缓存，绝不重跑轮询；skipsByReason/skipsTotal 给出整轮全部跳过原因的聚合计数，不必为统计把明细全拉回上下文）。' +
-        'dryRun:true 只预览计划，不生成笔记、不改状态；refresh:true 会先读一次收藏夹。' +
-        '单次调用默认最多运行约 8 分钟（maxDurationMs 可调 1000–86400000）：到预算会先做完当前这条再返回 stoppedBy:"TIME_BUDGET" 与已完成进度，再次调用 poll 即继续余下队列。省 token 用法：批量时把 maxDurationMs 一次设到调用方能等待的时长（例如 30–60 分钟，在 run_code 的 timeoutMs 允许内），一次推进整批，比每 8 分钟结束一步再让宿主重读上下文便宜得多；到预算或中断后再次调用会跳过已完成条目继续余下队列。' +
-        'limit 只计成功写成笔记或评估后不收的条目；失败不消耗 limit 但会花真实模型时间。调用方超时中止（stoppedBy:"ABORTED"）时已完成的进度已保存，重新 poll 会跳过已成功/已评估的条目。' +
+        '收藏夹轮询与异步批量作业入口。默认 action:"cycle" 按当前规则手动跑一轮轮询：处理所有收藏夹（显式 autoNote:false 也包含），传 folderIds 只跑指定收藏夹，单轮/单夹上限 1–99；不消费自动基线、不改下次自动运行时间，跳过已有笔记/已做过/退避期视频。skipped 与 baselineSkipped 默认各回前 50 条带独立游标（skipsCursor/skipsNextCursor、baselineCursor/baselineNextCursor），传非空游标只读最近一次 poll 缓存切片绝不重跑，skipsByReason/skipsTotal 始终给全量聚合。' +
+        'dryRun:true 只预览不生成笔记不改状态；refresh:true 先读一次收藏夹。单次 cycle 默认 maxDurationMs=180000（3 分钟，刻意低于宿主提示词缓存 ~5 分钟 TTL，防止 30–60 分钟长阻塞造成缓存全失效产生巨额未缓存 input），到点做完当前这条返回 stoppedBy:"TIME_BUDGET" 再调即可续跑。' +
+        '【F1 大批量推荐用法：后台异步作业队列】大批量（>20 条或跨多个收藏夹）优先用 action:"plan_batch"（只读确定性计划：排除已有笔记/退避/死信、跨夹去重、templateId 映射，返回 plannedCount/skipsByReason/planHash）→ action:"start_batch"（可不带 items 按计划直接启动，或传显式 items[{bvid,title?,sourceId?,templateId?}]；幂等键 idempotencyKey 防重复派发；立即落盘返回 jobId 并后台推进，共享模型策略租约与预算、与自动 poll 通过 BV 预留互不重复）→ 用 action:"get_progress"（jobId 必填，默认 waitMs:20000 长轮询、有进展提前返回，waitMs:0 立即读；只回 counts/progress/activeBvids/recentDone/recentFailed/failedByCode 轻量摘要，不含全量 items）或 action:"advance_batch"（有界推进，maxDurationMs 默认 30000、上限 120000ms）短步推进 → 完成后用 action:"get_result"（jobId、itemStatus 可选过滤、limit 1–200、cursor 传上次 nextCursor）分页取条目结果，或用 action:"cancel_batch" 取消（保留已完成项）。已 done 的项绝不重跑；路由变更/批次预算耗尽会终止批次并如实报 job.status:"failed"。' +
+        'limit 在 cycle 中只计成功写笔记或评估后不收条目（1–99），在 get_result 中是分页条数（1–200）。cycle 中 concurrency 1–8（默认读 editorial.runtime.concurrency=3），批量作业 concurrency 1–4。失败退避 1h/6h/24h，硬失败或连续 4 次软失败进死信（forceRetry:true 穿透重跑）。模型路由/预算等策略只由用户在设置页修改，失败如实汇报不自行换模型。' +
         '【并发与自愈】concurrency（1–8，默认读 editorial.runtime.concurrency=3）在同一收藏夹内并发跑多个视频：抓取、模型调用、快照并行，只有写笔记/kb.json/评估记录/状态文件进短提交锁串行，watch-state 由主循环统一落盘，绝不超 limit。模型瞬时超时/网络错误只在同一路由有限重试，不降思考等级；连续失败按阈值熔断并如实失败。备用模型默认关闭，只有用户在设置页显式开启 fallbackEnabled 后才按列表切换；单条与批次有模型调用预算，触线暂停（EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED），不会静默换模型或提高预算；弹幕/评论引文写歪自动按原片 id 对齐真实原文并记 EVIDENCE_QUOTE_REPAIRED。失败退避 1h/6h/24h，硬失败或连续 4 次软失败进死信（skips reason DEAD_LETTER）不再自动空耗预算；传 forceRetry:true 可立即忽略退避期与死信重跑。',
       parameters: {
         type: 'object',
         properties: {
+          action: {
+            type: 'string',
+            enum: ['cycle', 'plan_batch', 'start_batch', 'get_progress', 'get_result', 'cancel_batch', 'advance_batch'],
+            description: '默认 cycle（原轮询）。plan_batch 只读批量计划；start_batch 启动后台批量作业；get_progress 轻量进度/长轮询；get_result 分页结果；cancel_batch 取消；advance_batch 有界时间片推进。',
+          },
+          jobId: {
+            type: 'string',
+            description: '批量作业 id（start_batch 返回）。get_progress/get_result/cancel_batch/advance_batch 必填。',
+          },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                bvid: { type: 'string' },
+                title: { type: 'string' },
+                sourceId: { type: 'string' },
+                templateId: { type: 'string' },
+              },
+              required: ['bvid'],
+              additionalProperties: false,
+            },
+            description: '仅 start_batch 可选：显式指定要跑的条目（最多 1000 项，每项 bvid 必须是合法 BV 号 BV+10 位字符；内部按 bvid 去重并自动跳过其它未完结批次已在处理的 BV，跳过数见 skippedInFlightCount）。省略时按当前收藏夹与规则走确定性计划。',
+          },
+          idempotencyKey: {
+            type: 'string',
+            description: '仅 start_batch 可选：显式幂等键（≤200 字符）。传显式键时相同键（含已终态旧作业）返回已有 jobId 并标 deduplicated:true（终态作业提示需 forceNew:true 才另起），且优先走幂等命中不做在跑过滤；省略该键时自动键只对「未完成在跑」的同计划作业去重并跳过其它在跑批次的 BV，取消或跑完后再次 start_batch 会正常新建作业。注意：不同显式幂等键代表两个独立批次（同一 BV 跨批进度各自记录，orchestrator 层仍有同 BV 在飞合并与指纹缓存保护，watch 预留也始终防止与 poll 重叠）。',
+          },
+          forceNew: {
+            type: 'boolean',
+            description: '仅 start_batch：为 true 时即使有相同幂等键的已有作业也另起新作业（默认 false）。',
+          },
+          manual: {
+            type: 'boolean',
+            description: '仅 plan_batch/start_batch 计划模式：默认 true（包含未勾选自动笔记的收藏夹、不消费自动基线）；false 时按 autoNote 勾选与基线规则。',
+          },
+          batchLimit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1000,
+            description: '仅 plan_batch/start_batch 计划模式可选：最多计划多少条待处理视频（精确条数，不受单轮 99 上限影响；超出部分计入 skipsByReason.LIMIT）。不传则不设条数上限（单批最多执行 1000 条）。',
+          },
+          itemsLimit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 200,
+            description: '仅 plan_batch：返回 items 预览的最大条数（默认 50，上限 200），完整规模看 plannedCount/planHash。',
+          },
+          planHash: {
+            type: 'string',
+            description: '仅 start_batch 传显式 items 时可选：把 plan_batch 的 planHash 带入幂等哈希，避免不同批次顺序碰撞。',
+          },
+          itemStatus: {
+            type: 'string',
+            enum: ['pending', 'running', 'done', 'failed', 'skipped', 'cancelled'],
+            description: '仅 get_result 可选：按条目状态过滤后分页（不传则不过滤；建议作业终态后分页读取完整结果）。',
+          },
+          cursor: {
+            oneOf: [{ type: 'integer', minimum: 0 }, { type: 'string' }],
+            description: '仅 get_result 可选：翻页偏移（上次返回的 nextCursor 原样回传即可）。',
+          },
+          waitMs: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 30000,
+            description: '仅 get_progress 可选：长轮询等待毫秒数（0–30000，默认 20000）。有任何条目状态推进立即提前返回；0 表示立即读取当前快照。',
+          },
           dryRun: {
             type: 'boolean',
-            description: '只算不做，默认 false。',
+            description: '只算不做，默认 false（仅 action:"cycle"）。',
           },
           refresh: {
             type: 'boolean',
             description:
-              '为 true 时本轮先读一次收藏夹再计划（dryRun 下也只读不写）；默认 false 只读本地缓存。',
+              '为 true 时本轮先读一次收藏夹再计划（dryRun 下也只读不写）；默认 false 只读本地缓存（仅 action:"cycle"）。',
           },
           folderIds: {
             type: 'array',
             items: { type: 'string' },
-              description: '只跑指定收藏夹（数字 sourceId）；不传则手动处理所有收藏夹，不受自动笔记勾选限制。',
+              description: '只跑指定收藏夹（数字 sourceId）；cycle 不传处理所有收藏夹，plan_batch/start_batch 不传规划全部本地收藏夹。',
           },
           mode: {
             type: 'string',
             enum: ['auto', 'backfill'],
-            description: "auto 按规则；backfill 对首次运行的收藏夹补做已有视频。",
+            description: "仅 action:\"cycle\"：auto 按规则；backfill 对首次运行的收藏夹补做已有视频。",
           },
           limit: {
             type: 'integer',
             minimum: 1,
-            maximum: WATCH_MAX_PER_RUN,
-            description: '本轮最多成功写成笔记或评估后不收的条数（失败不消耗），默认取规则上限；上限为 1–99。',
+            maximum: 200,
+            description: 'cycle：本轮最多成功写成笔记或评估后不收的条数（1–99，默认取规则上限）；get_result：分页条数（1–200，默认 50）。',
           },
           maxDurationMs: {
             type: 'integer',
             minimum: AGENT_POLL_BUDGET_MIN_MS,
             maximum: AGENT_POLL_BUDGET_MAX_MS,
-            description: '单次调用最多运行多少毫秒；默认 480000（8 分钟）。到点先完成当前这条再返回 stoppedBy:"TIME_BUDGET"，再次调用继续剩余队列。',
+            description: 'cycle：单次最多运行毫秒数，默认 180000（3 分钟，低于缓存 TTL）。advance_batch：本次有界推进毫秒数，默认 30000、范围 1000–120000。',
           },
           concurrency: {
             type: 'integer',
             minimum: 1,
             maximum: 8,
-            description: '同一收藏夹内并发处理视频数（1–8），默认取 editorial.runtime.concurrency（默认 3）。长批次推荐 concurrency:3–4 配合较大 maxDurationMs。',
+            description: 'cycle：同一收藏夹内并发处理视频数（1–8，默认读 editorial.runtime.concurrency=3）。批量作业：并发 1–4（默认取运行并发并夹逼到 1–4）。',
           },
           forceRetry: {
             type: 'boolean',
@@ -3150,7 +3554,7 @@ export function registerTools(ctx, options = {}) {
         },
         additionalProperties: false,
       },
-      output: { schema: watchOutputSchema, render: renderJson },
+      output: { schema: pollOutputSchema, render: renderJson },
       execute: executePoll,
     },
     {

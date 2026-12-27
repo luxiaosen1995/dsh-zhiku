@@ -121,7 +121,10 @@ export function classifyModelFailure(result) {
   return { kind: 'transport', retrySameRoute: true, switchRoute: true, lowerEffort: false, breakerWorthy: true, ...base }
 }
 
-const MAX_UPSTREAM_RETRY_DELAY_MS = 120000
+// F2: honor upstream Retry-After up to 5 minutes (no 30s truncation and no 120s
+// cut of common 3–5 min cooldown hints); only pathological multi-hour values are
+// bounded so one worker cannot be parked indefinitely. sleepWithSignal stays abortable.
+const MAX_UPSTREAM_RETRY_DELAY_MS = 300000
 
 function numericOrNull(value) {
   if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null
@@ -167,7 +170,9 @@ function upstreamDelayCandidates(source, nowMs, depth = 0) {
  * Millisecond fields (`providerRetryAfterMs`, `retryAfterMs`) and second fields
  * (`retryAfter`, `headers['retry-after']`, numeric or HTTP-date) are read from
  * result, result.failure, failureClass and failureClass.failure. Upstream hints
- * are clamped to [0, 120000] ms so a hostile Retry-After cannot hang a worker.
+ * are clamped to [0, 300000] ms (5 min) so realistic Retry-After values (30–300s)
+ * are honored in full without truncation, while a pathological multi-hour hint
+ * cannot hang a worker indefinitely.
  */
 export function retryDelayMsForFailure({ localBackoffMs = 0, result = null, failureClass = null } = {}) {
   const local = numericOrNull(localBackoffMs) ?? 0
