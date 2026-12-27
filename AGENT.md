@@ -35,10 +35,11 @@
 - 成文结果无落盘幂等缓存：116 个 bvid 在已有成功 run 的前提下仍被重复发起，涉及 1060 次模型调用 / 25.91M token / 37.84 h；冗余成功调用 377 次 / 15.84M token / 7.21 h。
 - 生产 `settings.json` 仍为 `editorial.runtime.concurrency:1`、`fallbackEnabled:true`（与 README 默认 3 / 关闭备用不同），需用户在设置页调整。
 - **上下文口径（易错）**：进入模型上下文的工具返回只有 `tool/result` 6.42 MB；`tool/ptc-dispatch` 的 76.0 MB 是 run_code 沙箱内子调用日志，仅 8.4% 被 Agent 用 `inspect(JSON.stringify(x).slice(0,N))` 取出。宿主对超过约 24,847 字符的返回做 spill 截断（512 次、丢弃 235.9 MB、落盘 511 文件 269.8 MB、二次读取 0 次，截断文本为头尾拼接的非法 JSON）。
-- **宿主缓存 TTL 约 300–420 s**：`bili_notes.run` 平均阻塞 275.9 s、`poll` 平均 581.5 s，单步阻塞越过 TTL 会让下一步整段上下文按 input 全价重付（实测 30 步 `cacheRead=0` / 3.82M 未缓存 input）。
+- **宿主缓存 TTL 存在性已分层验证**（同一 `qwenwork/flash` 内间隔 10–33 s 全命中、≥752 s 全整段重付），精确值由间隔推断大致在 300–750 s（未见宿主配置）；`run` 均 275.9 s / `poll` 均 581.5 s 的阻塞越过 TTL 会让下一步整段上下文按 input 全价重付（实测 30 步 `cacheRead=0` / 3.82M 未缓存 input）。
 - **静态上下文主体是系统提示**（190–199 KB/步，其中 run_code SDK 文档 147,968 B = 76.8%，85.5% 与知库无关；`request/header.tools` 仅 9,831 B），每步固定基数 59.0K token = 宿主 token 的 33.8%。
 - 子代理 worker 固定开销：31 个 worker / 1,063 步 / 124.9M token，其中 62.2M 是同一份静态上下文的重复重读；20/31 个 worker 静态占比 ≥84%。
 - openviking 记忆注入 311 次 / 4.12 MB，其中 `user/message` 注入留存约 23.75M token（cacheRead 6.13%），单块 9,003 B 重复出现 42 次。
 - 宿主账号级限流：DevEco `UserSessionLimitExceeded`（429/403）7 次，与 31 个并行 worker 高峰重合；重试忽略 `providerRetryAfterMs: 60000`（1.2–1.4 s 后即重试再 429）。
 - compaction 净收益为正（每次把每步 cacheRead 降约 250K token），当前每 391 步一次，建议改为按 cacheRead 阈值触发；`compaction/prune` 59 次已省 195,538 token。
-- 本次 token/速度审计报告（v2，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`；**可执行实施清单（S0–S5，含改动位置、关键改法、验收、回滚、依赖与排期）见 `docs/analysis/optimization-plan-2026-12-27.md`**。当前状态：仅完成审计与计划，**未改任何生产代码**。
+- 本次 token/速度审计报告（**v2.1**，含 17 项源码改动清单与复核修正）见 `docs/analysis/token-speed-optimization-2026-12-27.md`；可执行实施清单（S0–S5，**已按方案评审修订为 v2.1**）见 `docs/analysis/optimization-plan-2026-12-27.md`。当前状态：仅完成审计与计划，**未改任何生产代码**。
+- **v2.1 评审关键结论**：上下文 `tool/result` 是 Agent 的 `util.inspect` 输出（中位 1,272 B，超 spill 阈值的仅占 7.3%），因此「插件返回瘦身」直接省上下文 token 的上限有限（估 15–40M cacheRead），总 token 降幅主要来自减少步数与 `inspect` 次数。实施缓存短路必须穿透 `forceRetry`/`forceRefresh`/显式 run、保留 `provider/model` 维度、`materialHash` 用完整去重集合哈希，改哈希算法需灰度迁移避免存量缓存一次性失效。
