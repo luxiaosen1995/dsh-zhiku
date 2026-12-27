@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhiku",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "license": "MIT",
   "author": "luxiaosen1995",
@@ -40,7 +40,7 @@
     "scripts/migrate-to-zhiku.mjs"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.3.0-rc.1 || ^0.4.0-rc.1"
   },
   "optionalDependencies": {
     "sherpa-onnx-node": "1.13.8"

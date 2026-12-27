@@ -36,8 +36,14 @@ const TERMINAL_ITEM_STATUSES = new Set(['done', 'failed', 'skipped', 'cancelled'
 // Fatal for the whole batch: model policy lease route changed under the batch.
 const FATAL_ITEM_CODES = new Set([
   'AUTHORIZED_ROUTE_CHANGED',
-  'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED',
 ])
+// Batch model-call budget exhaustion is NOT a fatal route/config error: stop
+// dispatching new items, leave the executed item's budget error in place, and
+// mark not-yet-run items cancelled (resumable by a fresh start_batch) instead
+// of sweeping them into failed/JOB_FATAL_ABORTED. One batch budget no longer
+// poisons every remaining video in a large batch.
+const BUDGET_STOP_ITEM_CODE = 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED'
+const BUDGET_PAUSED_ITEM_CODE = 'BATCH_BUDGET_PAUSED'
 const DEFAULT_CONCURRENCY = 3
 const MAX_ITEM_LIMIT = 1000
 const MAX_PROGRESS_JSON_NOTE = 'progress.completed = done + skipped（成功处理数）；progress.finishedItems = total - pending - running（所有已结算条目数，percent 据此四舍五入）。'
@@ -120,6 +126,7 @@ function serializeJob(job) {
     id: job.id,
     idempotencyKey: job.idempotencyKey,
     status: job.status,
+    autoStart: job.autoStart !== false,
     concurrency: job.concurrency,
     options: plainJson(job.options ?? {}) ?? {},
     items: job.items.map((item) => ({
@@ -571,6 +578,7 @@ export function createJobQueue(options = {}) {
       id: raw.id,
       idempotencyKey: typeof raw.idempotencyKey === 'string' ? raw.idempotencyKey : '',
       status: raw.status,
+      autoStart: raw.autoStart !== false,
       concurrency: clampInt(raw.concurrency, 1, 4, defaultConcurrency),
       options: isPlainObject(raw.options) ? plainJson(raw.options) : {},
       items,
@@ -657,9 +665,9 @@ export function createJobQueue(options = {}) {
         job.finishedAt = null
         touch(job)
         persistNow(job)
-        resumeIds.push(job.id)
+        if (job.autoStart !== false) resumeIds.push(job.id)
       } else if (job.status === 'queued') {
-        resumeIds.push(job.id)
+        if (job.autoStart !== false) resumeIds.push(job.id)
       }
       jobs.set(job.id, job)
       loaded += 1
@@ -712,6 +720,7 @@ export function createJobQueue(options = {}) {
     }
 
     let fatalError = null
+    let budgetStop = null
 
     async function runOneItem(item) {
       while (!disposed) {
@@ -724,7 +733,7 @@ export function createJobQueue(options = {}) {
           }
           return
         }
-        if (fatalError) return
+        if (fatalError || budgetStop) return
 
         item.status = 'running'
         item.attempts += 1
@@ -800,6 +809,14 @@ export function createJobQueue(options = {}) {
           commitChange(job)
           return
         }
+        if (item.status === 'failed' && item.code === BUDGET_STOP_ITEM_CODE) {
+          // Shared job-level budget is exhausted: stop dispatching immediately;
+          // pending items stay resumable (see final settlement below).
+          budgetStop = { code: item.code, message: item.message || item.code }
+          item.updatedAt = nowIso()
+          commitChange(job)
+          return
+        }
 
         if (item.status === 'failed' && item.retryable && item.attempts < maxItemAttempts) {
           // Soft failure with attempts left: immediately retry in this worker.
@@ -815,7 +832,7 @@ export function createJobQueue(options = {}) {
     }
 
     async function worker() {
-      while (!disposed && !fatalError && job.status !== 'cancelled' && !signal.aborted) {
+      while (!disposed && !fatalError && !budgetStop && job.status !== 'cancelled' && !signal.aborted) {
         const next = job.items.find((item) => item.status === 'pending')
         if (!next) return
         // Synchronous claim: no other worker in this process can grab the same item.
@@ -861,6 +878,20 @@ export function createJobQueue(options = {}) {
       }
       job.status = 'failed'
       job.error = { code: fatalError.code, message: messageText(fatalError.message) }
+      job.finishedAt = nowIso()
+      commitChange(job)
+    } else if (budgetStop) {
+      for (const item of job.items) {
+        if (item.status === 'pending' || item.status === 'running') {
+          item.status = 'cancelled'
+          item.code = BUDGET_PAUSED_ITEM_CODE
+          item.message = messageText('本批模型调用预算已耗尽，该条尚未执行；可重新 start_batch（或 plan_batch 后 start_batch）继续剩余条目。')
+          item.retryable = false
+          item.updatedAt = nowIso()
+        }
+      }
+      job.status = 'failed'
+      job.error = { code: budgetStop.code, message: messageText(budgetStop.message) }
       job.finishedAt = nowIso()
       commitChange(job)
     } else {
@@ -1054,6 +1085,7 @@ export function createJobQueue(options = {}) {
       id: generateJobId(),
       idempotencyKey: effectiveKey,
       status: 'queued',
+      autoStart: autoStart !== false,
       concurrency: clampInt(concurrency, 1, 4, defaultConcurrency),
       options: safeOptions ?? {},
       items: normalizedItems,
@@ -1240,7 +1272,12 @@ export function createJobQueue(options = {}) {
       ? Math.min(120000, Math.max(0, numericDuration))
       : 30000
 
-    if (!disposed) ensureLoop(job.id)
+    if (!disposed) {
+      // An explicit pumpJob starts a previously autoStart:false job; once
+      // started it becomes a normal job and auto-resumes after a crash.
+      if (job.autoStart === false) job.autoStart = true
+      ensureLoop(job.id)
+    }
 
     const deadline = Date.now() + budget
     while (!disposed && !isJobSettled(job)) {

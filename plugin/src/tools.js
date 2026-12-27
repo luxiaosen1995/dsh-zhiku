@@ -2023,6 +2023,19 @@ export function registerTools(ctx, options = {}) {
       return failure('INVALID_CONCURRENCY', '批量作业 concurrency 必须是 1 到 4 的整数')
     }
 
+    // Crash-resumed jobs live on disk until the queue is initialized. Initialize
+    // BEFORE any active-BV computation or item filtering so plan_batch and the
+    // first start_batch after a restart see persisted in-flight jobs and their
+    // BVID reservations (otherwise the same BV could be dispatched twice).
+    if (typeof queue.init === 'function') await queue.init()
+
+    const modelCallBudget = (() => {
+      const raw = typeof orchestrator.getBatchModelCallBudget === 'function'
+        ? orchestrator.getBatchModelCallBudget()
+        : config?.editorial?.runtime?.maxModelCallsPerBatch
+      return Number.isInteger(raw) ? Math.min(5000, Math.max(1, raw)) : 200
+    })()
+
     const requireJobId = () => {
       if (typeof args?.jobId !== 'string' || !args.jobId.trim()) {
         return failure('INVALID_JOB_ID', `action:"${action}" 需要非空字符串 jobId。`)
@@ -2073,7 +2086,19 @@ export function registerTools(ctx, options = {}) {
       const planned = computePlanNow()
       if (planned.error) return planned.error
       const { plan, assessmentTotals } = planned
-      const itemsLimit = Number.isInteger(args.itemsLimit) ? args.itemsLimit : 50
+      // 0.16.1: callers routinely pass the shared "limit" for a batch preview;
+      // honour it as itemsLimit when itemsLimit itself is omitted (itemsLimit
+      // stays the explicit, higher-priority knob; plannedCount/batchLimit are
+      // unaffected).
+      const itemsLimit = Number.isInteger(args.itemsLimit)
+        ? args.itemsLimit
+        : (Number.isInteger(args.limit) ? Math.min(200, Math.max(1, args.limit)) : 50)
+      const inFlightCount = Number(plan.skipsByReason?.BATCH_IN_FLIGHT) || 0
+      const inFlightJobIds = plan.items.length === 0 && inFlightCount > 0
+        ? (queue.listJobs({ limit: 20 })?.jobs ?? [])
+          .filter((row) => row.status === 'queued' || row.status === 'running')
+          .map((row) => row.jobId)
+        : []
       return {
         ok: true,
         action,
@@ -2086,6 +2111,18 @@ export function registerTools(ctx, options = {}) {
         deadLettersTotal: plan.deadLetters.length,
         assessmentTotals,
         source: source.sourceId,
+        batchModelCallBudget: modelCallBudget,
+        ...(plan.items.length > modelCallBudget
+          ? {
+              budgetHint: `本批计划 ${plan.items.length} 条，大于当前每作业模型调用预算 ${modelCallBudget} 次（评估未收录或笔记/评估缓存命中会少消耗调用）。预算耗尽时作业会在边界停止：已执行的条目保留结果，尚未执行的条目不会被标为失败，可用新的 start_batch 继续下一段。`,
+            }
+          : {}),
+        ...(inFlightJobIds.length > 0
+          ? {
+              inFlightJobIds,
+              nextAction: `计划内视频均已在其它未完成的批量作业中处理（预留中）；可用 inFlightJobIds 里的 jobId 直接调 get_progress 跟踪原作业。`,
+            }
+          : {}),
         hint: '只读确定性计划（不写状态、不调模型），已排除已有笔记/失败退避/死信/其它在跑批次 BV（BATCH_IN_FLIGHT）并跨夹去重、映射 templateId。执行 start_batch 时不传 items 即按同一计划启动；未变化的评估/笔记指纹在执行时由 C1/C2 缓存 0 模型调用短路。',
       }
     }
@@ -2160,6 +2197,12 @@ export function registerTools(ctx, options = {}) {
           maxItemsTruncated = true
         }
         if (items.length === 0) {
+          const inFlightCount = Number(planMeta.skipsByReason?.BATCH_IN_FLIGHT) || 0
+          const inFlightJobIds = inFlightCount > 0
+            ? (queue.listJobs({ limit: 20 })?.jobs ?? [])
+              .filter((row) => row.status === 'queued' || row.status === 'running')
+              .map((row) => row.jobId)
+            : []
           return {
             ok: true,
             action,
@@ -2172,6 +2215,12 @@ export function registerTools(ctx, options = {}) {
             planHash: planMeta.planHash,
             deadLettersTotal: planMeta.deadLetters.length,
             source: source.sourceId,
+            ...(inFlightJobIds.length > 0
+              ? {
+                  inFlightJobIds,
+                  nextAction: `计划内视频均已在其它未完成的批量作业中处理（预留中），本次未创建作业。可用 inFlightJobIds 里的 jobId 直接调 get_progress 跟踪原作业。`,
+                }
+              : {}),
             message: '当前确定性计划没有待处理视频（已有笔记、失败退避或死信已排除），未创建作业。',
           }
         }
@@ -2182,6 +2231,9 @@ export function registerTools(ctx, options = {}) {
         explicitRunRerun: false,
         trigger: 'batch',
       }
+      const budgetHint = items.length > modelCallBudget
+        ? `本批 ${items.length} 项，大于当前每作业模型调用预算 ${modelCallBudget} 次（评估未收录或笔记/评估缓存命中会少消耗调用）。预算耗尽时作业会在边界停止：已执行的条目保留结果，尚未执行的条目标记为 cancelled（BATCH_BUDGET_PAUSED），可用新的 start_batch 继续剩余条目。`
+        : null
       const started = typeof orchestrator.startBatchJob === 'function'
         ? await orchestrator.startBatchJob({
             items,
@@ -2208,6 +2260,8 @@ export function registerTools(ctx, options = {}) {
         action,
         source: source.sourceId,
         planHash: jobOptions.planHash || null,
+        batchModelCallBudget: modelCallBudget,
+        ...(budgetHint ? { budgetHint } : {}),
         ...(skippedInFlightCount > 0 ? { skippedInFlightCount, inFlightJobIds } : {}),
         ...(planMeta ? { plannedCount: planMeta.plannedCount, skippedCount: planMeta.skippedCount, skipsByReason: planMeta.skipsByReason } : {}),
         ...(maxItemsTruncated ? { maxItemsTruncated: true } : {}),
@@ -3444,7 +3498,7 @@ export function registerTools(ctx, options = {}) {
               required: ['bvid'],
               additionalProperties: false,
             },
-            description: '仅 start_batch 可选：显式指定要跑的条目（最多 1000 项，每项 bvid 必须是合法 BV 号 BV+10 位字符；内部按 bvid 去重并自动跳过其它未完结批次已在处理的 BV，跳过数见 skippedInFlightCount）。省略时按当前收藏夹与规则走确定性计划。',
+            description: '仅 start_batch 可选：显式指定要跑的条目（结构上限 1000 项，每项 bvid 必须是合法 BV 号 BV+10 位字符；内部按 bvid 去重并自动跳过其它未完结批次已在处理的 BV，跳过数见 skippedInFlightCount）。每个作业共享模型调用预算 editorial.runtime.maxModelCallsPerBatch（默认 200 次调用，可在设置调整）；预算耗尽时作业在边界停止并返回 EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED，尚未执行的条目标为 cancelled（BATCH_BUDGET_PAUSED）且不会进死信，可用新的 start_batch 继续剩余条目；预计调用多的批次仍建议拆小。省略 items 时按当前收藏夹与规则走确定性计划。',
           },
           idempotencyKey: {
             type: 'string',
@@ -3462,13 +3516,13 @@ export function registerTools(ctx, options = {}) {
             type: 'integer',
             minimum: 1,
             maximum: 1000,
-            description: '仅 plan_batch/start_batch 计划模式可选：最多计划多少条待处理视频（精确条数，不受单轮 99 上限影响；超出部分计入 skipsByReason.LIMIT）。不传则不设条数上限（单批最多执行 1000 条）。',
+            description: '仅 plan_batch/start_batch 计划模式可选：最多计划多少条待处理视频（精确条数，不受单轮 99 上限影响；超出部分计入 skipsByReason.LIMIT）。不传则不设条数上限（单批结构上限 1000 条）。每作业共享模型调用预算 editorial.runtime.maxModelCallsPerBatch（默认 200 次调用）；预算耗尽时作业在边界停止并返回 EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED，未执行条目为 cancelled（BATCH_BUDGET_PAUSED）可用新的 start_batch 继续；可先看返回的 batchModelCallBudget/budgetHint 拆批。',
           },
           itemsLimit: {
             type: 'integer',
             minimum: 1,
             maximum: 200,
-            description: '仅 plan_batch：返回 items 预览的最大条数（默认 50，上限 200），完整规模看 plannedCount/planHash。',
+            description: '仅 plan_batch：返回 items 预览的最大条数（默认 50，上限 200；未传时可用共享参数 limit 指定），完整规模看 plannedCount/planHash。',
           },
           planHash: {
             type: 'string',
@@ -3512,7 +3566,7 @@ export function registerTools(ctx, options = {}) {
             type: 'integer',
             minimum: 1,
             maximum: 200,
-            description: 'cycle：本轮最多成功写成笔记或评估后不收的条数（1–99，默认取规则上限）；get_result：分页条数（1–200，默认 50）。',
+            description: 'cycle：本轮最多成功写成笔记或评估后不收的条数（1–99，默认取规则上限）；get_result：分页条数（1–200，默认 50）；plan_batch：未传 itemsLimit 时作为 items 预览条数（1–200，默认 50；itemsLimit 优先，plannedCount/batchLimit 不受影响）。',
           },
           maxDurationMs: {
             type: 'integer',

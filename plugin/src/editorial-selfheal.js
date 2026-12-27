@@ -76,13 +76,15 @@ function extractHttpStatus(result) {
 export function classifyModelFailure(result) {
   const code = String(result?.code ?? 'EDITORIAL_MODEL_FAILED')
   const httpStatus = extractHttpStatus(result)
-  const retryAfterRaw = Number(
-    result?.providerRetryAfterMs
-      ?? result?.retryAfterMs
-      ?? result?.failure?.providerRetryAfterMs
-      ?? result?.failure?.retryAfterMs,
-  )
-  const retryAfterMs = Number.isFinite(retryAfterRaw) && retryAfterRaw > 0 ? Math.round(retryAfterRaw) : 0
+  // N3 (0.16.1): only finite positive numbers or non-blank numeric strings are
+  // valid retry hints. Booleans, arrays ([600000] -> Number() 600000), objects
+  // and whitespace strings must never coerce into a delay.
+  const retryAfterMs = firstPositiveRetryAfter([
+    result?.providerRetryAfterMs,
+    result?.retryAfterMs,
+    result?.failure?.providerRetryAfterMs,
+    result?.failure?.retryAfterMs,
+  ])
   const haystack = String(result?.message ?? '') + ' ' + JSON.stringify(result?.failure ?? {})
   const base = { httpStatus, retryAfterMs, code }
   if (code === 'EDITORIAL_MODEL_ABORTED') {
@@ -127,9 +129,21 @@ export function classifyModelFailure(result) {
 const MAX_UPSTREAM_RETRY_DELAY_MS = 300000
 
 function numericOrNull(value) {
-  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null
+  // Strict numeric parsing: never coerce booleans, arrays, objects or blank
+  // strings through Number(). Accept finite non-negative numbers or non-blank
+  // numeric strings only (mirrors model-runner numericHint).
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null
+  if (typeof value !== 'string' || value.trim() === '') return null
   const n = Number(value)
   return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+function firstPositiveRetryAfter(values) {
+  for (const value of values) {
+    const n = numericOrNull(value)
+    if (n !== null && n > 0) return Math.round(n)
+  }
+  return 0
 }
 
 function retryAfterHeaderValue(headers) {

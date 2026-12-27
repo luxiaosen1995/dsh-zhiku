@@ -1521,7 +1521,7 @@ test('watch HTTP actions delegate and bootstrap exposes the watch status', async
         refreshed: options.refresh === true,
         baselineCount: 1,
         baselineSkipped: [],
-        warnings: ['dryRun 带了 refresh：会读一次收藏夹，但不会写任何本地文件'],
+        warnings: ['dryRun 带了 refresh：会读一次收藏夹，syncFavorites 仍会更新本地收藏夹索引/镜像（collections 与 mirror）；本轮不创建笔记/评估、不写 watch 计划状态（其它在跑批量作业回传的真实结果仍会落盘）'],
         noted: [],
         planned: [],
         skipped: [],
@@ -1575,7 +1575,7 @@ test('watch HTTP actions delegate and bootstrap exposes the watch status', async
   assert.equal(run.body.data.refreshed, true)
   assert.equal(run.body.data.baselineCount, 1)
   assert.deepEqual(run.body.data.warnings, [
-    'dryRun 带了 refresh：会读一次收藏夹，但不会写任何本地文件',
+    'dryRun 带了 refresh：会读一次收藏夹，syncFavorites 仍会更新本地收藏夹索引/镜像（collections 与 mirror）；本轮不创建笔记/评估、不写 watch 计划状态（其它在跑批量作业回传的真实结果仍会落盘）',
   ])
   const runCall = calls.find((call) => call[0] === 'run')[1]
   assert.equal(runCall.manual, true)

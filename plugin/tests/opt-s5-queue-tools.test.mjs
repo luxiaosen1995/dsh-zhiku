@@ -271,6 +271,14 @@ test('F1-1 plan_batch is deterministic, pure read, dedupes cross-folder/note/dea
   assert.equal(p1.itemsReturned, 1)
   assert.ok(fullPreview.items.every((i) => typeof i.templateId === 'string' && i.templateId.length > 0), 'templateId mapped')
   assert.equal((await env.call({ action: 'plan_batch', batchLimit: 1 })).truncatedByLimit, true)
+  // 0.16.1: shared limit acts as preview size when itemsLimit is omitted.
+  const byLimit = await env.call({ action: 'plan_batch', limit: 1 })
+  assert.equal(byLimit.ok, true)
+  assert.equal(byLimit.itemsLimit, 1)
+  assert.equal(byLimit.itemsReturned, 1)
+  assert.equal(byLimit.items.length, 1)
+  assert.equal(byLimit.plannedCount, 2, 'limit only slices preview; plannedCount unaffected')
+  assert.equal(byLimit.batchModelCallBudget, 200)
 
   // Pure computeBatchPlan with existing notes excludes noted bvids via NOTE_EXISTS.
   const { computeBatchPlan } = await import('../src/job-queue.js')
@@ -888,6 +896,10 @@ test('F1-15 review N1: dryRun(refresh) hitting 412/429 itself must NOT persist i
   drySyncGate.resolve()
   const dryRes = await dryPromise
   assert.equal(dryRes.stoppedBy, 'RATE_LIMITED')
+  assert.ok(
+    Array.isArray(dryRes.warnings) && dryRes.warnings.some((w) => w.includes('syncFavorites') && w.includes('镜像') && !w.includes('不会写任何本地文件')),
+    '0.16.1: dryRun+refresh warning no longer claims zero local writes',
+  )
 
   const persisted = safeJsonRead(env.paths.watchStateFile).data
   assert.ok(persisted.folders['fav_1002']?.knownBvids?.includes(B3), 'genuine deferred batch outcome IS persisted')
@@ -948,4 +960,131 @@ test('F1-16 review N2: terminal job files on disk with residual running items no
   assert.equal(diskProgressCounts.running ?? 0, 0, 'dispose({cancel:true}) persists 0 running items on disk')
   assert.equal(diskProgressCounts.pending ?? 0, 0)
   assert.equal(diskProgressCounts.cancelled, 1)
+})
+
+test('F1-17 0.16.1: crash-resumed job on disk is initialized before plan_batch / first start_batch exclude in-flight BVs', async (t) => {
+  const gateB1 = deferred()
+  const gateB2 = deferred()
+  const calls = []
+  const env = makeLiveEnv(t, {
+    entriesBySource: { 1001: [B1, B2] },
+    runImpl: async ({ request }) => {
+      calls.push(request)
+      if (request === B1) await gateB1.promise
+      if (request === B2) await gateB2.promise
+      return { ok: true, noteId: 'note_' + request, card: { title: 'T' } }
+    },
+  })
+  // Simulated crash-left job written BEFORE any queue method / tool action ran
+  // (so the queue instance in env is still uninitialized).
+  const jobDir = path.join(env.paths.localDir, 'jobs')
+  fs.mkdirSync(jobDir, { recursive: true })
+  const stamp = new Date().toISOString()
+  fs.writeFileSync(path.join(jobDir, 'job_3333333333333333.json'), JSON.stringify({
+    schemaVersion: 1,
+    id: 'job_3333333333333333',
+    idempotencyKey: 'crash-left-inflight',
+    status: 'running',
+    concurrency: 1,
+    options: {},
+    items: [{
+      id: 'it_1', bvid: B1, title: B1, sourceId: '1001', templateId: 'tutorial', status: 'running',
+      attempts: 1, noteId: null, code: null, message: '', retryable: false, durationMs: 0, updatedAt: stamp,
+    }],
+    createdAt: stamp,
+    updatedAt: stamp,
+    startedAt: stamp,
+    finishedAt: null,
+    error: null,
+    revision: 2,
+  }), 'utf8')
+
+  // First action after restart is plan_batch: must initialize the queue, resume
+  // the crash-left job and exclude its B1 as BATCH_IN_FLIGHT (B2 remains planned).
+  const plan = await env.call({ action: 'plan_batch', itemsLimit: 10 })
+  assert.equal(plan.ok, true, JSON.stringify(plan))
+  assert.equal(plan.skipsByReason.BATCH_IN_FLIGHT, 1, 'crash-resumed B1 counted as BATCH_IN_FLIGHT')
+  assert.ok(!plan.items.some((i) => i.bvid === B1), 'crash-resumed B1 is not planned again')
+  assert.ok(plan.items.some((i) => i.bvid === B2), 'free B2 still planned')
+  await waitUntil(() => calls.includes(B1), 2000)
+
+  // Explicit items without an explicit idempotencyKey: B1 (in-flight from the
+  // recovered job) must be skipped; only free B2 enters the new batch.
+  const started = await env.call({ action: 'start_batch', items: [{ bvid: B1 }, { bvid: B2 }] })
+  assert.equal(started.ok, true, JSON.stringify(started))
+  assert.equal(started.total, 1, 'overlap with crash-resumed job excluded; only B2 dispatched')
+  assert.equal(started.skippedInFlightCount, 1)
+  assert.ok(started.inFlightJobIds.includes('job_3333333333333333'), 'inFlightJobIds exposes the recovered job')
+  await waitUntil(() => calls.includes(B2), 2000)
+
+  // All remaining plan items are now in-flight: plan-mode empty result still
+  // carries inFlightJobIds so the caller can track the original jobs.
+  const allBusy = await env.call({ action: 'plan_batch', itemsLimit: 10 })
+  assert.equal(allBusy.ok, true, JSON.stringify(allBusy))
+  assert.equal(allBusy.plannedCount, 0)
+  assert.equal(allBusy.skipsByReason.BATCH_IN_FLIGHT, 2)
+  assert.ok(Array.isArray(allBusy.inFlightJobIds) && allBusy.inFlightJobIds.includes('job_3333333333333333'))
+  assert.ok(allBusy.inFlightJobIds.includes(started.jobId))
+  assert.ok(typeof allBusy.nextAction === 'string' && allBusy.nextAction.includes('get_progress'))
+
+  gateB1.resolve()
+  gateB2.resolve()
+  await waitUntil(() => env.orchestrator.getActiveBatchBvids().length === 0, 3000)
+  assert.equal(calls.filter((b) => b === B1).length, 1, 'B1 ran exactly once (recovered job only)')
+  assert.equal(calls.filter((b) => b === B2).length, 1, 'B2 ran exactly once (new job only)')
+})
+
+test('F1-18 0.16.1: budget exhaustion stops at boundary, unrun items stay resumable (not dead-lettered)', async (t) => {
+  const calls = []
+  let firstJob = true
+  const env = makeLiveEnv(t, {
+    entriesBySource: { 1001: [B1, B2, B3] },
+    configExtra: { editorial: { runtime: { maxModelCallsPerBatch: 1 } } },
+    runImpl: async ({ request }) => {
+      calls.push(request)
+      if (firstJob && request === B1) {
+        return { ok: false, code: 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED', message: '批次模型调用预算已用完', retryable: false }
+      }
+      return { ok: true, noteId: 'n_' + request, card: { title: 'T' } }
+    },
+  })
+  const started = await env.call({
+    action: 'start_batch',
+    items: [{ bvid: B1, sourceId: '1001' }, { bvid: B2, sourceId: '1001' }, { bvid: B3, sourceId: '1001' }],
+    concurrency: 1,
+  })
+  assert.equal(started.ok, true, JSON.stringify(started))
+  assert.equal(started.batchModelCallBudget, 1)
+  assert.ok(typeof started.budgetHint === 'string' && started.budgetHint.includes('BATCH_BUDGET_PAUSED'), 'budget hint explains graceful stop')
+  const adv = await env.call({ action: 'advance_batch', jobId: started.jobId, maxDurationMs: 5000 })
+  assert.equal(adv.status, 'failed')
+  assert.equal(adv.error.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(adv.counts.failed, 1)
+  assert.equal(adv.counts.cancelled, 2, '未执行条目为 cancelled 而非 failed')
+  assert.equal(adv.counts.pending, 0)
+  assert.equal(calls.length, 1, 'budget stop halts dispatch of remaining items')
+  const rows = Object.fromEntries((await env.call({ action: 'get_result', jobId: started.jobId, limit: 10 })).items.map((r) => [r.bvid, r]))
+  assert.equal(rows[B1].status, 'failed')
+  assert.equal(rows[B1].code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(rows[B2].status, 'cancelled')
+  assert.equal(rows[B2].code, 'BATCH_BUDGET_PAUSED')
+  assert.equal(rows[B3].status, 'cancelled')
+  assert.equal(rows[B3].code, 'BATCH_BUDGET_PAUSED')
+
+  // Budget-exhausted / unrun items are NOT poisoned into watch failures/dead letters.
+  const statePath = env.paths.watchStateFile
+  const failures = fs.existsSync(statePath) ? (safeJsonRead(statePath).data?.folders?.fav_1001?.failures ?? {}) : {}
+  assert.equal(failures[B1], undefined, 'budget-exhausted item must not be dead-lettered in watch-state')
+  assert.equal(failures[B2], undefined)
+  assert.equal(failures[B3], undefined)
+
+  // A fresh start_batch (auto key; old job is terminal) can continue the remaining work.
+  firstJob = false
+  const again = await env.call({ action: 'start_batch' })
+  assert.equal(again.ok, true, JSON.stringify(again))
+  assert.equal(again.deduplicated, false, 'terminal budget-stopped job does not swallow the next start_batch')
+  assert.equal(again.total, 3)
+  const adv2 = await env.call({ action: 'advance_batch', jobId: again.jobId, maxDurationMs: 5000 })
+  assert.equal(adv2.status, 'succeeded')
+  assert.equal(adv2.counts.done, 3)
 })

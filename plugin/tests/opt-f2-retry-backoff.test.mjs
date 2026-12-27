@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { createStore } from '../src/store.js'
 import { createOrchestrator } from '../src/orchestrator.js'
 import { callEditorialModel } from '../src/editorial.js'
-import { classifyModelFailure } from '../src/editorial-selfheal.js'
+import { classifyModelFailure, retryDelayMsForFailure } from '../src/editorial-selfheal.js'
 
 const BVID = 'BV1Gx411c7hQ'
 const DRAFT = {
@@ -261,4 +261,60 @@ test('F2 review C3: after a long upstream cooldown sleep, stage retry window is 
   assert.equal(calls.length, 1, `expected 1 model call (no blind resend after long sleep), got ${calls.length}`)
   assert.equal(slept.length, 1)
   assert.ok(slept[0] >= 300000)
+  assert.equal(r.retryable, true, '0.16.1: window exhausted after a transient 429 stays SOFT retryable (never dead-lettered by a forced false)')
+})
+
+test('F2 0.16.1: cooldown longer than remaining stage retry window returns SOFT failure immediately without sleeping or re-calling', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zhiku-f2-window-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const store = createStore({ workspacePath: dir })
+  let fakeNow = Date.now()
+  t.mock.method(Date, 'now', () => fakeNow)
+  const slept = []
+  const { ctx, calls } = makeCtx((_options, n) => {
+    if (n === 1) {
+      // First call itself already consumed 90s; synthesis window is 1.5 * 240s = 360s,
+      // so the remaining retry window (270s) is shorter than the 300s Retry-After.
+      fakeNow += 90000
+      return (async function* () {
+        yield { type: 'finish', reason: { kind: 'error', failure: { message: 'UserSessionLimitExceeded', status: 429, providerRetryAfterMs: 300000 } } }
+      })()
+    }
+    return okDraftStream()
+  })
+  const config = {
+    mode: 'live', snapshot: { enabled: false },
+    editorial: { assessment: { enabled: false }, synthesis: { enabled: true, tier: 'basic' }, runtime: { retryBackoffMs: 1200, modelTimeoutRetries: 2 } },
+  }
+  const orch = createOrchestrator({
+    store, config, ctx, fetchImpl: mockFetch,
+    sleep: async (ms) => { slept.push(ms) },
+  })
+  const r = await orch.run({ request: BVID, explicitRunRerun: true })
+  assert.equal(r.ok, false)
+  assert.equal(calls.length, 1, 'no blind retry past the stage window')
+  assert.equal(slept.length, 0, 'does not park the worker for 300s when remaining window is shorter')
+  assert.equal(r.code, 'EDITORIAL_MODEL_FAILED')
+  assert.equal(r.retryable, true, 'soft failure so watch/queue apply backoff instead of dead-letter')
+})
+
+test('F2 0.16.1 N3 residual: invalid-only providerRetryAfterMs (array/boolean/blank/object) never coerces into a delay in selfheal', () => {
+  for (const bad of [[600000], true, false, '   ', { ms: 600000 }]) {
+    const result = {
+      code: 'EDITORIAL_MODEL_FAILED',
+      message: 'limit HTTP 429',
+      failure: { status: 429, providerRetryAfterMs: bad },
+    }
+    const cls = classifyModelFailure(result)
+    assert.equal(cls.retryAfterMs, 0, `bad=${JSON.stringify(bad)} must not coerce into retryAfterMs`)
+    assert.equal(
+      retryDelayMsForFailure({ localBackoffMs: 1500, result, failureClass: cls }),
+      1500,
+      `bad=${JSON.stringify(bad)} must fall back to local backoff only`,
+    )
+  }
+  // Valid numeric strings / numbers are still honored, with first valid value winning.
+  assert.equal(classifyModelFailure({ code: 'EDITORIAL_MODEL_FAILED', failure: { providerRetryAfterMs: '45000' } }).retryAfterMs, 45000)
+  assert.equal(classifyModelFailure({ code: 'EDITORIAL_MODEL_FAILED', failure: { providerRetryAfterMs: [600000], retryAfterMs: 45000 } }).retryAfterMs, 45000)
+  assert.equal(retryDelayMsForFailure({ localBackoffMs: 1000, result: { failure: { providerRetryAfterMs: [600000] } } }), 1000)
 })

@@ -2455,11 +2455,26 @@ export function createOrchestrator(options = {}) {
             if (nextIdx >= 0 && (cls.kind === 'queue_busy' || !breaker.canUse(currentRoute, modelStage))) {
               switchCandidate(nextIdx)
             }
-            if (waitMs > 0) await sleepWithSignal(waitMs, signal)
-            // Re-check stage retry window and abort AFTER a potentially long
-            // upstream cooldown sleep; never fire a blind call past budget/time.
-            if (!canStartRetry() || signal?.aborted) {
+            if (waitMs > 0) {
+              // 0.16.1: an upstream cooldown longer than the remaining stage
+              // retry window cannot lead to a same-route retry. Do not park the
+              // worker for minutes only to fail: surface a SOFT (retryable)
+              // failure immediately so watch/queue back off and retry later.
+              const remainingRetryWindowMs = Math.max(0, timeoutMs * 1.5 - (Date.now() - startedWallMs))
+              if (waitMs >= remainingRetryWindowMs) {
+                return buildFailure(failureFields)
+              }
+              await sleepWithSignal(waitMs, signal)
+            }
+            if (signal?.aborted) {
               return buildFailure(failureFields, false)
+            }
+            // Re-check stage retry window AFTER the sleep; never fire a blind
+            // call past budget/time. A transient 429/transport failure that ran
+            // out of window stays SOFT (default retryable:true) so watch/queue
+            // apply 1h/6h/24h backoff instead of dead-lettering one 429.
+            if (!canStartRetry()) {
+              return buildFailure(failureFields)
             }
             continue
           }
@@ -5067,6 +5082,12 @@ export function createOrchestrator(options = {}) {
       return computeBatchPlan(input)
     },
 
+    /** Effective shared per-job model-call budget (editorial.runtime.maxModelCallsPerBatch). */
+    getBatchModelCallBudget() {
+      const raw = config?.editorial?.runtime?.maxModelCallsPerBatch
+      return Number.isInteger(raw) ? Math.min(5000, Math.max(1, raw)) : 200
+    },
+
     /** Persist and immediately background-start a batch, reserving BVIDs in watch. */
     async startBatchJob(input = {}) {
       const opts = isPlainObject(input) ? input : {}
@@ -5091,6 +5112,12 @@ export function createOrchestrator(options = {}) {
 
     /** Sorted unique BVIDs currently reserved by active batch jobs (for plan dedupe). */
     getActiveBatchBvids() {
+      // Defense in depth: ensure disk jobs (crash recovery) have registered
+      // their reservations even if a caller reaches this helper before any
+      // queue method ran. init() executes ensureInit() synchronously.
+      if (batchQueueInstance && typeof batchQueueInstance.init === 'function') {
+        void batchQueueInstance.init()
+      }
       const set = new Set()
       for (const bvids of batchJobReservations.values()) {
         for (const bvid of bvids) set.add(bvid)

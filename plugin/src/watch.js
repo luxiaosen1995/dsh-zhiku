@@ -2227,7 +2227,7 @@ export function createWatch(options = {}) {
       ? Math.min(limit, rules.maxPerRun)
       : rules.maxPerRun
     if (dryRun && refresh) {
-      warnings.push('dryRun 带了 refresh：会读一次收藏夹，但不会写任何本地文件')
+      warnings.push('dryRun 带了 refresh：会读一次收藏夹，syncFavorites 仍会更新本地收藏夹索引/镜像（collections 与 mirror）；本轮不创建笔记/评估、不写 watch 计划状态（其它在跑批量作业回传的真实结果仍会落盘）')
     }
 
     // Snapshot pre-cycle state for dryRun so that any in-memory dryRun mutation

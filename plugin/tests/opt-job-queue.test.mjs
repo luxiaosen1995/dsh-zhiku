@@ -637,7 +637,9 @@ test('maxItemAttempts retries retryable soft failures only, handles throws/non-o
   assert.equal(p3.counts.pending, 0)
   assert.equal(p3.counts.running, 0)
 
-  // Batch model call budget exhaustion is also fatal for the whole batch.
+  // Batch model call budget exhaustion stops gracefully: the item that hit the
+  // budget keeps its budget code, unrun items are cancelled (resumable), never
+  // swept into failed/JOB_FATAL_ABORTED, and no further item is dispatched.
   const dir4 = makeTempDir(t)
   let budgetRuns = 0
   const q4 = trackQueue(t, createJobQueue({
@@ -653,6 +655,54 @@ test('maxItemAttempts retries retryable soft failures only, handles throws/non-o
   assert.equal(p4.status, 'failed')
   assert.equal(p4.error.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
   assert.equal(budgetRuns, 1, '预算耗尽后不再派发后续条目')
+  assert.equal(p4.counts.failed, 1)
+  assert.equal(p4.counts.cancelled, 1)
+  assert.equal(p4.counts.pending, 0)
+  const rows4 = Object.fromEntries((await q4.getResult({ jobId: b4.jobId })).items.map((row) => [row.bvid, row]))
+  assert.equal(rows4.g1.status, 'failed')
+  assert.equal(rows4.g1.code, 'EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED')
+  assert.equal(rows4.g2.status, 'cancelled', '未执行条目保持可继续，不是 JOB_FATAL_ABORTED')
+  assert.equal(rows4.g2.code, 'BATCH_BUDGET_PAUSED')
+  assert.equal(rows4.g2.message.includes('预算'), true)
+})
+
+test('0.16.1 autoStart:false stays idle across queue restart until pumpJob explicitly starts it', async (t) => {
+  const dir = makeTempDir(t)
+  const runs1 = []
+  const q1 = createJobQueue({
+    dir,
+    runner: async (item) => {
+      runs1.push(item.bvid)
+      return { ok: true, noteId: 'n_' + item.bvid }
+    },
+  })
+  const started = await q1.startBatch({ items: [{ bvid: 'idle_1' }], autoStart: false })
+  await delay(40)
+  assert.deepEqual(runs1, [], 'autoStart:false never starts on creation')
+  await q1.dispose()
+  assert.deepEqual(runs1, [], 'dispose never starts an idle autoStart:false job')
+
+  const runs2 = []
+  const q2 = trackQueue(t, createJobQueue({
+    dir,
+    runner: async (item) => {
+      runs2.push(item.bvid)
+      return { ok: true, noteId: 'n2_' + item.bvid }
+    },
+  }))
+  const init = await q2.init()
+  assert.equal(init.loaded, 1)
+  assert.equal(init.resumed, 0, 'autoStart:false job must NOT auto-resume after restart')
+  await delay(40)
+  assert.deepEqual(runs2, [], 'no runner dispatched after re-init')
+  const stillQueued = await q2.getProgress({ jobId: started.jobId, waitMs: 0 })
+  assert.equal(stillQueued.status, 'queued')
+  assert.equal(stillQueued.counts.pending, 1)
+
+  // Explicit pumpJob starts it and it completes like a normal job.
+  const done = await q2.pumpJob({ jobId: started.jobId, maxDurationMs: 3000 })
+  assert.equal(done.status, 'succeeded')
+  assert.deepEqual(runs2, ['idle_1'])
 })
 
 test('skipped result mapping and invalid options.leases do not touch disk', async (t) => {
