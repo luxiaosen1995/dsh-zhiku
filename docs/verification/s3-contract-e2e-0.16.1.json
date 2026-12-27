@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "checkedAt": "2026-12-27T18:20:13.153Z",
+  "noteCount": 60,
+  "metrics": {
+    "listDefaultBytes": 10993,
+    "listDefaultRenderChars": 14077,
+    "listByBvidTotal": 20,
+    "listByBvidBytes": 4625,
+    "missingBvidTotal": 0,
+    "getNoteMetaBytes": 675,
+    "getNoteFullBytes": 6362,
+    "agentBootstrapBytes": 6728,
+    "panelBootstrapBytes": 62734,
+    "statusLightBytes": 3358,
+    "statusDiagnosticBytes": 3365,
+    "settingsDefaultBytes": 3165,
+    "settingsCatalogBytes": 558,
+    "panelListShapeLegacy": true,
+    "panelBootstrapUnchanged": true
+  }
+}

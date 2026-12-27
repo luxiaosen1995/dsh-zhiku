@@ -1,0 +1,220 @@
+{
+  "version": "0.16.1",
+  "stage": "0.16.0 audit defect fixes (engines compatibility, crash-resume init, F2 soft window, N3 strict parsing, budget graceful stop, plan params)",
+  "codeCommit": {
+    "shortHash": "0ab69fd",
+    "fullHash": "0ab69fd66763931f2f30ac297a0e5021a9539dec",
+    "localMinute": "2026-12-28 02:20"
+  },
+  "versionDeclarations": {
+    "package.json": "0.16.1",
+    "package-lock.json": "0.16.1",
+    "packages[\"\"].version": "0.16.1",
+    "plugin/package.json": "0.16.1",
+    "clientJsChanged": false,
+    "plugin/package.json engines.dsh": "^0.3.0-rc.1 || ^0.4.0-rc.1"
+  },
+  "fullVerify": {
+    "command": "npm run verify",
+    "exitCode": 0,
+    "summary": "verify: 6/6 全绿。",
+    "unitTests": {
+      "tests": 935,
+      "pass": 935,
+      "fail": 0,
+      "previousVersionPass": 930,
+      "netAdded": 5
+    },
+    "newOrUpdatedTests": [
+      "opt-s5-queue-tools.test.mjs F1-17 (crash-left job first action plan_batch/start_batch excludes in-flight BV; plan-mode empty inFlightJobIds)",
+      "opt-s5-queue-tools.test.mjs F1-18 (budget graceful stop: cancelled/BATCH_BUDGET_PAUSED, no dead-letter, resumable)",
+      "opt-s5-queue-tools.test.mjs F1-1 limit alias and F1-15 dryRun+refresh warning accuracy",
+      "opt-f2-retry-backoff.test.mjs C3 retryable:true assertion + pre-sleep remaining-window soft failure + N3 invalid retry hints",
+      "opt-job-queue.test.mjs budget graceful stop assertion + autoStart:false restart idle test",
+      "host.test.mjs updated dryRun+refresh warning text"
+    ],
+    "clientSmoke": "PASS",
+    "interactionSmoke": {
+      "pass": 130,
+      "fail": 0
+    },
+    "browserSmokeRealChrome": {
+      "pass": 141,
+      "fail": 0,
+      "pageSkip": 0,
+      "pages": 92,
+      "chrome": "157.0.8103.38"
+    },
+    "checkSize": {
+      "pass": true,
+      "clientJsBytes": 1558371,
+      "budgetBytes": 1572864
+    },
+    "typecheckExitCode": 0
+  },
+  "isolatedInstallA6": {
+    "command": "node plugin/scripts/verify-isolated-install.mjs",
+    "exitCode": 0,
+    "summaryLine": "PASS isolated-install version=0.16.1 files=71 statusBytes=4444 statusUnderSpill=true prodSettingsUnchanged=true prodKbUnchanged=true prodLocalMtimeUnchanged=true",
+    "detailsLine": "details: statusOk=true statusJsonBytes=3214 listNotesOk=true listNotesCount=50 settingsGetOk=true settingsGetBytes=874 checkedPaths=36",
+    "installedToProductionProfile": false
+  },
+  "s3ContractE2eRecheck": {
+    "command": "node plugin/scripts/verify-s3-contract-e2e.mjs --out docs/verification/s3-contract-e2e-0.16.1.json",
+    "exitCode": 0,
+    "recordFile": "docs/verification/s3-contract-e2e-0.16.1.json",
+    "panelListShapeLegacy": true,
+    "panelBootstrapUnchanged": true
+  },
+  "realMachineIsolated": {
+    "dshVersion": "0.4.0-rc.1",
+    "tempRoot": "C:/Users/78221/AppData/Local/Temp/zhiku-rm-0.16.1",
+    "dshHome": "C:/Users/78221/AppData/Local/Temp/zhiku-rm-0.16.1/dsh-home",
+    "profile": "rm17",
+    "profileFresh": true,
+    "compatibilityJsonExists": false,
+    "allowVersionGranted": false,
+    "pack": {
+      "command": "npm pack --ignore-scripts --pack-destination .../pkg (cwd=plugin)",
+      "file": "dsh-zhiku-0.16.1.tgz",
+      "bytes": 974846,
+      "files": 71,
+      "shasum": "0622699f8218bdfa42f30c756ed9ef25df036260",
+      "sha256": "3e9cd9c3f1b7d7042ed9637223a099a57b9f80ab16b1166245de2b62ddb82ef1"
+    },
+    "pluginAdd": {
+      "command": "DSH_HOME=<temp dsh-home> dsh plugin --profile rm17 add <0.16.1 tgz>",
+      "exitCode": 0,
+      "firstTryNoExemption": true,
+      "installedVersion": "0.16.1",
+      "installedEngines": {
+        "dsh": "^0.3.0-rc.1 || ^0.4.0-rc.1"
+      },
+      "compatibilityJsonExists": false
+    },
+    "crashResumeRun": {
+      "runLog": "run13-fixed.ndjson",
+      "fixtureJobId": "job_cafe000000000003",
+      "fixtureItems": [
+        {
+          "bvid": "BV1LNW3ekEeC",
+          "statusBefore": "running",
+          "templateId": null
+        },
+        {
+          "bvid": "BV1kSujzxENv",
+          "statusBefore": "pending",
+          "templateId": null
+        },
+        {
+          "bvid": "BV1jh4y147RB",
+          "statusBefore": "pending",
+          "templateId": "experience"
+        }
+      ],
+      "firstAction": "start_batch",
+      "explicitItems": [
+        "BV1jh4y147RB",
+        "BV1CN41117HN"
+      ],
+      "explicitIdempotencyKeyPassed": false,
+      "toolResult": {
+        "ok": true,
+        "jobId": "job_02f2576ec493bef3",
+        "status": "running",
+        "total": 1,
+        "deduplicated": false,
+        "skippedInFlightCount": 1,
+        "inFlightJobIds": [
+          "job_02f2576ec493bef3",
+          "job_cafe000000000003"
+        ],
+        "batchModelCallBudget": 200
+      },
+      "jobFilesAfter": {
+        "job_02f2576ec493bef3": {
+          "status": "succeeded",
+          "autoStart": true,
+          "items": [
+            "BV1CN41117HN:skipped:attempts=1"
+          ]
+        },
+        "job_cafe000000000003": {
+          "status": "succeeded",
+          "autoStart": true,
+          "items": [
+            "BV1LNW3ekEeC:skipped:attempts=2",
+            "BV1kSujzxENv:skipped:attempts=1",
+            "BV1jh4y147RB:skipped:attempts=1"
+          ]
+        }
+      },
+      "duplicateDispatchObserved": false
+    },
+    "planLimitRun": {
+      "runLog": "run14-fixed.ndjson",
+      "toolInput": {
+        "action": "plan_batch",
+        "folderIds": [
+          "4870815775"
+        ],
+        "batchLimit": 3,
+        "limit": 2
+      },
+      "toolResult": {
+        "ok": true,
+        "itemsReturned": 2,
+        "itemsLimit": 2,
+        "itemsLen": 2,
+        "plannedCount": 3,
+        "skippedCount": 25,
+        "skipsByReason": {
+          "LIMIT": 21,
+          "DEAD_LETTER": 4
+        },
+        "batchModelCallBudget": 200,
+        "planHash": "sha256:99e3cd0e968ece0816eef0b24be0203ba022caa2f3ab6ea86d336f5fe04db545"
+      }
+    },
+    "productionFingerprint": {
+      "prodBefore": "prod-fp-before.json",
+      "prodAfter": "prod-fp-after.json",
+      "hashesEqual": {
+        "settingsSha": true,
+        "kbSha": true,
+        "watchStateSha": true,
+        "assessmentsSha": true,
+        "watchRulesSha": true
+      },
+      "localMtimesEqual": true,
+      "notesJsonBeforeAfter": [
+        422,
+        422
+      ],
+      "collectionsBeforeAfter": [
+        19,
+        19
+      ],
+      "jobsDirExistsBeforeAfter": [
+        false,
+        false
+      ],
+      "productionDesktopInstalledVersion": "0.14.6",
+      "productionDesktopPackage": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.6-token-retry-20261227.tgz",
+      "productionDesktopRestarted": false
+    }
+  },
+  "fixedDefects": [
+    "1. engines.dsh now ^0.3.0-rc.1 || ^0.4.0-rc.1; fresh profile real dsh plugin add exit 0 without allow-version.",
+    "2. executePollBatchAction awaits queue.init() before any plan/start active-BV calculation; orchestrator.getActiveBatchBvids defensively calls init(); plan-mode and plan_batch empty results carry inFlightJobIds/nextAction. Real host confirmed new job total 1 and crash job owns the overlapping BV.",
+    "3. F2 askJson: pre-sleep remaining-window check returns soft failure immediately instead of sleeping; post-sleep window exhaustion returns default soft failure (retryable:true), abort remains non-retryable. Tests added.",
+    "4. editorial-selfheal.js numericOrNull strict (finite non-negative number or non-blank numeric string); classifyModelFailure firstPositiveRetryAfter rejects arrays/booleans/objects/blank strings. Tests added.",
+    "5. Low/availability: budget exhaustion graceful stop (executed item keeps EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED; unrun items cancelled/BATCH_BUDGET_PAUSED; no watch dead-letter; resumable via fresh start_batch; batchModelCallBudget/budgetHint surfaced); autoStart:false persisted and not auto-resumed after restart until explicit pumpJob; plan_batch limit alias for preview when itemsLimit omitted; dryRun+refresh warning text made accurate; schema/descriptions updated."
+  ],
+  "honestBoundaries": [
+    "All test runs used isolated temp roots/copies; production data root hashes, local mtimes and counts were verified unchanged before/after; production desktop profile remains on 0.14.6 and DSH was not restarted.",
+    "Explicit idempotencyKey semantics for distinct keys remain an intentional design (two independent batches; no in-flight filter for explicit key); auto-key/plan paths were fixed and verified.",
+    "Budget exhaustion still ends the job as failed with error.code EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED; unrun items are cancelled/BATCH_BUDGET_PAUSED and require a new start_batch to continue.",
+    "The 0.16.1 tgz was built locally in the isolated temp root and not uploaded or released; no git push performed."
+  ]
+}

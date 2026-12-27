@@ -22,7 +22,7 @@
 ### 0. 本次该装哪个版本？（避免每个小版本都重启一次）
 
 - **只想立即激活当前磁盘上的 0.14.6（精简回执 + 超时不再同路由重发整篇 + 校验重写默认 1 次）**：因为 0.14.6 已在生产 profile 磁盘里（`0.14.6`），**只需执行下面的「完全退出并重开 DSH」即可，不必重新打包安装**。
-- **要安装本次多阶段优化（0.14.7 → 0.15.x → 0.16.0）中的新版本**：建议在 A6 独立隔离测试环境（见文末附 1）先验证通过，**不必每个小版本都中断生产重启一次**。可以等阶段三/四完成后，选一个无活跃任务窗口**一次性 remove+add 最终版本的 tgz**；若希望先吃到 0.14.6 的超时与回执收益，也可先按下面步骤装一次。
+- **要安装本次多阶段优化（0.14.7 → 0.15.x → 0.16.x）中的新版本**：建议在 A6 独立隔离测试环境（见文末附 1）先验证通过，**不必每个小版本都中断生产重启一次**。当前最终版本为 **0.16.1**（含 S1–S5-A 与 0.16.0 审计缺陷修复），选一个无活跃任务窗口**一次性 remove+add 最终版本的 tgz**；若希望先吃到 0.14.6 的超时与回执收益，也可先按下面步骤装一次。
 
 ### 1. 重启前检查与备份（只读保护业务数据）
 
@@ -48,8 +48,8 @@ cd C:/Users/78221/Desktop/workspace/dsh-bili-notes/plugin
 npm pack --ignore-scripts --json
 ```
 
-- 把生成的 `dsh-zhiku-<版本>.tgz` **复制或重命名为带唯一时间戳/后缀的文件名**，放到仓库外的目录，例如（本次全部四阶段优化最终版本为 `0.16.0`，一次安装即可包含 S1–S5-A 全部改动）：
-  `C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.0-<HHmm>.tgz`
+- 把生成的 `dsh-zhiku-<版本>.tgz` **复制或重命名为带唯一时间戳/后缀的文件名**，放到仓库外的目录，例如（当前最终版本为 `0.16.1`，一次安装即可包含 S1–S5-A 全部改动与 0.16.0 审计修复）：
+  `C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.1-<HHmm>.tgz`
 - **为什么要 remove + add，还要用新文件名 tgz？**
   - 0.14.6 安装记录已验证 `dsh plugin --profile desktop remove dsh-zhiku` → `dsh plugin --profile desktop add <新tgz绝对路径>` 干净可靠（退出码 0，安装目录为实体目录而非软链，业务 `settings.json` 哈希与 mtime 完全未变）。
   - 历史踩坑（CHANGELOG 与安装经验）：**同一个文件路径、同一个版本号直接 `add`，包管理器（pnpm 的 store/lockfile 去重机制）可能复用旧的内容寻址缓存，导致磁盘上还是旧代码**。remove + add 配合**全新文件名/新版本号**可确保内容哈希路径刷新，不命中旧缓存。
@@ -57,10 +57,11 @@ npm pack --ignore-scripts --json
 ```bash
 # 在 DSH 完全退出状态下执行（replace 成你的真实 tgz 绝对路径）
 dsh plugin --profile desktop remove dsh-zhiku
-dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.0-xxxx.tgz
+dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.1-xxxx.tgz
 ```
 
 - 两条命令都应返回 exit code 0；安装完成后**再重新启动桌面端 DSH**。
+  - **0.16.1 起安装兼容说明**：`plugin/package.json` 的 `engines.dsh` 已是 `^0.3.0-rc.1 || ^0.4.0-rc.1`；在本机 DSH `0.4.0-rc.1` 的全新隔离 profile 上实测 `dsh plugin add <0.16.1 tgz>` **首次 exit 0、无需执行 `allow-version`**。0.16.0 及更早的旧 tgz 仍声明 `^0.3.0-rc.1`，在 DSH 0.4.0-rc.1 上会被拒绝（需 exact-version 豁免），请安装 0.16.1。
 
 ### 3. 重启后验收清单
 
@@ -69,9 +70,9 @@ dsh plugin --profile desktop add C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.1
 | **`settings:update` 回执体积** | 平均 **60,888 B**（最大 80,804 B，整份回显 settings + editorial） | **< 1 KB**（只回 `ok / persisted / changed / updatedAt`） | 让用户在面板改一个无害项保存（如 A2 并发），或在会话中观察 `bili_notes.settings` `action:"update"` 的 `tool/result` 字节数（A7 脚本可看 `contextToolResults`） |
 | **`list_notes` 默认返回** | 单次约 **70.4–73.8 KB**（含正文、claims、证据），多次触发宿主 spill | **默认只回摘要**（`id/title/bvid/template/createdAt/updatedAt/collectionIds/导语前 200 字` 等），无正文/claims；显式传 `payload:{includeBody:true}` 才回全文 | 让 Agent 调一次 `bili_notes.library` `{ action: "list_notes" }` 看返回大小与字段 |
 | **synthesis 超时策略** | `EDITORIAL_MODEL_TIMEOUT` 后同路由自动重发整篇（最多 attempt 2/3/4，单批 405 次 attempt≥2），死信还会 1h/6h/24h 自动重跑 | **超时不再同路由自动重发整篇**：直接失败并落草稿、watch 记死信（`dead:true`）；仅当 `fallbackEnabled:true`（A5）时允许切备用一次；再想试须明确 `forceRetry:true` | 查 `local/model-calls.ndjson` 新追加行：同一 bvid 出现 `code:"EDITORIAL_MODEL_TIMEOUT"` 后，不应紧跟着同模型同阶段的自动 attempt+1 重发；同时校验重写 `validationRetries` 在未显式固化时默认降为 **1**（0.14.6 起生效） |
-| **`settings:get` 体积（仅安装 0.16.0 后适用；0.14.6 未含 D4）** | 历史单次 **66–87.5 KB**（含全部模板提示词与模型目录） | 安装含 S3-D4 的 **`0.16.0`** 后，Agent 调 `bili_notes.settings({action:"get"})` 默认只回 `settings` + `editorial` 精简块（实测种子配置约 **3.2 KB**，随自定义配置长度变化）；只有显式传 `sections:["catalog"]` 或 `["templates"]` 才回模型目录/提示词全文。**面板 HTTP `get_ai_settings` 仍返回完整形状**，不受 D4 影响 | 在会话里看 `bili_notes.settings` `action:"get"` 的 `tool/result` 字节；若 Agent 传了 `sections:["all"]` 主动拉全文，体积仍会大（属预期） |
-| **批量推进阻塞时长与后台队列（0.16.0 F1）** | `poll` 默认单次阻塞 8 分钟，旧指引甚至建议设 30–60 分钟——远超宿主提示词缓存 ~5 分钟 TTL，一步过期重付数百万未缓存 input；Agent 为看进度反复轮询并 `inspect` 大返回 | ① `poll` 默认 cycle 预算降为 **180,000 ms（3 分钟）**；② 大批量（>20 条或跨夹）引导走后台作业队列：`poll({action:"plan_batch"})` 只读计划 → `start_batch`（**立即返回 `jobId` 后台推进**，带 `idempotencyKey` 去重，跨重启恢复且 `done` 不重跑）→ 短 `get_progress`（默认 `waitMs:20000` 有进展即提前返回，摘要 <8KB）或 `advance_batch`（默认 30s、上限 120s）→ `get_result` 分页取结果 | 统计会话 PTC 事件里 `bili_notes.poll` 单次调用时长：不应再出现 30–60 分钟阻塞；`start_batch` 返回应立即（毫秒级） |
-| **插件侧尊重上游 Retry-After（0.16.0 F2）** | 上游返回 `providerRetryAfterMs: 60000`（60 秒）后，插件本地退避仅约 1.2–1.4 秒就重试，连续再撞 429 | 同路由瞬时重试等待取 **`max(本地退避, providerRetryAfterMs)`**，不再被 30s 上限截断（如上游要求 60s，实际等待 ≥60s） | 查数据根 `local/model-calls.ndjson` 或宿主重试日志：429/限流失败后到下一次同路由尝试的时间差应 ≥ 上游给的 Retry-After |
+| **`settings:get` 体积（0.16.1 适用；0.14.6 未含 D4）** | 历史单次 **66–87.5 KB**（含全部模板提示词与模型目录） | 安装 **`0.16.1`** 后，Agent 调 `bili_notes.settings({action:"get"})` 默认只回 `settings` + `editorial` 精简块（实测种子配置约 **3.2 KB**，随自定义配置长度变化）；只有显式传 `sections:["catalog"]` 或 `["templates"]` 才回模型目录/提示词全文。**面板 HTTP `get_ai_settings` 仍返回完整形状**，不受 D4 影响 | 在会话里看 `bili_notes.settings` `action:"get"` 的 `tool/result` 字节；若 Agent 传了 `sections:["all"]` 主动拉全文，体积仍会大（属预期） |
+| **批量推进阻塞时长与后台队列（0.16.0 F1；0.16.1 修复崩溃恢复首动作在跑排除与预算优雅停止）** | `poll` 默认单次阻塞 8 分钟，旧指引甚至建议设 30–60 分钟——远超宿主提示词缓存 ~5 分钟 TTL，一步过期重付数百万未缓存 input；Agent 为看进度反复轮询并 `inspect` 大返回 | ① `poll` 默认 cycle 预算降为 **180,000 ms（3 分钟）**；② 大批量（>20 条或跨夹）引导走后台作业队列：`poll({action:"plan_batch"})` 只读计划 → `start_batch`（**立即返回 `jobId` 后台推进**，带 `idempotencyKey` 去重，跨重启恢复且 `done` 不重跑）→ 短 `get_progress`（默认 `waitMs:20000` 有进展即提前返回，摘要 <8KB）或 `advance_batch`（默认 30s、上限 120s）→ `get_result` 分页取结果 | 统计会话 PTC 事件里 `bili_notes.poll` 单次调用时长：不应再出现 30–60 分钟阻塞；`start_batch` 返回应立即（毫秒级） |
+| **插件侧尊重上游 Retry-After（0.16.0 F2；0.16.1 超窗保持软失败）** | 上游返回 `providerRetryAfterMs: 60000`（60 秒）后，插件本地退避仅约 1.2–1.4 秒就重试，连续再撞 429 | 同路由瞬时重试等待取 **`max(本地退避, providerRetryAfterMs)`**，不再被 30s 上限截断（如上游要求 60s，实际等待 ≥60s） | 查数据根 `local/model-calls.ndjson` 或宿主重试日志：429/限流失败后到下一次同路由尝试的时间差应 ≥ 上游给的 Retry-After |
 
 ---
 

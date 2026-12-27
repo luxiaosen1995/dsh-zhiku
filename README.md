@@ -1,8 +1,8 @@
 <p align="center"><img src="./assets/readme/banner.png" width="100%" alt="知库 dsh-zhiku —— 把 B 站收藏夹里的视频变成可回查原片秒数的本地证据笔记"></p>
 
 <p align="center">
-  <img alt="Version 0.16.0" src="https://img.shields.io/badge/version-0.16.0-C86432?style=flat-square">
-  <img alt="DeepSeek Harness ^0.3.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1-4D6BFE?style=flat-square">
+  <img alt="Version 0.16.1" src="https://img.shields.io/badge/version-0.16.1-C86432?style=flat-square">
+  <img alt="DeepSeek Harness ^0.3.0-rc.1 || ^0.4.0-rc.1" src="https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.1%20%7C%7C%20%5E0.4.0--rc.1-4D6BFE?style=flat-square">
   <img alt="Local first" src="https://img.shields.io/badge/data-local--first-47725E?style=flat-square">
   <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-2F855A?style=flat-square">
 </p>
@@ -13,7 +13,9 @@
 
 知库（`dsh-zhiku`）是运行在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）里的本地视频笔记与收藏夹工作台。收藏夹里存了很多「以后再看」的视频：教程、菜谱、评测、讲座。知库把这些视频整理成能逐句回查的笔记，并保留每句话的出处。
 
-> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.16.0，2026-12-28，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.14.6** 的省时省 token 构建，需完全退出并重开 DSH 才加载新后端代码；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+> **版本说明（正式发行 v0.14.5；当前源码/本机构建 v0.16.1，2026-12-28，未推送 main、未发 Release）：** 当前已公开发行版本仍是 **0.14.5**，通过 [GitHub v0.14.5 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.5) 分发 tgz 与 `.sha256`，不发布到 npm。本机 `desktop` profile 已装入 **0.14.6** 的省时省 token 构建，需完全退出并重开 DSH 才加载新后端代码；0.14.6 的公开发行资产尚未生成。0.14.5 把 0.14.0 之后的 Agent 工具化、思考等级继承、模板与来源卡改进以及模型授权收口带入正式归档；旧的 [v0.14.0 Release](https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.14.0) 和本机历史 `0.14.4`、`0.14.5` 包不含 0.14.6 的重试治理，不能拿来核对 0.14.6。0.14.5 正式归档大小与校验见第 4 节；公开发布证据见[去敏核验记录](./docs/verification/release-v0.14.5-2026-12-27.json)。
+
+> **v0.16.1 · 0.16.0 审计缺陷修复（源码构建）：** 修复审计确认的 5 项问题——① `plugin/package.json` `engines.dsh` 改为 `^0.3.0-rc.1 || ^0.4.0-rc.1`，本机 DSH 0.4.0-rc.1 全新 profile 实测 `dsh plugin add` 首次 exit 0（无需 exact-version 豁免）；② 崩溃遗留 job 在重启后首个 `plan_batch`/`start_batch` 前完成队列初始化（`await queue.init()` + `getActiveBatchBvids` 防御性初始化），自动 key/计划正确排除在跑 BV，计划 empty 补 `inFlightJobIds`；③ 插件侧 F2 重试：上游冷却超出剩余阶段窗口时不再白睡，睡后超窗返回软失败（默认 `retryable:true`，不再一次 429 进死信），abort 仍硬失败；④ `editorial-selfheal.js` 严格数值解析，拒绝数组/布尔/空白串/对象被 `Number()` 强转（N3 残留闭环）；⑤ 批次预算耗尽改为边界优雅停止（未执行项 `cancelled/BATCH_BUDGET_PAUSED`、不罚 watch、可重新 `start_batch` 续跑，返回 `batchModelCallBudget/budgetHint`）、`autoStart:false` 重启不自动续跑、`plan_batch` 的共享参数 `limit` 生效、`dryRun+refresh` 警告文案如实说明 `syncFavorites` 仍写 collections/mirror。全量验证 935/935 通过，隔离实机复测通过；生产 `desktop` 仍为 0.14.6、未重启。
 
 > **v0.16.0 · 异步批量作业队列与 Retry-After 退避（源码构建）：** `bili_notes.poll` 新增后台作业队列动作（`plan_batch` 确定性只读计划、`start_batch` 落盘后立即返回 `jobId` 后台推进并带幂等去重、`get_progress` 轻量摘要与默认 20s 长轮询、`get_result` 游标分页、`cancel_batch` 取消保留已完成项、`advance_batch` ≤120s 有界推进）；队列按 `bvid` 去重、崩溃恢复续跑且 `done` 绝不重跑、共享模型策略租约与调用预算、与常规轮询通过 BV 预留互不重复。`poll` 普通轮询（`action:"cycle"`）默认预算从 8 分钟降为 **3 分钟（180s）**（低于宿主提示词缓存 ~5 分钟 TTL，避免长阻塞缓存全失效重付未缓存 input），不再建议 30–60 分钟长阻塞。插件侧模型瞬时重试等待取 `max(本地退避, providerRetryAfterMs)`（300s 内完整服从上游提示，不再被 30s 截断也不忽略 60s 上游退避）。至此 v2.1 实施清单内插件侧 S0–S5-A 全部交付。生产激活仍需维护窗口安装 tgz 并完全退出重开 DSH（步骤见 `docs/analysis/s0-user-runbook-2026-12-27.md`）。
 

@@ -2,6 +2,44 @@
 
 所有值得注意的变化记录在这里。版本遵循语义化版本；0.13.4 是首个公开分发的干净版本。
 
+## [0.16.1] — 修复 0.16.0 审计缺陷：engines 兼容 DSH 0.4.0-rc.1、崩溃恢复首动作前队列初始化、F2 超窗软失败、N3 严格解析、批次预算优雅停止与计划参数（2026-12-28 02:20，本机构建，未推送 main、未发 Release；代码提交 `0ab69fd`）
+
+### 依据
+
+- 对 0.16.0 做独立审计与隔离实机测试后，用户指令「全部修复」。本版本只做缺陷修复与可用性收口，不新增功能、不改生产数据/模型策略；所有测试与实机运行均在隔离临时目录内完成，生产 `desktop` profile 仍为 0.14.6，未重启 DSH。
+
+### 修复项（对应审计问题 1–5）
+
+1. **【阻断·安装】`engines.dsh` 兼容 DSH 0.4.0-rc.1（`plugin/package.json`）**：声明由 `^0.3.0-rc.1` 改为 `^0.3.0-rc.1 || ^0.4.0-rc.1`。
+   - 实机证明：`npm pack --ignore-scripts` 产出 `dsh-zhiku-0.16.1.tgz`（974,846 B、71 files、shasum `0622699f8218bdfa42f30c756ed9ef25df036260`）；在全新 `rm17` profile（无 `compatibility.json`、未执行 `allow-version`）上 `DSH_HOME=<temp> dsh plugin --profile rm17 add <tgz>` **首次 exit 0**，安装为 `dsh-zhiku 0.16.1`，engines 为 `^0.3.0-rc.1 || ^0.4.0-rc.1`；`compatibility.json` 不存在。
+2. **【高·正确性】崩溃遗留 job 在重启后首个动作前完成队列初始化，跨批在跑排除恢复生效**：
+   - `tools.js` `executePollBatchAction` 在参数校验后、`computePlanNow`/`getActiveBatchBvids`/任何 `start_batch` 过滤之前执行 `await queue.init()`；`orchestrator.getActiveBatchBvids()` 增加防御性 `void batchQueueInstance.init()`（`ensureInit` 同步执行，首行即注册崩溃续跑 job 的预留）。
+   - `plan_batch` 与 `start_batch` 计划模式的 empty 返回补 `inFlightJobIds` 与 `nextAction`（全部被 `BATCH_IN_FLIGHT` 排除时可继续跟踪原作业）。
+   - 回归测试：`opt-s5-queue-tools.test.mjs` F1-17（磁盘崩溃遗留 `job_3333333333333333` + 首个 `plan_batch`/`start_batch` 无显式 key，B1 被跳过且只由恢复 job 处理一次、B2 只进新 job）。
+   - 隔离实机复测：在临时数据副本写入崩溃遗留 `job_cafe000000000003`（3 项：`BV1LNW3ekEeC` running、`BV1kSujzxENv` pending、`BV1jh4y147RB` pending），真实 headless 宿主 `rm17` 首个动作 `start_batch`（无 `idempotencyKey`，显式 items `BV1jh4y147RB` + `BV1CN41117HN`）返回 `total:1, deduplicated:false, skippedInFlightCount:1, inFlightJobIds:["job_02f2576ec493bef3","job_cafe000000000003"]`；两个 job 文件落盘后：`job_02f...` 仅含 `BV1CN41117HN`，`job_cafe...` 含 `BV1LNW3ekEeC`/`BV1kSujzxENv`/`BV1jh4y147RB`，同一 BV 不再被两个作业重复派发。
+3. **【中·失败语义】F2 睡后超窗不再强转 `retryable:false` 进死信，且不为超窗冷却白睡**（`orchestrator.js` `askJson`）：
+   - 睡眠前计算剩余阶段窗口：`waitMs >= remainingRetryWindow` 时不睡、立即返回默认软失败 `buildFailure(failureFields)`；睡眠后 `!canStartRetry()` 同样返回默认软失败（瞬时 429/transport 失败保持 `retryable:true`，由 watch/queue 走 1h/6h/24h 退避）；abort 分支仍为不可重试失败。
+   - 测试：`opt-f2-retry-backoff.test.mjs` 既有 C3 增加 `r.retryable === true` 断言；新增「首调已耗时使 cooldown 超出剩余窗口 → 0 次睡眠、calls=1、软失败」用例。
+4. **【中低·N3 残留】`editorial-selfheal.js` 严格数值解析**：`numericOrNull` 只接受有限非负数或非空数字字符串（拒绝数组/布尔/对象/空白串）；`classifyModelFailure` 用 `firstPositiveRetryAfter` 遍历 `providerRetryAfterMs/retryAfterMs` 候选，`[600000]`、`true`、`false`、`"   "`、`{ms:600000}` 不再被 `Number()` 强转成延迟；合法数字字符串/数字仍生效。测试：`opt-f2-retry-backoff.test.mjs` 新增 N3 残留用例。
+5. **【低·口径/可用性】批次预算与计划参数收口**：
+   - **模型调用预算优雅停止**：`job-queue.js` 将 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED` 从路由类致命码中拆出——预算耗尽时立即停止派发后续条目；命中预算的条目保留 `failed/EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED`，尚未执行的 `pending/running` 条目标 `cancelled/BATCH_BUDGET_PAUSED`（不再被扫成 `failed/JOB_FATAL_ABORTED`），`watch` 口径下预算码非惩罚、不进死信；作业状态为 `failed` 且 `error.code` 为 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED`，新的 `start_batch` 可继续剩余条目。`tools.js` 在 `plan_batch`/`start_batch` 返回 `batchModelCallBudget`，条目数超过当前预算时附 `budgetHint`；相关工具描述与 `AGENT.md`、本 CHANGELOG 同步更新。测试：`opt-job-queue.test.mjs` 更新预算用例并断言未执行项 `cancelled/BATCH_BUDGET_PAUSED`；`opt-s5-queue-tools.test.mjs` 新增 F1-18（预算 1 → 仅派发 1 条、未执行 2 条 cancelled、不进 watch 失败、重新 `start_batch` 成功继续全部 3 条）。
+   - **`autoStart:false` 重启后不再自动跑**：`job-queue.js` 在 job 对象与 `serializeJob`/`normalizeLoadedJob` 持久化 `autoStart`；`ensureInit` 只把 `autoStart !== false` 的 queued/running job 放入 `resumeIds`；显式 `pumpJob` 启动后将其转为普通可恢复 job。测试：`opt-job-queue.test.mjs` 新增「重启后 `init.resumed===0`、保持 queued、显式 `pumpJob` 启动并完成」。
+   - **`plan_batch` 的 `limit` 生效**：未传 `itemsLimit` 时共享参数 `limit`（1–200）作为 `items` 预览条数（`itemsLimit` 优先，`plannedCount`/`batchLimit` 不受影响）；schema 描述同步。测试：F1-1 增加 `limit:1` 断言（`itemsLimit/itemsReturned/items.length=1`、`plannedCount=2` 不变）；实机 run14 实测 `plan_batch folderIds:["4870815775"], batchLimit:3, limit:2` → `itemsReturned:2, itemsLimit:2, items.length:2, plannedCount:3, skippedCount:25 (LIMIT 21, DEAD_LETTER 4), batchModelCallBudget:200`。
+   - **`dryRun+refresh` 警告文案改为准确**（`watch.js`）：原文「不会写任何本地文件」不准确（`syncFavorites` 仍会经 `store.saveCollection`/`mirrorCollectionIndex` 写 collections 与 mirror）；改为「会读一次收藏夹，syncFavorites 仍会更新本地收藏夹索引/镜像（collections 与 mirror）；本轮不创建笔记/评估、不写 watch 计划状态（其它在跑批量作业回传的真实结果仍会落盘）」。`host.test.mjs` 同步断言，F1-15 增加真实 `runCycle` 警告断言。
+
+### 验证与证据
+
+- `npm run verify` **6/6 全绿（exit 0）**：单测 **935 pass / 0 fail**（0.16.0 的 930 + 新增 5 项：`opt-s5` F1-17/F1-18、`opt-f2` 2 项、`opt-job-queue` autoStart 1 项），`client-smoke` PASS，`interaction-smoke` 130 pass / 0 fail，真实 Chrome `browser-smoke` **141 pass / 0 fail**（92 pages，Chrome 157.0.8103.38），`check-size` PASS（1,558,371 B / 1,572,864 B，`client.js` 未改），`npm run typecheck` exit 0。
+- `node plugin/scripts/verify-isolated-install.mjs` exit 0：`version=0.16.1 files=71 statusBytes=4444 settingsGetBytes=874 prodSettingsUnchanged=true prodKbUnchanged=true prodLocalMtimeUnchanged=true`；`verify-s3-contract-e2e.mjs` exit 0（`panelListShapeLegacy:true, panelBootstrapUnchanged:true`，记录 `docs/verification/s3-contract-e2e-0.16.1.json`）。
+- 隔离实机复测全程使用 `DSH_HOME=C:/Users/78221/AppData/Local/Temp/zhiku-rm-0.16.1/dsh-home`、profile `rm17`（headless + `@deepseek-ai/dsh-workspace` 插入，数据为生产副本），未装进生产 `desktop`、未重启 DSH。生产数据根前后指纹 `settingsSha/kbSha/watchStateSha/assessmentsSha/watchRulesSha`、`local` 全部 mtime、`notesJson=422`、`collections=19`、`jobsDirExists=false` 全部一致；生产 `desktop` 已装包仍为 `0.14.6`。详细记录见 `docs/verification/optimization-s5-a-0.16.1-2026-12-28.json`。
+
+### 已知边界（未改变的设计）
+
+- 显式不同 `idempotencyKey` 的两个批次仍代表两个独立批次，工具层对显式 key 不做在跑过滤（0.16.0 既有设计，命中同 key 幂等优先）；自动 key（省略 `idempotencyKey`）与计划模式才跳过在跑批次 BV。
+- 预算耗尽后作业状态仍为 `failed` 且 `error.code` 为 `EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED`，但未执行项为 `cancelled/BATCH_BUDGET_PAUSED` 且不罚 watch；需调用方再次 `start_batch` 继续。
+- `batchModelCallBudget` 默认 200 可由用户设置页调高至 5000；单批结构上限仍为 1000 项，超预算批次建议按 `budgetHint` 拆批。
+
+
 ## [0.16.0] — 异步批量作业队列与确定性批量计划、低于缓存 TTL 的轮询预算与上游 Retry-After 退避（2026-12-28 01:36，本机构建，未推送 main、未发 Release；代码提交 `6b52a8a`）
 
 ### 范围与收益口径说明（S5-A：F1 + F2；至此 v2.1 清单内插件仓库可交付项 S0–S5-A 全部闭环）
