@@ -33,6 +33,55 @@ export function protectedModelPolicyFields(payload) {
   return out
 }
 
+export const SEMANTIC_SETTINGS_CONFIRM_REQUIRED = 'SEMANTIC_SETTINGS_CONFIRM_REQUIRED'
+
+/**
+ * Semantic settings an Agent may write only after explicit user confirmation.
+ * `editorial.assessment.threshold` is intentionally excluded: it is a routine
+ * tuning knob in tool hints/docs, only affects subsequent judgements and is
+ * isolated by the cache fingerprint key; the R6 mass-redo incident root cause
+ * was rewriting `tier` and prompts.
+ */
+export function protectedSemanticFields(payload) {
+  if (!isPlainObject(payload) || !isPlainObject(payload.editorial)) return []
+  const editorial = payload.editorial
+  const out = []
+  if (isPlainObject(editorial.synthesis) && Object.hasOwn(editorial.synthesis, 'tier')) out.push('editorial.synthesis.tier')
+  if (isPlainObject(editorial.assessment) && Object.hasOwn(editorial.assessment, 'prompt')) out.push('editorial.assessment.prompt')
+  if (isPlainObject(editorial.synthesis) && Object.hasOwn(editorial.synthesis, 'prompt')) out.push('editorial.synthesis.prompt')
+  return out
+}
+
+/**
+ * Pure gate verdict for semantic settings changes. Confirmation credentials are
+ * read ONLY from top-level `options` (never from `payload`), requiring
+ * `confirmSemanticChange === true` and a trimmed `userIntent` of >= 6 chars.
+ */
+export function semanticConfirmationVerdict(payload, options = {}) {
+  const fields = protectedSemanticFields(payload)
+  if (fields.length === 0) return { ok: true, required: false, fields: [], code: 'OK' }
+  const opts = isPlainObject(options) ? options : {}
+  const userIntent = typeof opts.userIntent === 'string' ? opts.userIntent.trim() : ''
+  if (opts.confirmSemanticChange !== true || userIntent.length < 6) {
+    return {
+      ok: false,
+      required: true,
+      confirmed: false,
+      code: SEMANTIC_SETTINGS_CONFIRM_REQUIRED,
+      fields,
+      message: `修改 tier 或提示词会改变成文语义（涉及：${fields.join('、')}）。历史上曾因误改 tier 引发大批笔记重做，因此不能凭 Agent 自行判断改写。请先向用户说明将修改的字段与影响并取得明确同意，然后在工具调用顶层传 confirmSemanticChange:true 和非空 userIntent（用户要求原话或摘要，至少 6 个字）重试；或者请用户直接在设置页修改。`,
+    }
+  }
+  return {
+    ok: true,
+    required: true,
+    confirmed: true,
+    code: 'SEMANTIC_SETTINGS_CONFIRMED',
+    fields,
+    userIntent: userIntent.slice(0, 500),
+  }
+}
+
 function routeOf(settings, stage, ctx) {
   const explicit = settings[stage].model
   if (explicit.provider && explicit.model) {

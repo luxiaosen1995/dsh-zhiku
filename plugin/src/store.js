@@ -102,6 +102,7 @@ function normalizeSummary(summary) {
     manualTitle: summary?.manualTitle === true,
     hasPersonalNote: summary?.hasPersonalNote === true,
     template: typeof summary?.template === 'string' ? summary.template : 'generic',
+    templateId: typeof summary?.templateId === 'string' && summary.templateId ? summary.templateId : null,
     createdAt: typeof summary?.createdAt === 'string' ? summary.createdAt : null,
     updatedAt: typeof summary?.updatedAt === 'string' ? summary.updatedAt : null,
     demo: summary?.demo === true,
@@ -479,8 +480,8 @@ export function createStore(options = {}) {
     // Summaries written before these fields were stored are enriched once from
     // the canonical note. Keeping the enriched snapshot in memory avoids one
     // directory search + note parse per summary on every subsequent read/search.
-    // New writes keep all three fields in kb.json, so they need no note reads.
-    const derivedFields = ['divergenceCount', 'referenceCount', 'referenceKinds']
+    // New writes keep these fields in kb.json, so they need no note reads.
+    const derivedFields = ['divergenceCount', 'referenceCount', 'referenceKinds', 'templateId']
     const notes = rawNotes.map((row) => {
       const summary = normalizeSummary(row)
       if (derivedFields.every((key) => Object.prototype.hasOwnProperty.call(row, key))) return summary
@@ -500,6 +501,9 @@ export function createStore(options = {}) {
               summary.referenceKinds = [...new Set((Array.isArray(note.references) ? note.references : [])
                 .map((reference) => reference?.kind)
                 .filter((kind) => typeof kind === 'string'))]
+            }
+            if (!Object.prototype.hasOwnProperty.call(row, 'templateId')) {
+              summary.templateId = typeof note.templateId === 'string' && note.templateId ? note.templateId : null
             }
           }
         }
@@ -860,6 +864,30 @@ export function createStore(options = {}) {
     }
     if (typeof filter.template === 'string') {
       notes = notes.filter((entry) => entry.template === filter.template)
+    }
+    if (typeof filter.bvid === 'string' && filter.bvid.trim()) {
+      const target = filter.bvid.trim().toUpperCase()
+      notes = notes.filter(
+        (entry) =>
+          (typeof entry.source?.bvid === 'string' && entry.source.bvid.trim().toUpperCase() === target) ||
+          (typeof entry.bvid === 'string' && entry.bvid.trim().toUpperCase() === target),
+      )
+    }
+    if (Array.isArray(filter.bvids)) {
+      const wanted = new Set(
+        filter.bvids
+          .filter((value) => typeof value === 'string' && value.trim())
+          .map((value) => value.trim().toUpperCase()),
+      )
+      notes = notes.filter((entry) => {
+        const sourceBvid = typeof entry.source?.bvid === 'string' ? entry.source.bvid.trim().toUpperCase() : ''
+        const topBvid = typeof entry.bvid === 'string' ? entry.bvid.trim().toUpperCase() : ''
+        return (sourceBvid && wanted.has(sourceBvid)) || (topBvid && wanted.has(topBvid))
+      })
+    }
+    if (typeof filter.templateId === 'string' && filter.templateId.trim()) {
+      const templateId = filter.templateId.trim()
+      notes = notes.filter((entry) => entry.templateId === templateId)
     }
     if (typeof filter.demo === 'boolean') {
       notes = notes.filter((entry) => entry.demo === filter.demo)

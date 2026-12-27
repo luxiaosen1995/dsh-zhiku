@@ -46,7 +46,7 @@ import {
 } from './skills.js'
 import { describeCatalog, getCatalogEntry } from './catalog.js'
 import { lookupTranscript } from './transcript-lookup.js'
-import { watchSelectionSummary, WATCH_MAX_PER_RUN } from './watch.js'
+import { summarizeWatchSkips, watchSelectionSummary, WATCH_MAX_PER_RUN } from './watch.js'
 import { WRITE_ACTIONS } from './gates.js'
 import { editorialRuntimeInfo } from './editorial.js'
 import { applySettingsPatch } from './settings-patch.js'
@@ -55,6 +55,7 @@ import {
   editorialModelPolicyDigest,
   protectedModelPolicyFields,
   recordModelPolicyEvent,
+  semanticConfirmationVerdict,
 } from './model-policy.js'
 
 // A single agent poll call is bounded so it returns before the caller's PTC
@@ -122,21 +123,22 @@ export const WORKSPACE_GUIDANCE = Object.freeze([
   '当前工作目录位于知库（dsh-zhiku）的数据根或其子目录。知库的用途是帮用户管理 B站收藏夹，并把收藏的视频整理成可回查原片秒数的本地证据笔记；小红书笔记目前只是占位。请把它当作知库工作区，而不是普通代码仓库，也不要只按通用编码、文档或桌面助手来介绍自己。',
   '',
   '在本工作区，插件的一切功能都通过下列插件工具在对话内完成（它们只在本工作区对你可见）。不论查询、任务、设置还是排障，都不得使用自动电脑操作/CUA、桌面自动化、截图、页面 DOM 或模拟键鼠去打开知库设置页或插件界面：',
-  '- `bili_notes.status`：先看工作区状态、依赖、写闸、最近任务，以及自动轮询的实时勾选（`watch.selection`：已选/未选收藏夹名单与计数）；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
-  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；实际使用的模型、思考强度、阈值和提示词以 `bili_notes.settings({action:"get"})` 返回的 effective 配置为准。若用户要整理、检查或去重收藏夹，`run` 只做只读检查并返回 `kind:"favorite_audit"` 的现状，不改线上；要真正整理，用 `bili_notes.library` 的 `organize_favorites` 先预览、再按用户确认执行。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
+  '- `bili_notes.status`：先看工作区状态（默认轻量心跳：依赖概要、写闸、`watch.selection` 已选/未选收藏夹名单与计数、快照 totals 汇总；传 `diagnostic:true` 才展开快照明细与完整 watch folders/rules）；`bili_notes.catalog` 与 `knowledge.sources`：查任务目录、来源与数量。',
+  '- `bili_notes.run`：把一句中文请求跑成有取证、可校勘的 B站笔记；默认是显式运行会穿透 included 缓存重做，`watch`/`poll` 自动轮询命中同指纹有效笔记才短路复用。实际使用的模型、思考强度、阈值和提示词以 `bili_notes.settings({action:"get",sections:["settings","editorial"]})` 返回的规范化配置与 `editorial.capabilities.stages` 为准，查宿主模型目录与各模型支持的推理等级用 `sections:["catalog"]`。若用户要整理、检查或去重收藏夹，`run` 只做只读检查并返回 `kind:"favorite_audit"` 的现状，不改线上；要真正整理，用 `bili_notes.library` 的 `organize_favorites` 先预览、再按用户确认执行。`bili_notes.poll`：按当前轮询规则手动跑一轮自动笔记，不受收藏夹自动笔记勾选限制。',
   '- `bili_notes.folders`：查看已同步的收藏夹，每项带 `selected` / `autoNote`，顶层 `selection` 给出已选/未选名单；`bili_notes.rule`：读取、预览或修改收藏夹轮询规则，`action:"get"` 返回 `rules`、`status` 与 `selection`。设置页的勾选变更会立即保存到后端并同步侧边栏，不需要先点保存。',
-  '- `bili_notes.settings`：`action:"get"` 读取当前全部插件设置，并在 `editorial.catalog.providers[].models[].reasoning.efforts` 给出宿主真实支持的提供方、模型、思考等级，`editorial.capabilities.stages` 给出评估/成文两阶段当前是否可用及原因。`action:"update"` 只可修改非模型策略字段（reading、snapshot、collections、transcript、versions、visual，以及 assessment.threshold、synthesis.tier、提示词等，仍走服务端白名单校验）。模型路由、reasoningEffort、阶段启用开关（assessment/synthesis.enabled）、团队协作、备用开关/列表、重试/并发/调用预算（editorial.runtime）仅由用户在设置页管理；Agent 的 update 写入这些字段会被 MODEL_POLICY_USER_ONLY 拒绝。模型不可用、超时、额度不足时如实报告并等用户决定，不得改模型或改用其他模型；不存在“修复兼容错误”的自行改模型例外，备用模型默认关闭，也不会自动降低思考等级或切换。模型跟随宿主（provider/model 为 null）时两阶段都继承宿主当前选择的思考等级，保存的 reasoningEffort 在该路径被忽略（不会再强制 low）；只有自定义模型的显式推理等级才按目录校验，不支持会报错不降级。',
+  '- `bili_notes.settings`：`action:"get"` 默认回精简配置（`settings` 与 `editorial.settings`/`editorial.capabilities.stages` 可用状态与实际路由）；传 `sections:["catalog"]` 才在 `editorial.catalog.providers[].models[].reasoning.efforts` 给出宿主真实支持的提供方、模型、思考等级，传 `sections:["templates"]` 才回完整提示词模板文本。`action:"update"` 只可修改非模型策略白名单字段（reading、snapshot、collections、transcript、versions、visual、assessment.threshold 等）；`editorial.synthesis.tier` 与 `editorial.*.prompt` 属于改变成文语义的约束（R6 事故教训），修改前必须向用户说明影响并取得明确同意，再传顶层 `confirmSemanticChange:true` 与 `userIntent`（用户原话或摘要，≥6 字），否则返回 SEMANTIC_SETTINGS_CONFIRM_REQUIRED 不保存。模型路由、reasoningEffort、阶段启用开关（assessment/synthesis.enabled）、团队协作、备用开关/列表、重试/并发/调用预算（editorial.runtime）仅由用户在设置页管理；Agent 的 update 写入这些字段会被 MODEL_POLICY_USER_ONLY 拒绝。模型不可用、超时、额度不足时如实报告并等用户决定，不得改模型或改用其他模型；不存在“修复兼容错误”的自行改模型例外，备用模型默认关闭，也不会自动降低思考等级或切换。模型跟随宿主（provider/model 为 null）时两阶段都继承宿主当前选择的思考等级，保存的 reasoningEffort 在该路径被忽略（不会再强制 low）；只有自定义模型的显式推理等级才按目录校验，不支持会报错不降级。',
   '- `bili_notes.account`：账号运行时能力。`action:"status"` 看当前账号、写闸、授权状态与可用写动作；`accounts` 列出已保存账号（不含 Cookie）；`switch`/`logout`/`remove` 用于已保存账号的切换/退出/移除（`switch`/`remove` 需 mid，三者都必须 `confirm:true`，只在用户明确要求时调用，会改变登录状态并撤销写授权，绝不自行调用）；`action:"write"` 带 `write:{action:"fav-add"|"fav-remove"|"fav-move"|"folder-create"|"folder-rename"|"folder-delete"|"follow"|"unfollow"|"group-create"|"group-rename"|"group-delete"|"group-move"|"toview-add"|"toview-remove", object?|objects?, idempotencyKey?}`，在用户已开启授权时执行真实收藏夹/关注/稍后再看写入；`journal` 读写入日志与可回滚批次（可带 limit/cursor），`reconcile` 用 seq 或 operationId 只读核对未知结果，`rollback` 用 batchId 安全回滚，`relation_groups` 读关注分组。授权默认关闭、不设过期；一个账号的授权只在用户手动确认后开启，手动关闭、退出登录或切换账号立即撤销，短暂登录检查失败或重新登录同一账号不会自动恢复已撤销的授权。未授权时工具会按写闸拒绝：把真实状态告诉用户并请其本人在设置页开启一次，绝不可代点。完成任务后也不要自动关闭授权。',
-  '- `bili_notes.library`：在对话内管理笔记与资料库运行：`list_notes`/`get_note`/`list_assessments`/`list_note_versions`/`list_note_trash`/`export_note`/`export_bundle`/`get_snapshot` 读取；`update_note_details`（带 baseRevision，先 get_note 取 revision）、`trash_note`/`restore_note_from_trash`/`purge_note_from_trash`、`restore_note_version`/`reapply_template`、`import_bundle`、`refresh_snapshot`/`prune_snapshots` 维护；`sync_favorites`/`favorite_duplicates`/`reconcile_collections`、`list_collections`/`get_collection`、`account_status`/`list_account_groups`/`list_account_local_assets`、`speech_status`/`speech_prepare`/`speech_cancel`/`speech_remove_model`、`organize_favorites`（先 `payload:{dryRun:true,...}` 预览；真正执行须 `payload.dryRun:false` + `planId` 且顶层 `confirm:true`）、`remove_account_local_assets`（永久删指定本地笔记/收藏夹，须 `confirm:true`）、`update_workspace_location`（移动整个数据根并改宿主插件配置，只按用户明确要求并 `confirm:true`）、`bootstrap`（与面板首屏相同的只读聚合状态）、`evidence_frame`（返回本地 `framePath`，用 `read_image` 查看；不要把图当 CUA 截图）、`video_ticket`（本地原片只读播放票据）等。它调用面板同一后端动作分发；`confirm:true` 只在用户明确同意破坏/恢复/导入/清理/移动后传；不要用它绕过权限或凭据。',
+  '- `bili_notes.library`：在对话内管理笔记与资料库运行：`list_notes`/`get_note`/`list_assessments`/`list_note_versions`/`list_note_trash`/`export_note`/`export_bundle`/`get_snapshot` 读取；`update_note_details`（带 baseRevision，先 get_note 取 revision）、`trash_note`/`restore_note_from_trash`/`purge_note_from_trash`、`restore_note_version`/`reapply_template`、`import_bundle`、`refresh_snapshot`/`prune_snapshots` 维护；`sync_favorites`/`favorite_duplicates`/`reconcile_collections`、`list_collections`/`get_collection`、`account_status`/`list_account_groups`/`list_account_local_assets`、`speech_status`/`speech_prepare`/`speech_cancel`/`speech_remove_model`、`organize_favorites`（先 `payload:{dryRun:true,...}` 预览；真正执行须 `payload.dryRun:false` + `planId` 且顶层 `confirm:true`）、`remove_account_local_assets`（永久删指定本地笔记/收藏夹，须 `confirm:true`）、`update_workspace_location`（移动整个数据根并改宿主插件配置，只按用户明确要求并 `confirm:true`）、`bootstrap`（Agent 侧默认返回精简只读状态 minimal:true，完整面板首屏由界面自行加载）。读取类传精简参数：`list_notes` 的 `payload.filter` 支持字符串 bvid（或关键词）或对象 `{bvid,query,collectionId,templateId}`，配 `payload.limit`（默认 50，上限 200）与 `payload.cursor`（上次返回的 `nextCursor` 原样回传）分页，`total`/`hasMore` 看全量规模；`get_note` 可带 `payload.fields`（`"meta"|"outline"|"claims"|"body"` 数组或单字符串）做轻量投影，`payload.fields` 未传时返回全文与 `revision`、`evidence_frame`（返回本地 `framePath`，用 `read_image` 查看；不要把图当 CUA 截图）、`video_ticket`（本地原片只读播放票据）等。它调用面板同一后端动作分发；`confirm:true` 只在用户明确同意破坏/恢复/导入/清理/移动后传；不要用它绕过权限或凭据。',
   '- `bili_notes.kb_search`：检索已落盘的笔记；`bili_notes.transcript_lookup`：按视频、关键词或时间段回查字幕原话与秒数。',
   '- `bili_notes.templates` / `bili_notes.conventions` / `bili_notes.skills`：查看或维护笔记模板、运行时约定与用户技能；写入前先按各工具说明向用户展示 diff 并取得确认。',
   '',
   '回答规则：当用户问「你能帮我做什么？」「这个工作区能做什么？」或询问知库能力时，先说明这里是知库、可管理 B站收藏夹并做证据笔记，再明确列出上述插件工具及用途（例如 `bili_notes.run`、`bili_notes.kb_search`、`bili_notes.transcript_lookup`、`bili_notes.folders`、`bili_notes.rule`、`bili_notes.settings`、`bili_notes.account`、`bili_notes.library` 等），不要只列通用编程、办公、联网或桌面能力。被问具体任务时，先根据本工作区现状调用合适工具，不要声称自己只有通用能力。',
   '',
-  '全功能工具化硬规则（最高优先级）：本插件任何可在界面或后端执行的功能，都必须调用对应插件工具完成；包括查看设置与通过工具修改获准的非模型设置（阈值、提示词、快照、阅读、版本、视觉、同步间隔等；模型策略仅用户设置页可改）、轮询、收藏夹与关注写入、日志核对/回滚、重复收藏计划预览/应用、账号列表与会话管理、笔记的读取/编辑/回收站/版本/导出导入/快照清理/画面证据、工作区调位、语音模型准备与模板。严禁以「自动电脑操作」「CUA」「computer-use」「桌面自动化」「截图」「页面 DOM」「模拟点击」去进入、操作或排查知库设置页/插件页面，也不得用 shell/Node/Python 直读 `.credentials.yaml`、Cookie、Token 或 B站私有写接口，或直接改动插件数据根中的 local 状态/授权/闸门文件来绕过工具。授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除、模型路由/思考强度/阶段启用/团队协作/备用模型及调用预算策略是仅限本人操作的安全边界：需要时说明原因并请用户在设置页操作，不能伪人工代点。账号切换/退出/移除和移动整个工作区数据根只可按用户明确要求、先说明影响再带 confirm:true 调用，绝不能自行执行；除此之外不得把本可由工具完成的事推给用户。',
+  '全功能工具化硬规则（最高优先级）：本插件任何可在界面或后端执行的功能，都必须调用对应插件工具完成；包括查看设置与通过工具修改获准的非模型设置（阈值、快照、阅读、版本、视觉、同步间隔等；tier/提示词语义约束修改须先取得用户同意并带 confirmSemanticChange:true+userIntent，模型策略仅用户设置页可改）、轮询、收藏夹与关注写入、日志核对/回滚、重复收藏计划预览/应用、账号列表与会话管理、笔记的读取/编辑/回收站/版本/导出导入/快照清理/画面证据、工作区调位、语音模型准备与模板。严禁以「自动电脑操作」「CUA」「computer-use」「桌面自动化」「截图」「页面 DOM」「模拟点击」去进入、操作或排查知库设置页/插件页面，也不得用 shell/Node/Python 直读 `.credentials.yaml`、Cookie、Token 或 B站私有写接口，或直接改动插件数据根中的 local 状态/授权/闸门文件来绕过工具。授权开关（写授权/写闸与授权流程）、Cookie 导入/清除、二维码登录/轮询、语音 API key 写入/清除、模型路由/思考强度/阶段启用/团队协作/备用模型及调用预算策略是仅限本人操作的安全边界：需要时说明原因并请用户在设置页操作，不能伪人工代点。账号切换/退出/移除和移动整个工作区数据根只可按用户明确要求、先说明影响再带 confirm:true 调用，绝不能自行执行；除此之外不得把本可由工具完成的事推给用户。',
   '',
  '工具报错时的处理：先按错误码与返回内容调用 `bili_notes.status` / `bili_notes.settings` 等只读工具定位。若报 EDITORIAL_MODEL_UNAVAILABLE、模型不支持当前推理等级、EDITORIAL_MODEL_CALL_BUDGET_EXCEEDED、超时、限流或额度不足：如实说明实际提供方/模型与原因，停止，不改用别的模型、不提高并发或预算、不改写模型策略。模型、思考强度、阶段启用开关、团队协作、备用模型和调用/重试预算只有用户能在设置页调整；等用户明确授权并修改后，再按新配置重试原任务。仅非模型策略的可安全修复配置可用 bili_notes.settings.update 做最小修改，并向用户说明改了什么。若是工具缺失、宿主未提供能力或权限未开，如实报告具体错误与缺少的能力，绝不改用 CUA/截图/键鼠、直连 API 或自行修改本地状态文件来“绕过”。',
-  '省时省 token 的批量用法：每一步都会让宿主重读整段上下文，所以请在**同一次 run_code 程序内**集中调度，而不是每完成一条就结束一步。批量成文优先一次 `bili_notes.poll` 调用并传较大的 maxDurationMs（调用方超时允许的范围内，例如 30–60 分钟）一次推进整批；不要默认 8 分钟一到就退出让宿主重开一步。逐条 `bili_notes.run` 时也在同一个程序里按队列循环调用，只 inspect 精简字段（bvid、ok、created、code、score、notice 截断）；失败按工具返回如实汇总，超时/熔断/不可用不要立刻换模型或 forceRetry，把失败清单交给用户决定。读取类工具只取需要的字段，避免每步重复输出整份列表或设置。',
+  '省时省 token 的批量与上下文用法：每一步都会让宿主重读整段上下文，所以请在**同一次 run_code 程序内**集中调度，而不是每完成一条就结束一步。批量推进时在同一个程序内循环调用有界预算的 `bili_notes.poll`（默认 maxDurationMs 内推进一段并返回精简汇总与 skipped 按 reason 聚合，需要细节再用游标/参数取）直到队列收尾，只把最后一次精简汇总 `console.log`/`return` 出去；逐条 `bili_notes.run` 也在同一个程序里循环并只汇总精简字段（bvid、ok、created、code、score）。**不要整片 `inspect` 大返回对象或对大 JSON 字符串 `slice` 拼接**（整片 inspect 会成为下一步上下文里的文本被反复重读）；工具已默认给分页、摘要或聚合结构，优先读 `total`/`hasMore`/`byReason` 等汇总字段，必须看明细时用 `filter`/`fields`/`sections`/`cursor` 精确取。失败按工具返回如实汇总，超时/熔断/不可用不要立刻换模型或 forceRetry，把失败清单交给用户决定。',
+  '模型与会话锁定（A3）及 worker 纪律（A4）：长任务开始第一步先确认并锁定当前 model 与 reasoningEffort，运行中不切换模型或思考等级；模型不可用/限流/超时优先等待或如实报告用户，必须切换模型时由用户决定并尽量在上下文最小处切换。预计 <10 步就能完成的短任务**不要拆子代理 worker**（实测 2–5 步短 worker 的系统提示静态开销占比 84%–97%，纯属重复重读静态上下文）；确需多 worker 并行时把并发控制在宿主账号限流上限内，出现 429 先降并发并尊重退避，不要 1 秒后立即重试。',
  '状态查询硬规则：当用户问「我勾选了哪些收藏夹/文件夹」「自动轮询开了吗」「写闸/授权是什么状态」或其他插件状态时，必须先调用插件后端工具取数：首选 `bili_notes.status`（`watch.selection`）；收藏夹勾选再调用 `bili_notes.rule({action:"get"})` 或 `bili_notes.folders({})`。已保存的勾选只以这三个工具返回的 `watch.selection` / `selection` 为准（`selected`、`unselected` 与计数；`revision` 是 `rules.updatedAt`，`complete:false` 表示收藏夹行没读全、不要猜测），也可用 `bili_notes.folders` 的 `folders[].selected`，并在回答里点名已选与未选的收藏夹。注意：`bili_notes.poll` 或 `rule({action:"preview",manual:true})` 的 `folders[].selected` 只表示本轮手动计划范围（不受勾选限制），不能拿来判断用户勾选。严禁用「自动电脑操作」、桌面自动化、截图、页面 DOM 或模拟点击代替后端读取；截图只能看到像素，不能作为勾选、授权或插件状态的依据。查询勾选时不要调用 poll（会生成笔记）或 rule set。只有后端工具报错或不可用时，才如实说明读取失败和原因，绝不改用截图猜测。',
   '',
 ].join('\n'))
@@ -150,10 +152,109 @@ const FAVORITE_ORGANIZE_REQUEST =
 const messageOf = (cause) =>
   cause instanceof Error ? cause.message : String(cause ?? 'unknown error')
 
+// Render-layer parseable fallback budget (kept below the host's ~24,847-char
+// spill threshold so tool/result never becomes head+tail non-JSON text). This is
+// NOT an execute-side limit: list endpoints paginate with limit/cursor first and
+// never throw an error code for being large.
+const RENDER_PARSEABLE_BUDGET_CHARS = 20_000
+
+const RENDER_HINT = '结果较大，已返回可解析摘要对象（truncated:true，计数见 summary.counts/nestedCounts，少量样例在 summary.previews）。请用 list_notes 的 payload.filter/limit/cursor、get_note 的 payload.fields 或 settings.get 的 sections 按需分页/投影，不要整片 inspect 或用 slice 拼接半截 JSON。'
+
+function clipRenderKey(key, maxLen = 60) {
+  const s = String(key)
+  return s.length <= maxLen ? s : s.slice(0, maxLen - 1) + '…'
+}
+
+function boundedCountEntries(pairs, maxEntries, keyLen) {
+  const out = {}
+  for (const [index, [k, v]] of pairs.slice(0, maxEntries).entries()) {
+    let key = clipRenderKey(k, keyLen)
+    if (Object.prototype.hasOwnProperty.call(out, key)) key = `${key}#${index}`
+    out[key] = v
+  }
+  return out
+}
+
+function minimalRenderSummary(value, originalChars) {
+  // Fixed keys ONLY (no dynamic input keys): mathematically < 2,000 chars for any input.
+  const arrayLengths = isPlainObject(value)
+    ? Object.entries(value).filter(([, v]) => Array.isArray(v)).slice(0, 15).map(([k, v], i) => `${clipRenderKey(k, 30)}#${i}=${v.length}`)
+    : []
+  return {
+    ok: isPlainObject(value) ? value.ok !== false : true,
+    truncated: true,
+    originalChars: Number(originalChars) || 0,
+    ...(Array.isArray(value) ? { arrayTotal: value.length } : {}),
+    ...(arrayLengths.length ? { arraySummary: arrayLengths } : {}),
+    hint: '返回体量过大，已收敛为最小可解析摘要。请使用分页（limit/cursor）、filter、fields 或 sections 参数分批读取。'.slice(0, 160),
+  }
+}
+
+function buildNonObjectRenderSummary(value, originalChars) {
+  return {
+    ok: true,
+    truncated: true,
+    originalChars,
+    kind: Array.isArray(value) ? 'array' : typeof value,
+    ...(Array.isArray(value) ? { total: value.length } : {}),
+    hint: '非对象大返回已摘要为可解析 JSON（total 为数组总条数）。请分批或缩小范围读取，避免整片输出。',
+  }
+}
+
+function buildRenderSummaryObject(value, originalChars) {
+  const scalars = {}
+  const previews = {}
+  const nestedCounts = {}
+  const scalarKeys = Object.keys(value).slice(0, 15)
+  for (const key of scalarKeys) {
+    const v = value[key]
+    if (v === null || typeof v === 'number' || typeof v === 'boolean') scalars[clipRenderKey(key, 30)] = v
+    else if (typeof v === 'string') scalars[clipRenderKey(key, 30)] = v.length <= 100 ? v : v.slice(0, 100) + '…'
+  }
+  const arrayPairs = []
+  for (const [key, v] of Object.entries(value).slice(0, 40)) {
+    if (Array.isArray(v)) {
+      arrayPairs.push([key, v])
+      if (v.length > 0 && Object.keys(previews).length < 12) previews[clipRenderKey(key, 60)] = v.slice(0, 3)
+    } else if (isPlainObject(v) && Object.keys(nestedCounts).length < 12) {
+      const innerPairs = Object.entries(v).filter(([, iv]) => Array.isArray(iv)).slice(0, 8).map(([ik, iv]) => [ik, iv.length])
+      if (innerPairs.length) nestedCounts[clipRenderKey(key, 40)] = boundedCountEntries(innerPairs, 8, 40)
+    }
+  }
+  const counts = boundedCountEntries(arrayPairs.map(([k, arr]) => [k, arr.length]), 25, 60)
+  const actionStr = typeof value.action === 'string' && value.action ? value.action.slice(0, 120) : null
+  const make = (p, s, nc, c) => ({
+    ok: value.ok !== false,
+    ...(actionStr ? { action: actionStr } : {}),
+    truncated: true,
+    originalChars,
+    summary: { scalars: s, counts: c, ...(Object.keys(nc).length ? { nestedCounts: nc } : {}), previews: p },
+    hint: RENDER_HINT,
+  })
+  // Tier 1: previews + scalars + counts + nestedCounts (all key names clipped)
+  let out = make(previews, scalars, nestedCounts, counts)
+  if (JSON.stringify(out).length > RENDER_PARSEABLE_BUDGET_CHARS) {
+    // Tier 2: drop nestedCounts and most previews
+    out = make({}, Object.fromEntries(Object.entries(scalars).slice(0, 8)), {}, counts)
+  }
+  if (JSON.stringify(out).length > RENDER_PARSEABLE_BUDGET_CHARS) {
+    // Tier 3: minimal bounded object
+    return minimalRenderSummary(value, originalChars)
+  }
+  return out
+}
+
 function renderJson(_args, value) {
   let text
   try {
     text = JSON.stringify(value, null, 2)
+    if (text.length > RENDER_PARSEABLE_BUDGET_CHARS) {
+      const summary = isPlainObject(value) ? buildRenderSummaryObject(value, text.length) : buildNonObjectRenderSummary(value, text.length)
+      text = JSON.stringify(summary, null, 2)
+      if (text.length > RENDER_PARSEABLE_BUDGET_CHARS) {
+        text = JSON.stringify(minimalRenderSummary(value, text.length), null, 2)
+      }
+    }
   } catch (cause) {
     text = JSON.stringify({
       ok: false,
@@ -161,6 +262,48 @@ function renderJson(_args, value) {
     })
   }
   return [{ type: 'text', text }]
+}
+
+function pageArraySlice(arr, offset, limit) {
+  const list = Array.isArray(arr) ? arr : []
+  const total = list.length
+  const cursor = Math.min(Math.max(0, offset), total)
+  const end = Math.min(cursor + limit, total)
+  return {
+    items: list.slice(cursor, end),
+    total,
+    limit,
+    cursor: String(cursor),
+    nextCursor: end < total ? String(end) : null,
+    hasMore: end < total,
+  }
+}
+
+function parseOffsetCursor(cursor) {
+  if (cursor === undefined || cursor === null || cursor === '') return { ok: true, offset: 0 }
+  if (typeof cursor === 'number' && Number.isSafeInteger(cursor) && cursor >= 0) return { ok: true, offset: cursor }
+  if (typeof cursor === 'string' && /^\d+$/.test(cursor.trim())) {
+    const n = Number(cursor.trim())
+    if (Number.isSafeInteger(n) && n >= 0) return { ok: true, offset: n }
+  }
+  return { ok: false, message: 'cursor 必须是非负整数偏移量字符串（或省略/空串表示第一页）。' }
+}
+
+function normalizeListNotesFilter(rawFilter) {
+  if (rawFilter === undefined || rawFilter === null || rawFilter === '') return { ok: true, filter: {} }
+  if (typeof rawFilter === 'string') {
+    const str = rawFilter.trim()
+    if (!str) return { ok: true, filter: {} }
+    return { ok: true, filter: /^BV[0-9A-Za-z]{10}$/.test(str) ? { bvid: str } : { query: str } }
+  }
+  if (isPlainObject(rawFilter)) {
+    const filter = { ...rawFilter }
+    if (filter.bvid !== undefined && (typeof filter.bvid !== 'string' || !filter.bvid.trim())) {
+      return { ok: false, message: 'filter.bvid 必须是非空字符串。' }
+    }
+    return { ok: true, filter }
+  }
+  return { ok: false, message: 'filter 必须是对象（如 {bvid:"BV..."} 或 {query:"关键词"}）或字符串 bvid/关键词。' }
 }
 
 function failure(code, message, extra = {}) {
@@ -918,18 +1061,23 @@ export function registerTools(ctx, options = {}) {
     for (const row of Array.isArray(notes) ? notes : []) {
       const id = typeof row?.id === 'string' ? row.id : ''
       if (!id) continue
-      let note = null
-      try {
-        if (store && typeof store.getNote === 'function') note = store.getNote(id)
-        else if (typeof orchestrator.getNote === 'function') {
-          const got = orchestrator.getNote(id)
-          note = got && got.ok !== false ? got.note : null
+      let templateId = null
+      if (Object.prototype.hasOwnProperty.call(row, 'templateId')) {
+        // O(1) from the kb.json summary index once templateId is indexed there.
+        templateId = typeof row.templateId === 'string' && row.templateId ? row.templateId : null
+      } else {
+        let note = null
+        try {
+          if (store && typeof store.getNote === 'function') note = store.getNote(id)
+          else if (typeof orchestrator.getNote === 'function') {
+            const got = orchestrator.getNote(id)
+            note = got && got.ok !== false ? got.note : null
+          }
+        } catch {
+          note = null
         }
-      } catch {
-        note = null
+        templateId = typeof note?.templateId === 'string' && note.templateId ? note.templateId : null
       }
-      const templateId =
-        typeof note?.templateId === 'string' && note.templateId ? note.templateId : null
       if (templateId) counts.set(templateId, (counts.get(templateId) ?? 0) + 1)
     }
     return counts
@@ -1572,11 +1720,22 @@ export function registerTools(ctx, options = {}) {
     const addUnique = (list, value) => {
       if (typeof value === 'string' && value && !list.includes(value)) list.push(value)
     }
+    const kbSummaryById = new Map()
+    if (noted.length && store && typeof store.listNotes === 'function') {
+      try {
+        for (const summary of store.listNotes()) {
+          if (summary && typeof summary.id === 'string' && summary.id) kbSummaryById.set(summary.id, summary)
+        }
+      } catch { /* fall back to per-note reads for rows missing from kb */ }
+    }
     const enrichedNoted = noted.map((row) => {
       if (!isPlainObject(row)) return row
       const noteId = typeof row.noteId === 'string' ? row.noteId : ''
+      const kbSummary = noteId ? kbSummaryById.get(noteId) : null
+      // Prefer kb summary templateId; only open the full note JSON when kb
+      // predates templateId indexing or lacks this note.
       let note = null
-      if (noteId && store && typeof store.getNote === 'function') {
+      if (noteId && (!kbSummary || !Object.prototype.hasOwnProperty.call(kbSummary, 'templateId')) && store && typeof store.getNote === 'function') {
         try {
           note = store.getNote(noteId)
         } catch {
@@ -1584,11 +1743,13 @@ export function registerTools(ctx, options = {}) {
         }
       }
       const templateId =
-        typeof note?.templateId === 'string' && note.templateId
-          ? note.templateId
-          : typeof row.templateId === 'string' && row.templateId
-            ? row.templateId
-            : null
+        typeof kbSummary?.templateId === 'string' && kbSummary.templateId
+          ? kbSummary.templateId
+          : typeof note?.templateId === 'string' && note.templateId
+            ? note.templateId
+            : typeof row.templateId === 'string' && row.templateId
+              ? row.templateId
+              : null
       if (templateId) addUnique(templatesUsed, templateId)
       let summary = null
       try {
@@ -1783,6 +1944,12 @@ export function registerTools(ctx, options = {}) {
     }
   }
 
+  // D7 cache for read-only paging of the LAST poll's skips. Paging must NEVER
+  // re-run watch.runCycle (poll has real model-call side effects).
+  let lastPollSkipsCache = null
+  const POLL_SKIPS_CACHE_TTL_MS = 10 * 60 * 1000
+  const MAX_POLL_CACHE_ITEMS = 10_000
+
   async function executePoll(args, exec) {
     const source = resolveToolSource(args)
     if (source.ok === false) return source
@@ -1810,6 +1977,53 @@ export function registerTools(ctx, options = {}) {
     if (args?.forceRetry !== undefined && typeof args.forceRetry !== 'boolean') {
       return failure('INVALID_FORCE_RETRY', 'forceRetry 必须是布尔值')
     }
+    if (args?.skipsLimit !== undefined && (!Number.isInteger(args.skipsLimit) || args.skipsLimit < 1 || args.skipsLimit > 500)) {
+      return failure('INVALID_SKIPS_LIMIT', 'skipsLimit 必须是 1 到 500 之间的整数')
+    }
+    if (args?.baselineLimit !== undefined && (!Number.isInteger(args.baselineLimit) || args.baselineLimit < 1 || args.baselineLimit > 500)) {
+      return failure('INVALID_BASELINE_LIMIT', 'baselineLimit 必须是 1 到 500 之间的整数')
+    }
+    const skipsCursorParsed = parseOffsetCursor(args?.skipsCursor)
+    if (!skipsCursorParsed.ok) return failure('INVALID_CURSOR', skipsCursorParsed.message)
+    const baselineCursorParsed = parseOffsetCursor(args?.baselineCursor)
+    if (!baselineCursorParsed.ok) return failure('INVALID_CURSOR', baselineCursorParsed.message)
+
+    const wantsPageOnly = (args?.skipsCursor !== undefined && args.skipsCursor !== null && args.skipsCursor !== '')
+      || (args?.baselineCursor !== undefined && args.baselineCursor !== null && args.baselineCursor !== '')
+    if (wantsPageOnly) {
+      const cacheFresh = lastPollSkipsCache
+        && lastPollSkipsCache.sourceId === source.sourceId
+        && Date.now() - lastPollSkipsCache.atMs < POLL_SKIPS_CACHE_TTL_MS
+      if (!cacheFresh) {
+        return failure(
+          'POLL_CURSOR_CACHE_MISS',
+          '翻页游标对应的最近一次 poll 跳过明细不在内存缓存中（或已超过 10 分钟有效期）。翻页只读缓存，绝不会为此重新执行 poll；请不带 skipsCursor/baselineCursor 重新调用 poll 取新一轮摘要。',
+          { retryable: false, fromPollCache: false },
+        )
+      }
+      const sPage = pageArraySlice(lastPollSkipsCache.skipped, skipsCursorParsed.offset, Number.isInteger(args?.skipsLimit) ? args.skipsLimit : 50)
+      const bPage = pageArraySlice(lastPollSkipsCache.baselineSkipped, baselineCursorParsed.offset, Number.isInteger(args?.baselineLimit) ? args.baselineLimit : 50)
+      return {
+        ok: true,
+        fromPollCache: true,
+        cachedAt: new Date(lastPollSkipsCache.atMs).toISOString(),
+        skipped: sPage.items,
+        skipsTotal: lastPollSkipsCache.skippedTotal,
+        skipsByReason: lastPollSkipsCache.skipsByReason,
+        skipsLimit: sPage.limit,
+        skipsCursor: sPage.cursor,
+        skipsNextCursor: sPage.nextCursor,
+        skipsHasMore: sPage.hasMore,
+        baselineSkipped: bPage.items,
+        baselineTotal: lastPollSkipsCache.baselineTotal,
+        baselineLimit: bPage.limit,
+        baselineCursor: bPage.cursor,
+        baselineNextCursor: bPage.nextCursor,
+        baselineHasMore: bPage.hasMore,
+        source: source.sourceId,
+      }
+    }
+
     const maxDurationMs = duration.value === undefined ? AGENT_POLL_BUDGET_DEFAULT_MS : duration.value
     const signal = exec && exec.signal && typeof exec.signal === 'object' ? exec.signal : undefined
     try {
@@ -1829,7 +2043,43 @@ export function registerTools(ctx, options = {}) {
         return failure(result?.code ?? 'POLL_FAILED', result?.message ?? '轮询没有完成')
       }
       const enriched = enrichWatchResult(result)
-      return isPlainObject(enriched) ? { ...enriched, source: source.sourceId } : enriched
+      if (!isPlainObject(enriched)) return enriched
+      // D7: aggregate skips by reason over the full result and cache it so
+      // skipped / baselineSkipped page independently without re-running poll.
+      const rawSkipped = Array.isArray(enriched.skipped) ? enriched.skipped : []
+      const rawBaselineSkipped = Array.isArray(enriched.baselineSkipped) ? enriched.baselineSkipped : []
+      const skipAgg = summarizeWatchSkips(rawSkipped)
+      const skipsLimit = Number.isInteger(args?.skipsLimit) ? args.skipsLimit : 50
+      const baselineLimit = Number.isInteger(args?.baselineLimit) ? args.baselineLimit : 50
+      lastPollSkipsCache = {
+        atMs: Date.now(),
+        sourceId: source.sourceId,
+        skipped: rawSkipped.slice(0, MAX_POLL_CACHE_ITEMS),
+        baselineSkipped: rawBaselineSkipped.slice(0, MAX_POLL_CACHE_ITEMS),
+        skipsByReason: skipAgg.byReason,
+        skippedTotal: skipAgg.total,
+        baselineTotal: rawBaselineSkipped.length,
+      }
+      const sPage = pageArraySlice(lastPollSkipsCache.skipped, 0, skipsLimit)
+      const bPage = pageArraySlice(lastPollSkipsCache.baselineSkipped, 0, baselineLimit)
+      return {
+        ...enriched,
+        skipped: sPage.items,
+        baselineSkipped: bPage.items,
+        skipsTotal: skipAgg.total,
+        skipsByReason: skipAgg.byReason,
+        skipsLimit,
+        skipsCursor: sPage.cursor,
+        skipsNextCursor: sPage.nextCursor,
+        skipsHasMore: sPage.hasMore,
+        baselineTotal: bPage.total,
+        baselineLimit,
+        baselineCursor: bPage.cursor,
+        baselineNextCursor: bPage.nextCursor,
+        baselineHasMore: bPage.hasMore,
+        fromPollCache: false,
+        source: source.sourceId,
+      }
     } catch (cause) {
       return failure(
         typeof cause?.code === 'string' ? cause.code : 'POLL_FAILED',
@@ -1838,24 +2088,55 @@ export function registerTools(ctx, options = {}) {
     }
   }
 
+  let statusDepsCache = null
+  async function probeStatusDeps(force = false) {
+    const nowMs = Date.now()
+    if (!force && statusDepsCache && nowMs - statusDepsCache.at < 10_000) return statusDepsCache.report
+    let report = null
+    try {
+      report = await depsProbe({ ctx, config, workspaceRoot })
+    } catch (cause) {
+      report = {
+        ok: false,
+        error: { code: 'DEPS_PROBE_FAILED', message: messageOf(cause) },
+      }
+    }
+    statusDepsCache = { at: nowMs, report }
+    return report
+  }
+
   async function executeStatus(args = {}) {
     const source = resolveToolSource(args)
     if (source.ok === false) return source
+    if (args?.diagnostic !== undefined && typeof args.diagnostic !== 'boolean') {
+      return failure('INVALID_DIAGNOSTIC', 'diagnostic 必须是布尔值。')
+    }
+    if (args?.refreshDeps !== undefined && typeof args.refreshDeps !== 'boolean') {
+      return failure('INVALID_REFRESH_DEPS', 'refreshDeps 必须是布尔值。')
+    }
+    const diagnostic = args.diagnostic === true
     try {
       const base = orchestrator.status()
       const accountStatus = typeof account?.status === 'function' ? account.status() : null
-      let report = null
-      try {
-        report = await depsProbe({ ctx, config, workspaceRoot })
-      } catch (cause) {
-        report = {
-          ok: false,
-          error: { code: 'DEPS_PROBE_FAILED', message: messageOf(cause) },
-        }
-      }
+      const report = await probeStatusDeps(diagnostic && args.refreshDeps === true)
       const workspaceState = isPlainObject(state.workspace) ? state.workspace : {}
-      const watchStatus =
-        watch && typeof watch.getStatus === 'function' ? watch.getStatus() : null
+      const rawWatch =
+        watch && typeof watch.getStatus === 'function' ? watch.getStatus(diagnostic ? undefined : { selectionOnly: true }) : null
+      const watchStatus = rawWatch === null || diagnostic || !isPlainObject(rawWatch)
+        ? (rawWatch ?? null)
+        : {
+            ok: rawWatch.ok !== false,
+            enabled: rawWatch.enabled === true,
+            autoRun: rawWatch.autoRun === true,
+            intervalMinutes: rawWatch.intervalMinutes ?? null,
+            running: rawWatch.running === true,
+            nextRunAt: rawWatch.nextRunAt ?? null,
+            lastCycleAt: rawWatch.lastCycleAt ?? null,
+            lastRunAt: rawWatch.lastRunAt ?? null,
+            ...(rawWatch.lastCycle !== undefined ? { lastCycle: rawWatch.lastCycle } : {}),
+            ...(isPlainObject(rawWatch.selection) ? { selection: rawWatch.selection } : {}),
+            ...(typeof rawWatch.warning === 'string' ? { warning: rawWatch.warning } : {}),
+          }
       const value = {
         ok: true,
         source: source.sourceId,
@@ -1892,7 +2173,16 @@ export function registerTools(ctx, options = {}) {
           globalTools: [...GLOBAL_TOOL_NAMES],
         },
         watch: watchStatus,
-        snapshots: base?.snapshots ?? null,
+        snapshots: diagnostic
+          ? (base?.snapshots ?? null)
+          : (isPlainObject(base?.snapshots)
+              ? {
+                  ok: base.snapshots.ok !== false,
+                  totals: isPlainObject(base.snapshots.totals) ? base.snapshots.totals : {},
+                  count: Number(base.snapshots.totals?.count ?? (Array.isArray(base.snapshots.items) ? base.snapshots.items.length : 0)) || 0,
+                }
+              : (base?.snapshots ?? null)),
+        diagnostic,
         templates: Array.isArray(base?.templates) ? base.templates : [],
         settings: isPlainObject(base?.settings) ? base.settings : null,
         checkedAt: typeof report?.checkedAt === 'string' ? report.checkedAt : new Date().toISOString(),
@@ -2219,6 +2509,44 @@ export function registerTools(ctx, options = {}) {
       return failure('CAPABILITY_UNAVAILABLE', '插件后端动作分发不可用（HTTP 路由未注册或宿主未提供），不能用工具执行这个资料库动作。')
     }
     if (args?.confirm === true && payload.confirm === undefined) payload.confirm = true
+
+    // D2/D3/D6: Agent-side read projections and pagination, isolated from the
+    // panel HTTP path via agentView (backend ignores or honors per action).
+    let listLimit = 50
+    let listOffset = 0
+    if (action === 'list_notes') {
+      const normalized = normalizeListNotesFilter(payload.filter)
+      if (!normalized.ok) return failure('INVALID_FILTER', normalized.message)
+      const filter = normalized.filter
+      if (typeof payload.collectionId === 'string' && payload.collectionId) filter.collectionId = payload.collectionId
+      if (payload.limit !== undefined && (!Number.isInteger(payload.limit) || payload.limit < 1 || payload.limit > 200)) {
+        return failure('INVALID_LIMIT', 'payload.limit 必须是 1 到 200 之间的整数（默认 50）。')
+      }
+      if (filter.limit !== undefined && payload.limit === undefined) {
+        if (!Number.isInteger(filter.limit) || filter.limit < 1 || filter.limit > 200) {
+          return failure('INVALID_LIMIT', 'filter.limit 必须是 1 到 200 之间的整数。')
+        }
+      }
+      const cursorParsed = parseOffsetCursor(payload.cursor)
+      if (!cursorParsed.ok) return failure('INVALID_CURSOR', cursorParsed.message)
+      listLimit = Number.isInteger(payload.limit) ? payload.limit : (Number.isInteger(filter.limit) ? filter.limit : 50)
+      listOffset = cursorParsed.offset
+      payload.filter = filter
+      payload.limit = listLimit
+      payload.cursor = String(listOffset)
+      payload.agentView = true
+    } else if (action === 'get_note' && payload.fields !== undefined) {
+      const allowed = ['meta', 'outline', 'claims', 'body']
+      const rawFields = typeof payload.fields === 'string' ? [payload.fields] : payload.fields
+      if (!Array.isArray(rawFields) || rawFields.length === 0 || rawFields.some((f) => typeof f !== 'string' || !allowed.includes(f))) {
+        return failure('INVALID_NOTE_FIELDS', 'payload.fields 必须是 meta、outline、claims、body 组成的非空数组或其中一个字符串。', { allowedFields: allowed })
+      }
+      payload.fields = [...new Set(rawFields)]
+    }
+    if (action === 'bootstrap' || action === 'refresh') {
+      payload.agentView = true
+    }
+
     try {
       let result = await manageDispatch(action, payload)
       if (result === null || typeof result !== 'object') return { ok: true, action, operation: 'library.manage', result }
@@ -2241,28 +2569,68 @@ export function registerTools(ctx, options = {}) {
           return failure('FRAME_EXPORT_FAILED', '画面已从后端返回，但写入供 Agent 查看的本地文件失败：' + messageOf(cause))
         }
       }
-      if (action === 'list_notes' && Array.isArray(result.notes) && payload.includeBody !== true) {
-        // A full note carries body, claims, evidence anchors and templateData;
-        // returning every note whole made a simple inventory read tens of KB and
-        // crowded the context of every later step. Keep the list compact; full
-        // documents remain available through get_note or includeBody:true.
-        const brief = result.notes.map((note) => {
-          if (!isPlainObject(note)) return note
-          const row = {}
-          for (const key of ['id', 'title', 'template', 'templateId', 'templateVersion', 'createdAt', 'updatedAt', 'collectionIds', 'titleSource', 'demo']) {
-            if (note[key] !== undefined) row[key] = note[key]
+      if (action === 'list_notes' && Array.isArray(result.notes)) {
+        const includeBody = payload.includeBody === true
+        let pageItems = result.notes
+        let total = Number(result.total)
+        let hasMore = typeof result.hasMore === 'boolean' ? result.hasMore : undefined
+        let nextCursor = result.nextCursor
+        let offset = listOffset
+        const backendPaged = Number.isFinite(total) && hasMore !== undefined
+        if (!backendPaged) {
+          // Fallback / non-paginating backend: enforce exact bvid filter and
+          // cursor slice locally so string bvid can never return the whole library.
+          let filtered = result.notes
+          const bvidFilter = typeof payload.filter?.bvid === 'string' ? payload.filter.bvid.trim() : ''
+          if (bvidFilter) {
+            filtered = filtered.filter((n) => {
+              const rowBvid = isPlainObject(n) ? (n.bvid ?? n.source?.bvid ?? '') : ''
+              return String(rowBvid).toUpperCase() === bvidFilter.toUpperCase()
+            })
           }
-          const bvid = note.bvid ?? note.source?.bvid
-          if (typeof bvid === 'string' && bvid) row.bvid = bvid
-          if (typeof note.overview === 'string' && note.overview) row.overview = note.overview.slice(0, 200)
-          return row
-        })
-        result = {
-          ...result,
-          notes: brief,
-          compact: true,
-          noteCount: brief.length,
-          hint: 'list_notes 默认只回摘要（id/title/bvid/模板/时间/归属/导语前 200 字）。正文、claims、证据与 templateData 用 library action:"get_note"（payload.id）读取；确需完整列表可传 payload:{includeBody:true}。',
+          total = filtered.length
+          offset = Math.min(listOffset, total)
+          const end = Math.min(offset + listLimit, total)
+          pageItems = filtered.slice(offset, end)
+          hasMore = end < total
+          nextCursor = hasMore ? String(end) : null
+        }
+        if (!includeBody) {
+          pageItems = pageItems.map((note) => {
+            if (!isPlainObject(note)) return note
+            const row = {}
+            for (const key of ['id', 'title', 'template', 'templateId', 'templateVersion', 'createdAt', 'updatedAt', 'collectionIds', 'titleSource', 'demo']) {
+              if (note[key] !== undefined) row[key] = note[key]
+            }
+            const bvid = note.bvid ?? note.source?.bvid
+            if (typeof bvid === 'string' && bvid) row.bvid = bvid
+            if (typeof note.overview === 'string' && note.overview) row.overview = note.overview.slice(0, 200)
+            return row
+          })
+          result = {
+            ...result,
+            notes: pageItems,
+            total,
+            returned: pageItems.length,
+            limit: listLimit,
+            cursor: String(offset),
+            nextCursor,
+            hasMore,
+            compact: true,
+            noteCount: pageItems.length,
+            hint: '摘要列表：total 是匹配总数，下一页把 nextCursor 传给 payload.cursor；payload.filter 支持字符串 bvid/关键词或 {bvid,query}。全文用 get_note（可加 payload.fields）。',
+          }
+        } else {
+          result = {
+            ...result,
+            notes: pageItems,
+            total,
+            returned: pageItems.length,
+            limit: listLimit,
+            cursor: String(offset),
+            nextCursor,
+            hasMore,
+          }
         }
       }
       return { ...result, ok: result.ok === false ? false : true, action, operation: 'library.manage' }
@@ -2282,13 +2650,47 @@ export function registerTools(ctx, options = {}) {
     }
     const runtimeCtx = editorialCtx || {}
     if (action === 'get') {
+      const ALLOWED_SECTIONS = Object.freeze(['settings', 'editorial', 'catalog', 'templates', 'all'])
+      let sectionList = ['settings', 'editorial']
+      if (args.sections !== undefined) {
+        if (!Array.isArray(args.sections) || args.sections.length === 0) {
+          return failure('INVALID_SETTINGS_SECTIONS', 'sections 必须是非空字符串数组，可选值：settings、editorial、catalog、templates、all。', { allowedSections: ALLOWED_SECTIONS })
+        }
+        const invalid = args.sections.filter((s) => typeof s !== 'string' || !ALLOWED_SECTIONS.includes(s))
+        if (invalid.length > 0) {
+          return failure('INVALID_SETTINGS_SECTIONS', `不支持的 sections：${invalid.join(', ')}；可选值：settings、editorial、catalog、templates、all。`, { allowedSections: ALLOWED_SECTIONS })
+        }
+        sectionList = args.sections.includes('all')
+          ? ['settings', 'editorial', 'catalog', 'templates']
+          : [...new Set(args.sections)]
+      }
+      const wantSettings = sectionList.includes('settings')
+      const wantEditorialCore = sectionList.includes('editorial')
+      const wantCatalog = sectionList.includes('catalog')
+      const wantTemplates = sectionList.includes('templates')
       try {
-        const editorial = await editorialRuntimeInfo(runtimeCtx, { editorial: config?.editorial }, {})
+        const info = await editorialRuntimeInfo(runtimeCtx, { editorial: config?.editorial }, {
+          includeCatalog: wantCatalog,
+          includeTemplates: wantTemplates,
+          cacheCatalog: true,
+        })
+        const editorialOut = {}
+        if (wantEditorialCore) {
+          editorialOut.settings = info.settings
+          editorialOut.capabilities = info.capabilities
+        }
+        if (wantCatalog) editorialOut.catalog = info.catalog
+        if (wantTemplates) editorialOut.templates = info.templates
         return {
           ok: true, action: 'get', operation: 'settings.get',
-          settings: isPlainObject(config) ? config : {},
-          editorial,
-          hint: '模型路由、思考强度、阶段启用开关、备用策略、团队模式及调用/重试预算仅由用户在设置页管理，Agent 不得修改；不可用时如实报告，等用户授权处理。其他非模型设置仍可用 action:"update"+patch，实际模型能力看 editorial.capabilities.stages。',
+          sections: wantSettings || wantEditorialCore || wantCatalog || wantTemplates
+            ? sectionList
+            : ['settings', 'editorial'],
+          ...(wantSettings ? { settings: isPlainObject(config) ? config : {} } : {}),
+          editorial: editorialOut,
+          hint: wantCatalog || wantTemplates
+            ? '模型路由、思考强度、阶段启用开关、备用策略、团队模式及调用/重试预算仅由用户在设置页管理；tier 与提示词修改需用户确认。可用 sections 组合按需读取 settings/editorial/catalog/templates。'
+            : '默认精简返回 settings 与 editorial（规范化设置与 capabilities.stages 可用状态/templateHash）。查模型目录与各模型支持的推理等级传 sections:["catalog"]；查提示词全文传 sections:["templates"]；全量旧形状传 sections:["all"]。模型策略仅用户在设置页可改；tier 与提示词修改需用户确认。',
         }
       } catch (cause) {
         return failure(typeof cause?.code === 'string' ? cause.code : 'SETTINGS_READ_FAILED', messageOf(cause))
@@ -2304,6 +2706,24 @@ export function registerTools(ctx, options = {}) {
         currentDigest: editorialModelPolicyDigest(config, runtimeCtx), persisted: false,
       })
       return failure(MODEL_POLICY_USER_ONLY, '模型路由、思考强度、阶段启用开关、团队协作、备用模型及调用/重试预算只能由你在设置页修改，Agent 不能通过 bili_notes.settings.update 改写（涉及字段：' + protectedFields.join('、') + '）。请如实报告当前不可用或额度不足，等待你决定。', { fields: protectedFields, requiresUser: true })
+    }
+    // E5 semantic constraint gate (tier / prompt overrides): require explicit
+    // top-level user confirmation; panel HTTP set_settings path is unaffected.
+    const semanticVerdict = semanticConfirmationVerdict(args.patch, {
+      confirmSemanticChange: args.confirmSemanticChange,
+      userIntent: args.userIntent,
+    })
+    if (!semanticVerdict.ok) {
+      recordModelPolicyEvent(store?.paths, {
+        kind: 'semantic-policy-denied', actor: 'agent-tool', operation: 'settings.update',
+        code: semanticVerdict.code, fields: semanticVerdict.fields,
+        currentDigest: editorialModelPolicyDigest(config, runtimeCtx), persisted: false,
+      })
+      return failure(semanticVerdict.code, semanticVerdict.message, {
+        fields: semanticVerdict.fields,
+        requiresUserConfirmation: true,
+        requiresUser: true,
+      })
     }
     if (typeof saveSettings !== 'function') {
       return failure('SETTINGS_UNAVAILABLE', '当前宿主没有提供配置写入能力，无法通过工具保存设置。')
@@ -2321,6 +2741,13 @@ export function registerTools(ctx, options = {}) {
       })
       if (!isPlainObject(result) || result.ok !== true) {
         return failure(result?.code ?? 'SETTINGS_UPDATE_FAILED', result?.message ?? '设置保存失败')
+      }
+      if (semanticVerdict.required && semanticVerdict.confirmed) {
+        recordModelPolicyEvent(store?.paths, {
+          kind: 'semantic-policy-confirmed', actor: 'agent-tool', operation: 'settings.update',
+          code: semanticVerdict.code, fields: semanticVerdict.fields, userIntent: semanticVerdict.userIntent,
+          currentDigest: editorialModelPolicyDigest(config, runtimeCtx), persisted: result.persisted !== false,
+        })
       }
       const merged = isPlainObject(result.settings) ? result.settings : null
       // A successful update used to echo the entire settings object plus the
@@ -2344,7 +2771,7 @@ export function registerTools(ctx, options = {}) {
       }
       if (args.includeSettings === true && merged) {
         try {
-          const editorial = await editorialRuntimeInfo(runtimeCtx, { editorial: merged.editorial }, {})
+          const editorial = await editorialRuntimeInfo(runtimeCtx, { editorial: merged.editorial }, { includeCatalog: false, includeTemplates: false, cacheCatalog: true })
           if (editorial) payload.editorial = editorial
         } catch { /* the saved result is still valid without the derived capability view */ }
       }
@@ -2431,7 +2858,7 @@ export function registerTools(ctx, options = {}) {
       name: 'bili_notes.run',
       description:
         '把一句中文请求（例如「关于辣子鸡的教程」）跑成一篇可校勘的 B站笔记。' +
-        '【重要】默认“成文前先判断”和“多信源”都开启（默认阈值 60 分、多信源 basic）。任一开关打开时直接调用 run({request})，由服务端后台按当前插件配置的评估/写作模型、思考强度与提示词按档位取证、判断是否值得并写作（用 bili_notes.settings action:"get" 查实际配置和支持的推理等级，不要打开设置页）；未单独配置模型时两阶段都跟随宿主当前模型和当前思考等级（保存的旧默认 low 不会发送；宿主选择未带等级时不传该字段，让模型使用自己的默认等级）。不要先 brief，也不要传 title/overview/claims/templateData（会被 EDITORIAL_CALLER_CONTENT_REJECTED 拒绝），templateId 可作模板建议。阈值可用 bili_notes.settings action:"update" 调整，以本次返回的 threshold 为准。web 档由模型自带网络搜索（提示词注入），模型返回的 external 引用标 provenance:"ai" 且只是模型报告、未逐页核验；插件不调用宿主 web.search/fetchPage，没有合法外部引用会以 EDITORIAL_WEB_SOURCES_MISSING 失败。若返回 mode:"skipped"、created:false、assessment、notice，说明评分低于当前阈值或材料不足，没有生成笔记/快照/原片：必须把 notice 中的分数、当前阈值、差值、理由、提供方/模型/档位与零落盘说明告诉用户，不要当成功成文，也不要自行补写。模型、引文校验或联网档无来源失败返回 ok:false（通常可重试）并带 notice/errors，不是“不值得”，也没有写负面缓存；把具体错误告诉用户。' +
+        '【重要】默认“成文前先判断”和“多信源”都开启（默认阈值 60 分、多信源 basic）。任一开关打开时直接调用 run({request})，由服务端后台按当前插件配置的评估/写作模型、思考强度与提示词按档位取证、判断是否值得并写作（用 bili_notes.settings action:"get" 查实际配置（查支持的推理等级加 sections:["catalog"]），不要打开设置页）；未单独配置模型时两阶段都跟随宿主当前模型和当前思考等级（保存的旧默认 low 不会发送；宿主选择未带等级时不传该字段，让模型使用自己的默认等级）。不要先 brief，也不要传 title/overview/claims/templateData（会被 EDITORIAL_CALLER_CONTENT_REJECTED 拒绝），templateId 可作模板建议。阈值可用 bili_notes.settings action:"update" 调整，以本次返回的 threshold 为准。web 档由模型自带网络搜索（提示词注入），模型返回的 external 引用标 provenance:"ai" 且只是模型报告、未逐页核验；插件不调用宿主 web.search/fetchPage，没有合法外部引用会以 EDITORIAL_WEB_SOURCES_MISSING 失败。若返回 mode:"skipped"、created:false、assessment、notice，说明评分低于当前阈值或材料不足，没有生成笔记/快照/原片：必须把 notice 中的分数、当前阈值、差值、理由、提供方/模型/档位与零落盘说明告诉用户，不要当成功成文，也不要自行补写。模型、引文校验或联网档无来源失败返回 ok:false（通常可重试）并带 notice/errors，不是“不值得”，也没有写负面缓存；把具体错误告诉用户。' +
         '【仅当两个新开关都关闭时】仍是旧两步：先 run({request, brief:true}) 只读取字幕原文与候选要点（不写笔记、不抓快照、不写任务日志），再 run({request, title?, overview?, claims?, templateId?, templateData?}) 写作。' +
         'title 与 overview 均由内容决定长短（只保留超大输入安全护栏），均不得含时间码/URL/BV；claims 按整理出的关键信息写足，不设字数、步数、条数上限，每条 {text, quote}，quote 必须是字幕原文，任一条对不上/重复/不纯会整批回退到确定性要点并给 warnings（WRITING_FALLBACK）；标题不合法 TITLE_REJECTED、导语不合法 OVERVIEW_REJECTED。' +
         '可先调用 bili_notes.templates({action:"list"|"read"}) 查看可用模板，再传 templateId 与 templateData；不传或校验失败会回退（TEMPLATE_FALLBACK）。原片人工字幕是主来源，原片直接给出的数字与步骤不一概标成待核；只有依据薄弱、有意夸大/混淆或来源冲突时才降级为待核。' +
@@ -2553,7 +2980,8 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.status',
       description:
-        '查看 B站笔记工作区状态：依赖（yt-dlp、ffmpeg、ASR、web 等）、写闸、工作区路径、模式、工具作用域、上一次任务，以及 watch.selection（后端已保存的收藏夹勾选：已选/未选名单与计数）。' +
+        '查看 B站笔记工作区状态（默认轻量心跳）：依赖（yt-dlp、ffmpeg、ASR、web 等）、写闸、工作区路径、模式、工具作用域、上一次任务、快照 totals 汇总，以及 watch.selection（后端已保存的收藏夹勾选：已选/未选名单与计数，契约不变）。' +
+        '传 diagnostic:true 才展开完整 watch folders/rules 与全部快照 manifest 明细；refreshDeps:true（配合 diagnostic:true）强制绕过 10s 依赖探测缓存。' +
         '用户问是否勾选某收藏夹、轮询是否开启、写闸/授权状态时先用本工具取后端数据，不要用自动电脑操作或截图。不返回任何凭据。',
       guidance: {
         section: 'zhiku:workspace',
@@ -2562,7 +2990,11 @@ export function registerTools(ctx, options = {}) {
       },
       parameters: {
         type: 'object',
-        properties: { source: sourceParameter },
+        properties: {
+          diagnostic: { type: 'boolean', description: '默认 false 只回轻量心跳（watch.selection、快照 totals、依赖概要）；true 展开完整 watch folders/rules 与全部快照 manifest 条目。' },
+          refreshDeps: { type: 'boolean', description: '仅 diagnostic:true 时有效：跳过 10s 依赖探测缓存强制重探一次。默认 false。' },
+          source: sourceParameter,
+        },
         additionalProperties: false,
       },
       output: { schema: statusOutputSchema, render: renderJson },
@@ -2645,7 +3077,7 @@ export function registerTools(ctx, options = {}) {
       name: 'bili_notes.poll',
       description:
         '按当前规则手动跑一轮收藏夹轮询：默认处理所有收藏夹（显式 autoNote:false 也包含），传 folderIds 可只跑指定收藏夹；遵守单轮与单夹上限（1–99）。' +
-        '手动运行不记录或消费自动轮询的基线，不改变下次自动运行时间。已有笔记、已做过和处于失败退避期的视频会跳过。返回本轮新增/跳过/失败清单。' +
+        '手动运行不记录或消费自动轮询的基线，不改变下次自动运行时间。已有笔记、已做过和处于失败退避期的视频会跳过。返回本轮新增/跳过/失败清单（skipped 与 baselineSkipped 默认各最多返回前 50 条并带各自独立的游标分页（skipsCursor/skipsNextCursor 与 baselineCursor/baselineNextCursor）；翻页传游标时只读最近一次 poll 的内存缓存，绝不重跑轮询；skipsByReason/skipsTotal 给出整轮全部跳过原因的聚合计数，不必为统计把明细全拉回上下文）。' +
         'dryRun:true 只预览计划，不生成笔记、不改状态；refresh:true 会先读一次收藏夹。' +
         '单次调用默认最多运行约 8 分钟（maxDurationMs 可调 1000–86400000）：到预算会先做完当前这条再返回 stoppedBy:"TIME_BUDGET" 与已完成进度，再次调用 poll 即继续余下队列。省 token 用法：批量时把 maxDurationMs 一次设到调用方能等待的时长（例如 30–60 分钟，在 run_code 的 timeoutMs 允许内），一次推进整批，比每 8 分钟结束一步再让宿主重读上下文便宜得多；到预算或中断后再次调用会跳过已完成条目继续余下队列。' +
         'limit 只计成功写成笔记或评估后不收的条目；失败不消耗 limit 但会花真实模型时间。调用方超时中止（stoppedBy:"ABORTED"）时已完成的进度已保存，重新 poll 会跳过已成功/已评估的条目。' +
@@ -2694,6 +3126,26 @@ export function registerTools(ctx, options = {}) {
             type: 'boolean',
             description: '为 true 时忽略失败退避（RETRY_PENDING）与死信（DEAD_LETTER）立即重跑这些视频；dryRun:true 下同样预览这些条目。默认 false。',
           },
+          skipsLimit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 500,
+            description: '本次返回的 skipped 明细最大条数（默认 50）。返回的 skipsByReason 始终是整轮跳过原因的完整计数，不受分页影响。',
+          },
+          skipsCursor: {
+            type: 'string',
+            description: 'skipped 翻页游标（上次返回的 skipsNextCursor 原样回传）。传非空游标时只读最近一次 poll 的内存缓存切片，绝不重新执行轮询；无缓存/超时返回 POLL_CURSOR_CACHE_MISS。',
+          },
+          baselineLimit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 500,
+            description: 'baselineSkipped 明细独立分页的最大条数（默认 50）。',
+          },
+          baselineCursor: {
+            type: 'string',
+            description: 'baselineSkipped 独立翻页游标（上次返回的 baselineNextCursor 原样回传）。传非空游标同样只读最近一次 poll 缓存，不重跑轮询。',
+          },
           source: sourceParameter,
         },
         additionalProperties: false,
@@ -2705,7 +3157,7 @@ export function registerTools(ctx, options = {}) {
       name: 'bili_notes.library',
       description:
         '在对话内管理已生成的知库笔记、快照与资料库维护；它调用面板 HTTP 相同的后端 dispatchAction（同一校验/存储/生命周期），不打开设置页、不用 CUA/截图/键鼠，也不用直连文件或 API。action 与 payload 要点：' +
-        '读取：bootstrap{}（与面板首屏相同的只读聚合状态；refresh 是同一动作的别名）；list_notes{filter?,collectionId?,includeBody?}（默认只回摘要：id/title/bvid/模板/时间/归属/导语前 200 字，不含正文、claims、证据；get_note 才读全文，确需完整列表才传 includeBody:true）；get_note{id}（返回 note、revision、editable）；list_assessments{status?,limit?}；list_note_versions{noteId}；list_note_trash{}；export_note{noteId,format?markdown|html,versionId?}；export_bundle{noteId,bundleId?}；get_snapshot{noteId?或bvid?,p?,capturedAt?,section?}；evidence_frame{noteId,claimId?或sec?}（只返回 framePath 等元数据，用宿主 read_image 查看 framePath）；video_ticket{noteId,v?}（本地原片只读临时播放票据）；list_collections{}；get_collection{id}；account_status{}；list_account_groups{}；list_account_local_assets{}。' +
+        '读取：bootstrap{}（Agent 侧返回精简只读状态 minimal:true，refresh 是同一动作的别名；面板界面自行读完整首屏）；list_notes{filter?,collectionId?,limit?,cursor?,includeBody?}（payload.filter 支持字符串 bvid（如 "BV1xx411c7mD"）或关键词，或对象 {bvid,query,templateId,collectionId}；默认只回摘要：id/title/bvid/模板/templateId/时间/归属/导语前 200 字并带 total/returned/limit/cursor/nextCursor/hasMore，limit 默认 50 上限 200，翻页把 nextCursor 原样传给 cursor；不含正文/claims/证据，全文用 get_note）；get_note{id,fields?}（payload.fields 支持 "meta"|"outline"|"claims"|"body" 的数组或单字符串做轻量投影，未传 fields 返回完整 note、revision、editable；投影也保留 revision 与 id）；list_assessments{status?,limit?}；list_note_versions{noteId}；list_note_trash{}；export_note{noteId,format?markdown|html,versionId?}；export_bundle{noteId,bundleId?}；get_snapshot{noteId?或bvid?,p?,capturedAt?,section?}；evidence_frame{noteId,claimId?或sec?}（只返回 framePath 等元数据，用宿主 read_image 查看 framePath）；video_ticket{noteId,v?}（本地原片只读临时播放票据）；list_collections{}；get_collection{id}；account_status{}；list_account_groups{}；list_account_local_assets{}。' +
         '编辑/生命周期：update_note_details{noteId,baseRevision,title?,personalNote?}（先用 get_note 取当前 revision 作 baseRevision）；trash_note{noteId,baseRevision}；restore_note_from_trash{trashId}；purge_note_from_trash{trashId}（永久删除）；restore_note_version{noteId,versionId}；reapply_template{noteId,templateId?}；import_bundle{path}；prune_snapshots{}（默认只预览，confirm:true 才真删）。后端要求确认的动作必须在顶层传 confirm:true（会注入 payload.confirm），并先向用户说明影响取得明确同意。' +
         '快照/同步/语音：refresh_snapshot{noteId,mode?full|video,includeVideo?}；sync_favorites{folderId?}；favorite_duplicates{}；reconcile_collections{}；speech_status{}；speech_prepare{providerId,downloadSource?}；speech_cancel{providerId}；speech_remove_model{providerId}。' +
         '整理/清理/调位：organize_favorites 先用 payload:{dryRun:true,policy:"ask"|"keep-one",keep?,targetByBvid?} 只读预览；真正执行须 payload:{dryRun:false,planId,policy,keep?,targetByBvid?} 且顶层 confirm:true，后端重新读账号、校验计划、走写授权/写闸/日志/回滚；remove_account_local_assets{mid,noteIds,collectionIds} 永久删除指定本地笔记与收藏夹，须顶层 confirm:true；update_workspace_location{path,name} 会移动整个数据根并编辑宿主插件配置，只在用户明确要求时传顶层 confirm:true，返回 reloading:true 后由宿主重载。' +
@@ -2714,7 +3166,7 @@ export function registerTools(ctx, options = {}) {
         type: 'object',
         properties: {
           action: { type: 'string', enum: [...LIBRARY_ACTIONS], description: '要执行的资料库动作，见工具说明。' },
-          payload: { type: 'object', additionalProperties: true, description: '该动作的输入对象；字段见工具说明或对应后端返回的 id/revision/trashId/versionId。' },
+          payload: { type: 'object', additionalProperties: true, description: '该动作的输入对象。list_notes 用 {filter?:字符串或{bvid,query}, limit?:1..200, cursor?:字符串, includeBody?}；get_note 用 {id, fields?:["meta"|"outline"|"claims"|"body"]}。其余字段见工具说明或后端返回的 id/revision/trashId/versionId。' },
           confirm: { type: 'boolean', description: '破坏/恢复/导入/永久清理/移动工作区动作必须显式 true；organize_favorites 真正执行（payload.dryRun:false）也需 true，只读预览不用。只应在用户明确同意后使用，会注入 payload.confirm。' },
         },
         required: ['action'],
@@ -2806,16 +3258,30 @@ export function registerTools(ctx, options = {}) {
     {
       name: 'bili_notes.settings',
       description:
-        '在对话内读取插件设置并修改获准的非模型配置；模型路由、思考强度、阶段启用开关、团队协作、备用策略及调用/重试预算只读，只有用户能在设置页修改；不要用 CUA、截图或键鼠操作设置页，也不要直接改配置文件。' +
-        'action:"get"（默认）返回 settings（当前插件配置）与 editorial：editorial.settings 是规范化后的评估/成文配置；editorial.catalog.providers[].models[] 列出宿主模型目录，reasoning.efforts 是该模型真实支持的推理等级、defaultEffort 是默认等级；editorial.capabilities.stages.assessment/synthesis 给出当前是否 available、实际 provider/model/reasoningEffort/effortSource 与失败时的 code/message（例如 EDITORIAL_EFFORT_UNSUPPORTED/EDITORIAL_MODEL_UNAVAILABLE）；跟随宿主时 effortSource:"host" 并继承宿主当前等级（宿主未选等级时 effortSource:"model-default" 且不传 reasoningEffort），自定义模型的显式等级 effortSource:"explicit"；editorial.templates 给出默认与生效提示词。' +
-        'action:"update" 需要 patch，只提交要改的字段，结构同 settings。Agent 可改非模型策略：reading、snapshot（hotCommentsLimit 1–100 等）、collections、transcript、versions、visual，以及 assessment.threshold/tier、模板提示词等按服务端白名单校验。仅用户设置页可改：assessment/synthesis 的 enabled、model、reasoningEffort、teamCollaboration，以及 editorial.runtime 的 concurrency 1–8、modelTimeoutRetries 0–4、validationRetries 0–3、retryBackoffMs、circuitBreakerThreshold/CooldownMs、fallbackEnabled（默认 false）、fallbackModels（最多 4 个，仅显式开启后生效）、maxModelCallsPerRun 1–32（默认 8）、maxModelCallsPerBatch 1–5000（默认 200）。Agent 传入这些字段会得到 MODEL_POLICY_USER_ONLY 且不保存；不得绕过。' +
+        '在对话内读取插件设置并修改获准的非模型配置；模型路由、思考强度、阶段启用开关、团队协作、备用策略及调用/重试预算只读，只有用户能在设置页修改；tier（editorial.synthesis.tier）与提示词（editorial.assessment.prompt / editorial.synthesis.prompt）属语义约束，Agent 修改前必须向用户说明影响并取得同意、传顶层 confirmSemanticChange:true 与 userIntent（≥6 字）。不要用 CUA、截图或键鼠操作设置页，也不要直接改配置文件。' +
+        'action:"get"（默认）精简返回 settings（当前插件配置）与 editorial.settings/editorial.capabilities（stages 含各阶段 available、实际 provider/model/reasoningEffort/effortSource、失败 code/message 与 templateHash/templateUsesDefault）；sections 可选 settings/editorial/catalog/templates/all 数组——传 ["catalog"] 时在 editorial.catalog.providers[].models[].reasoning.efforts 给出各模型真实支持的推理等级与 defaultEffort（只回 catalog 块），传 ["templates"] 回完整提示词模板文本，传 ["all"] 回旧版全量形状。跟随宿主时 effortSource:"host" 并继承宿主当前等级（宿主未选等级时 effortSource:"model-default" 且不传 reasoningEffort），自定义模型的显式等级 effortSource:"explicit"。' +
+        'action:"update" 需要 patch，只提交要改的字段，结构同 settings。Agent 可直接改的非模型策略白名单：reading、snapshot（hotCommentsLimit 1–100、videoBackupMode 等）、collections、transcript、versions、visual、assessment.threshold。语义约束字段 editorial.synthesis.tier、editorial.assessment.prompt、editorial.synthesis.prompt 需先向用户说明改动影响并取得明确同意，再传顶层 confirmSemanticChange:true 与 userIntent（用户原话或摘要 ≥6 字）才会保存（否则返回 SEMANTIC_SETTINGS_CONFIRM_REQUIRED 不保存并记审计）；放在 patch 内的确认字段无效。仅用户设置页可改：assessment/synthesis 的 enabled、model、reasoningEffort、teamCollaboration，以及 editorial.runtime 的 concurrency 1–8、modelTimeoutRetries 0–4、validationRetries 0–3、retryBackoffMs、circuitBreakerThreshold/CooldownMs、fallbackEnabled（默认 false）、fallbackModels（最多 4 个，仅显式开启后生效）、maxModelCallsPerRun 1–32（默认 8）、maxModelCallsPerBatch 1–5000（默认 200）。Agent 传入这些字段会得到 MODEL_POLICY_USER_ONLY 且不保存；不得绕过。' +
         '模型解析规则：provider/model 为 null 即“跟随宿主”，评估与成文都直接沿用宿主当前模型与思考等级；此时保存的 reasoningEffort 会被忽略，历史默认 low 不会发送到宿主模型，也不会造成等级不兼容。选择自定义模型后 reasoningEffort 才作为显式等级按宿主目录校验，不支持会返回 INVALID_EDITORIAL_MODEL_PROFILE 及可用等级，不会悄悄降级。action:"update" 成功默认只返回 persisted、changed（本次改动的字段路径）与 updatedAt，不再回显整份设置；需要完整配置或模型能力请另调 action:"get"，确需本次同时回显才传 includeSettings:true。仅非模型策略字段可在用户要求时最小修改并如实告知；模型策略只读，不存在“修复兼容错误”的自行改模型例外。模型不可用、额度不足或宿主不能保存时如实返回错误，等用户在设置页决定，不要假装成功。',
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['get', 'update'], description: 'get 读取当前设置与模型能力（默认）；update 校验并保存 patch。' },
-          patch: { type: 'object', additionalProperties: true, description: 'update 时要改的设置；只含目标字段，例如 {"editorial":{"synthesis":{"model":{"reasoningEffort":"high"}}}}。' },
-          includeSettings: { type: 'boolean', description: '仅 update 用：默认 false，只回 changed 摘要；true 才在回执中附带完整 settings 与 editorial（约数十 KB，通常不需要）。' },
+          action: { type: 'string', enum: ['get', 'update'], description: 'get 读取设置与模型能力（默认精简）；update 校验并保存 patch。' },
+          patch: { type: 'object', additionalProperties: true, description: 'update 时要改的设置；只含目标字段，例如 {"editorial":{"assessment":{"threshold":65}}}。不要把 confirmSemanticChange/userIntent 放进 patch。' },
+          includeSettings: { type: 'boolean', description: '仅 update 用：默认 false，只回 changed 摘要；true 才在回执中附带 settings 与不含目录/提示词全文的精简 editorial。' },
+          sections: {
+            type: 'array',
+            minItems: 1,
+            items: { type: 'string', enum: ['settings', 'editorial', 'catalog', 'templates', 'all'] },
+            description: '仅 get 用：要返回的设置块数组。默认 ["settings","editorial"]（精简，不含模型目录与提示词全文）；传 ["catalog"] 只回模型目录（含推理等级 efforts），["templates"] 只回提示词全文，["all"] 回全量。',
+          },
+          confirmSemanticChange: {
+            type: 'boolean',
+            description: '仅 update 用：仅在用户明确同意修改 tier 或提示词时传 true，且必须同时传顶层 userIntent。放在 patch 内无效。',
+          },
+          userIntent: {
+            type: 'string',
+            description: '仅 update 用：用户要求改 tier/提示词的原话或意图摘要（至少 6 个字，最多记录前 500 字到审计日志）。',
+          },
         },
         additionalProperties: false,
       },

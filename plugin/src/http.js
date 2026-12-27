@@ -351,6 +351,75 @@ function fail(code, message, status = 200) {
   throw new ApiError(code, message, status)
 }
 
+export const NOTE_FIELD_GROUPS = Object.freeze(['meta', 'outline', 'claims', 'body'])
+
+const NOTE_META_PROJECTION_KEYS = Object.freeze([
+  'id', 'title', 'titleSource', 'overview', 'template', 'templateId', 'templateVersion',
+  'source', 'createdAt', 'updatedAt', 'demo', 'collectionIds',
+])
+
+const NOTE_BODY_PROJECTION_KEYS = Object.freeze([
+  'title', 'templateData', 'overview', 'body', 'anchors', 'references', 'divergence',
+  'sources', 'citationIndex', 'pending',
+])
+
+function pickPresentFields(source, keys) {
+  const out = {}
+  for (const key of keys) {
+    if (source && source[key] !== undefined) out[key] = source[key]
+  }
+  return out
+}
+
+function parseNoteFieldGroups(rawFields) {
+  const list = typeof rawFields === 'string' ? [rawFields] : rawFields
+  if (!Array.isArray(list) || list.length === 0) {
+    fail('INVALID_NOTE_FIELDS', `fields 必须是非空数组或单个字符串，合法值：${NOTE_FIELD_GROUPS.join(', ')}`, 400)
+  }
+  const groups = []
+  for (const item of list) {
+    if (typeof item !== 'string' || !NOTE_FIELD_GROUPS.includes(item)) {
+      fail('INVALID_NOTE_FIELDS', `未知 fields 值：${String(item)}；合法值：${NOTE_FIELD_GROUPS.join(', ')}`, 400)
+    }
+    if (!groups.includes(item)) groups.push(item)
+  }
+  return groups
+}
+
+/**
+ * D3 projection for Agent `get_note`. Always keeps `id`; `outline` carries the
+ * full `templateData` plus slim `{id, text, unresolved}` claim rows so evidence
+ * payloads (`anchors`/`references`/claim evidence) stay out of skeleton reads.
+ */
+function projectNoteForGroups(note, groups) {
+  const projected = { id: note?.id }
+  const has = (group) => groups.includes(group)
+  if (has('meta') || has('outline')) {
+    Object.assign(projected, pickPresentFields(note, NOTE_META_PROJECTION_KEYS))
+    projected.claimCount = Array.isArray(note?.claims) ? note.claims.length : (note?.claimCount ?? 0)
+    projected.anchorCount = Array.isArray(note?.anchors) ? note.anchors.length : (note?.anchorCount ?? 0)
+    projected.referenceCount = Array.isArray(note?.references) ? note.references.length : (note?.referenceCount ?? 0)
+  }
+  if (has('outline')) {
+    if (note?.templateData !== undefined) projected.templateData = note.templateData
+    projected.claims = (Array.isArray(note?.claims) ? note.claims : []).map((claim) => ({
+      id: typeof claim?.id === 'string' ? claim.id : '',
+      text: typeof claim?.text === 'string' ? claim.text : '',
+      unresolved: claim?.unresolved === true,
+    }))
+  }
+  if (has('claims')) {
+    projected.id = note?.id
+    if (note?.title !== undefined) projected.title = note.title
+    projected.claims = Array.isArray(note?.claims) ? note.claims : []
+    if (note?.divergence !== undefined) projected.divergence = note.divergence
+  }
+  if (has('body')) {
+    Object.assign(projected, pickPresentFields(note, NOTE_BODY_PROJECTION_KEYS))
+  }
+  return projected
+}
+
 /**
  * Parse one HTTP byte-range header for a non-empty file.
  *
@@ -1183,6 +1252,163 @@ export function createApiHandler(options = {}) {
     }
   }
 
+  /**
+   * D6 minimal bootstrap for Agent reads: summary counts, 30-note preview, slim
+   * collection/template rows and watch selection only. Never mirrors collection
+   * directories and never opens individual note files.
+   */
+  async function buildAgentBootstrap() {
+    try {
+      if (typeof store.ensure === 'function') store.ensure()
+    } catch (cause) {
+      fail(
+        typeof cause?.code === 'string' ? cause.code : 'LAYOUT_UNAVAILABLE',
+        messageOf(cause),
+      )
+    }
+    let notes
+    try {
+      notes = store.listNotes()
+    } catch (cause) {
+      fail(
+        typeof cause?.code === 'string' ? cause.code : 'KB_READ_FAILED',
+        messageOf(cause),
+      )
+    }
+    const allNotes = Array.isArray(notes) ? notes : []
+    const totalNotes = allNotes.length
+    const warnings = []
+
+    let rawCollections = []
+    let collectionsComplete = true
+    try {
+      if (typeof store.listCollections === 'function') rawCollections = store.listCollections()
+      else {
+        collectionsComplete = false
+        warnings.push('COLLECTIONS_UNAVAILABLE')
+      }
+      if (Array.isArray(rawCollections)) {
+        rawCollections = rawCollections.filter(collectionVisibleForActiveAccount)
+      } else {
+        rawCollections = []
+        collectionsComplete = false
+        warnings.push('COLLECTIONS_READ_FAILED')
+      }
+    } catch (cause) {
+      rawCollections = []
+      collectionsComplete = false
+      warnings.push(typeof cause?.code === 'string' ? cause.code : 'COLLECTIONS_READ_FAILED')
+    }
+
+    let agentWatch = null
+    if (watch && typeof watch.getStatus === 'function') {
+      try {
+        const ws = watch.getStatus({ selectionOnly: true }) ?? {}
+        agentWatch = {
+          ok: ws.ok !== false,
+          enabled: ws.enabled === true,
+          running: ws.running === true,
+          nextRunAt: ws.nextRunAt ?? null,
+          lastCycleAt: ws.lastCycleAt ?? null,
+          selection: ws.selection ?? null,
+        }
+      } catch {
+        warnings.push('WATCH_STATUS_FAILED')
+      }
+    } else {
+      warnings.push('WATCH_UNAVAILABLE')
+    }
+
+    const selectedSourceIds = new Set(
+      (Array.isArray(agentWatch?.selection?.selected) ? agentWatch.selection.selected : [])
+        .map((row) => String(row?.sourceId ?? '')),
+    )
+    const slimCollections = rawCollections.map((row) => {
+      const sourceIdKey = String(row?.sourceId ?? '')
+      return {
+        id: row?.id ?? null,
+        sourceId: row?.sourceId ?? null,
+        title: row?.title ?? '',
+        name: typeof row?.name === 'string' ? row.name : (row?.title ?? ''),
+        entryCount: Number.isInteger(row?.counts?.entries)
+          ? row.counts.entries
+          : (Array.isArray(row?.entries) ? row.entries.length : 0),
+        autoNote: typeof row?.autoNote === 'boolean' ? row.autoNote : null,
+        selected: typeof row?.selected === 'boolean'
+          ? row.selected
+          : (selectedSourceIds.size > 0 ? selectedSourceIds.has(sourceIdKey) : null),
+      }
+    })
+
+    let slimTemplates = []
+    let templateWarnings = []
+    try {
+      const listed = templateApi.listTemplates(paths)
+      const rows = Array.isArray(listed?.templates) ? listed.templates : []
+      slimTemplates = rows.map((row) => ({
+        id: row?.id ?? null,
+        name: row?.name ?? '',
+        kind: row?.kind ?? null,
+        version: row?.version ?? null,
+        builtin: row?.builtin === true,
+      }))
+      if (Array.isArray(listed?.errors) && listed.errors.length > 0) {
+        templateWarnings = listed.errors.map((error) => `TEMPLATE_${error?.code ?? 'INVALID'}`)
+      }
+    } catch (cause) {
+      templateWarnings = [typeof cause?.code === 'string' ? cause.code : 'TEMPLATES_READ_FAILED']
+    }
+
+    let snapshotTotals = {}
+    try {
+      const summary = snapshotApi.summarizeSnapshots(paths)
+      const sources = [summary?.totals, summary?.counts]
+      for (const source of sources) {
+        if (!isPlainObject(source)) continue
+        for (const [key, value] of Object.entries(source)) {
+          if (typeof value === 'number' && Number.isFinite(value)) snapshotTotals[key] = value
+        }
+      }
+    } catch (cause) {
+      warnings.push('SNAPSHOTS_SUMMARY_FAILED')
+    }
+
+    const kb = safeJsonRead(paths.kbFile)
+    const updatedAt =
+      kb.ok && isPlainObject(kb.data) && typeof kb.data.updatedAt === 'string'
+        ? kb.data.updatedAt
+        : null
+
+    return {
+      ok: true,
+      minimal: true,
+      mode: orchestrator.mode ?? null,
+      updatedAt,
+      counts: {
+        notes: totalNotes,
+        collections: slimCollections.length,
+        templates: slimTemplates.length,
+      },
+      notes: allNotes.slice(0, 30).map((row) => ({
+        id: row?.id ?? null,
+        title: row?.title ?? '',
+        bvid: row?.source?.bvid ?? row?.bvid ?? '',
+        templateId: row?.templateId ?? null,
+        template: row?.template ?? null,
+        updatedAt: row?.updatedAt ?? null,
+      })),
+      notesTruncated: totalNotes > 30,
+      collections: slimCollections,
+      collectionsComplete,
+      templates: slimTemplates,
+      settings: describeSettings(config),
+      watch: agentWatch,
+      snapshotTotals,
+      warnings: [...warnings, ...templateWarnings],
+      hint: 'Agent 精简 bootstrap；完整面板首屏由界面 bootstrap 提供。查单篇用 library get_note（可带 fields），查更多笔记用 list_notes 的 filter/limit/cursor。',
+    }
+  }
+
   let depsCache = null
   async function probeDepsCached() {
     const cachedAt = depsCache ? depsCache.at : 0
@@ -1207,7 +1433,7 @@ export function createApiHandler(options = {}) {
     switch (action) {
       case 'bootstrap':
       case 'refresh':
-        return buildBootstrap()
+        return payload?.agentView === true ? buildAgentBootstrap() : buildBootstrap()
 
       case 'get_ai_settings': {
         const runtimeCtx = injectedEditorialCtx ?? options.ctx ?? {}
@@ -1273,23 +1499,74 @@ export function createApiHandler(options = {}) {
           const code = result?.code === 'NOTE_NOT_FOUND' ? 'NOT_FOUND' : result?.code ?? 'NOTE_READ_FAILED'
           fail(code, result?.message ?? '笔记读取失败')
         }
-        if (noteLifecycle && typeof noteLifecycle.editableView === 'function') {
-          return {
-            note: result.note,
-            noteFile: noteRelativeFileOf(id),
-            revision: noteContentHash(result.note),
-            editable: noteLifecycle.editableView(result.note),
-          }
-        }
-        return { note: result.note, noteFile: noteRelativeFileOf(id) }
+        const base = noteLifecycle && typeof noteLifecycle.editableView === 'function'
+          ? {
+              note: result.note,
+              noteFile: noteRelativeFileOf(id),
+              revision: noteContentHash(result.note),
+              editable: noteLifecycle.editableView(result.note),
+            }
+          : { note: result.note, noteFile: noteRelativeFileOf(id) }
+        if (payload.fields === undefined) return base
+        const groups = parseNoteFieldGroups(payload.fields)
+        return { ...base, note: projectNoteForGroups(result.note, groups), fields: groups }
       }
 
       case 'list_notes': {
-        const filter = isPlainObject(payload.filter) ? payload.filter : {}
+        let filter = {}
+        if (typeof payload.filter === 'string') {
+          const text = payload.filter.trim()
+          if (text) filter = /^BV[0-9A-Za-z]{10}$/.test(text) ? { bvid: text } : { query: text }
+        } else if (isPlainObject(payload.filter)) {
+          filter = { ...payload.filter }
+        }
         if (typeof payload.collectionId === 'string' && payload.collectionId) {
           filter.collectionId = payload.collectionId
         }
-        return { notes: store.listNotes(filter) }
+        if (typeof payload.bvid === 'string' && payload.bvid.trim()) {
+          filter.bvid = payload.bvid.trim()
+        }
+        if (payload.agentView !== true) {
+          return { notes: store.listNotes(filter) }
+        }
+        let limitRaw
+        if (payload.limit !== undefined) {
+          if (!Number.isInteger(payload.limit)) {
+            fail('INVALID_LIMIT', 'limit 必须是整数（夹逼到 1-200）', 400)
+          }
+          limitRaw = payload.limit
+        } else if (filter.limit !== undefined) {
+          if (!Number.isInteger(filter.limit)) {
+            fail('INVALID_LIMIT', 'filter.limit 必须是整数（夹逼到 1-200）', 400)
+          }
+          limitRaw = filter.limit
+        }
+        const limit = limitRaw === undefined ? 50 : Math.min(200, Math.max(1, limitRaw))
+        let offset = 0
+        if (payload.cursor !== undefined && payload.cursor !== '') {
+          if (typeof payload.cursor !== 'string' || !/^\d+$/.test(payload.cursor)) {
+            fail('INVALID_CURSOR', 'cursor 必须是非负十进制整数字符串偏移量', 400)
+          }
+          offset = Number(payload.cursor)
+          if (!Number.isSafeInteger(offset)) {
+            fail('INVALID_CURSOR', 'cursor 超出安全整数范围', 400)
+          }
+        }
+        const all = store.listNotes({ ...filter, limit: undefined })
+        const list = Array.isArray(all) ? all : []
+        if (offset > list.length) offset = list.length
+        const page = list.slice(offset, offset + limit)
+        const nextOffset = offset + page.length
+        const hasMore = nextOffset < list.length
+        return {
+          ok: true,
+          notes: page,
+          total: list.length,
+          limit,
+          cursor: String(offset),
+          nextCursor: hasMore ? String(nextOffset) : null,
+          hasMore,
+        }
       }
 
       case 'list_assessments': {

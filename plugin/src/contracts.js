@@ -808,6 +808,7 @@ export function toNoteSummary(note) {
     id: typeof note?.id === 'string' ? note.id : '',
     title: typeof note?.title === 'string' ? note.title : '',
     template: typeof note?.template === 'string' ? note.template : 'generic',
+    templateId: typeof note?.templateId === 'string' && note.templateId ? note.templateId : null,
     createdAt: typeof note?.createdAt === 'string' ? note.createdAt : null,
     updatedAt: typeof note?.updatedAt === 'string' ? note.updatedAt : null,
     manualTitle: note?.titleSource === 'manual' && typeof manualEdit.titleEditedAt === 'string',

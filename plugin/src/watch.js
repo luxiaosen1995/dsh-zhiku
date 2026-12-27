@@ -41,6 +41,8 @@ export const WATCH_RETRY_DELAYS_MS = Object.freeze([
   24 * 60 * 60 * 1000,
 ])
 export const WATCH_CATCH_UP_DELAY_MS = 5000
+/** Minimum gap between intermediate watch-state.json writes inside runCycle. */
+export const WATCH_STATE_FLUSH_INTERVAL_MS = 300
 export const COLLECTIONS_SETTINGS_DEFAULTS = Object.freeze({
   reconcileOnCycle: true,
   syncMaxAgeMinutes: 30,
@@ -986,6 +988,35 @@ export function watchSelectionSummary(rules, folders) {
 }
 
 /**
+ * Aggregate watch skip rows into `{ total, byReason }`. Pure; missing or blank
+ * reasons fall back to `'UNKNOWN'`. Keys are inserted in deterministic order:
+ * count descending, then codepoint-ascending reason for ties.
+ */
+export function summarizeWatchSkips(skips) {
+  const rows = Array.isArray(skips) ? skips : []
+  const counts = new Map()
+  for (const row of rows) {
+    const reason =
+      row && typeof row.reason === 'string' && row.reason.trim()
+        ? row.reason.trim()
+        : 'UNKNOWN'
+    counts.set(reason, (counts.get(reason) ?? 0) + 1)
+  }
+  const ordered = [...counts.entries()].sort((a, b) =>
+    b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  const byReason = {}
+  for (const [reason, count] of ordered) {
+    Object.defineProperty(byReason, reason, {
+      value: count,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
+  }
+  return { total: rows.length, byReason }
+}
+
+/**
  * Retry gate for one recorded failure.
  *
  * A recorded failure blocks a retry only while nextRetryAt is a real future
@@ -1239,6 +1270,9 @@ export function createWatch(options = {}) {
   let running = false
   let activeKind = null
   let pendingAuto = false
+  let inRunCycle = false
+  let runCycleDryRun = false
+  let lastStateWriteAt = 0
   let timer = null
   let catchUpAt = null
   // Server-side cooldown (epoch ms) written by a stop; it only ever delays a run.
@@ -1306,9 +1340,19 @@ export function createWatch(options = {}) {
     safeJsonWrite(paths.watchRulesFile, rules)
   }
 
-  function writeStateFile() {
+  function writeStateFile({ force = false } = {}) {
     if (disposed) return
+    if (inRunCycle) {
+      // dryRun never persists polling state, even when a helper asks to write.
+      if (runCycleDryRun) return
+      const nowMs = Date.now()
+      if (!force && nowMs - lastStateWriteAt < WATCH_STATE_FLUSH_INTERVAL_MS) return
+      safeJsonWrite(paths.watchStateFile, state)
+      lastStateWriteAt = nowMs
+      return
+    }
     safeJsonWrite(paths.watchStateFile, state)
+    lastStateWriteAt = Date.now()
   }
 
   function loadRules() {
@@ -1510,7 +1554,7 @@ export function createWatch(options = {}) {
     if (running) {
       pendingAuto = true
       try {
-        writeStateFile()
+        writeStateFile({ force: true })
       } catch (cause) {
         warn(`watch: state write failed while coalescing tick (${messageOf(cause)})`)
       }
@@ -1763,7 +1807,7 @@ export function createWatch(options = {}) {
     return folderRowsView().rows
   }
 
-  function getStatus() {
+  function getStatus(options = {}) {
     if (!started && !running) {
       rules = readRulesFile()
       state = readStateFile()
@@ -1778,7 +1822,7 @@ export function createWatch(options = {}) {
     const selection = watchSelectionSummary(rules, visibleFolders)
     selection.complete = view.ok === true
     if (!view.ok) selection.warning = view.warning
-    return {
+    const status = {
       ok: true,
       enabled: autoEnabled(),
       autoRun: autoEnabled(),
@@ -1797,6 +1841,17 @@ export function createWatch(options = {}) {
       folders: visibleFolders,
       selection,
     }
+    if (options && options.selectionOnly === true) {
+      const {
+        migrationNotice: _migrationNotice,
+        autoGridAt: _autoGridAt,
+        rules: _rules,
+        folders: _folders,
+        ...light
+      } = status
+      return light
+    }
+    return status
   }
 
   async function listFolders({ refresh = false } = {}) {
@@ -2166,6 +2221,8 @@ export function createWatch(options = {}) {
       warnings.push('dryRun 带了 refresh：会读一次收藏夹，但不会写任何本地文件')
     }
 
+    inRunCycle = true
+    runCycleDryRun = dryRun
     try {
       for (const folder of selection.folders) {
         if (stoppedBy) break
@@ -2505,8 +2562,17 @@ export function createWatch(options = {}) {
         if (!dryRun) writeStateFile()
       }
     } finally {
+      inRunCycle = false
+      runCycleDryRun = false
       running = false
       activeKind = null
+      if (!dryRun) {
+        try {
+          writeStateFile({ force: true })
+        } catch (cause) {
+          warn(`watch: batch state flush failed (${messageOf(cause)})`)
+        }
+      }
     }
 
     const finishedAt = isoOf(nowDate())

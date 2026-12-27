@@ -365,8 +365,54 @@ function causeText(cause) {
   return (code ? code + ': ' : '') + redactSecrets(raw.replace(/\s+/g, ' ')).slice(0, 240)
 }
 
-/** Read the host's registered providers, advertised models and effort lists. */
-export async function discoverEditorialModels(ctx, { signal } = {}) {
+let modelCatalogCache = new WeakMap()
+
+function catalogCacheTtlMs(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return 30000
+  return Math.min(120000, Math.max(1000, Math.floor(n)))
+}
+
+/** Clear all cached host model catalogs (test isolation / forced invalidation). */
+export function clearEditorialModelCatalogCache() {
+  modelCatalogCache = new WeakMap()
+}
+
+/**
+ * Read the host's registered providers, advertised models and effort lists.
+ * Options: { signal, cache = false, cacheTtlMs = 30000 (clamped 1000–120000), forceRefresh = false, now? }.
+ * Caching is opt-in and keyed by the exact `ctx.llm` object reference (WeakMap),
+ * so different host contexts never share catalogs. Concurrent callers share the
+ * same in-flight promise; only `ok !== false` results stay cached.
+ */
+export async function discoverEditorialModels(ctx, options = {}) {
+  const opts = isPlainObject(options) ? options : {}
+  const { signal, cache = false, forceRefresh = false } = opts
+  const llm = ctx?.llm
+  const canCache = cache === true && llm !== null && (typeof llm === 'object' || typeof llm === 'function')
+  if (!canCache) return loadEditorialModelsCatalog(ctx, signal)
+
+  const nowMs = typeof opts.now === 'function'
+    ? (() => { const t = Number(opts.now()); return Number.isFinite(t) ? t : Date.now() })()
+    : Date.now()
+  const cached = modelCatalogCache.get(llm)
+  if (forceRefresh !== true && cached && nowMs - cached.atMs < cached.ttlMs) return cached.promise
+
+  const promise = loadEditorialModelsCatalog(ctx, signal)
+  const entry = { atMs: nowMs, ttlMs: catalogCacheTtlMs(opts.cacheTtlMs), promise }
+  modelCatalogCache.set(llm, entry)
+  promise.then((value) => {
+    // Never cache failed catalogs (`ok: false`): retry immediately next time.
+    if (!value || value.ok === false) {
+      if (modelCatalogCache.get(llm) === entry) modelCatalogCache.delete(llm)
+    }
+  }, () => {
+    if (modelCatalogCache.get(llm) === entry) modelCatalogCache.delete(llm)
+  })
+  return promise
+}
+
+async function loadEditorialModelsCatalog(ctx, signal) {
   const llm = ctx?.llm
   const defaultSelection = hostDefaultSelection(ctx)
   if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') {
@@ -625,10 +671,26 @@ export function editorialProfileCacheFingerprint(legacyFingerprint, profiles = {
   }))
 }
 
-/** One async view for the settings UI: normalised config, catalog, stages, templates. */
-export async function editorialRuntimeInfo(ctx, config = {}, { signal } = {}) {
+/**
+ * One async view for the settings UI: normalised config, catalog, stages, templates.
+ * Options: { signal, includeCatalog = true, includeTemplates = true, cacheCatalog = true }.
+ * Defaults return the exact full structure; omitting catalog/templates replaces
+ * only the bulky payloads with compact placeholders while keeping settings and
+ * capabilities (including stage templateHash / templateUsesDefault) complete.
+ */
+export async function editorialRuntimeInfo(ctx, config = {}, options = {}) {
+  const opts = isPlainObject(options) ? options : {}
+  const { signal, includeCatalog = true, includeTemplates = true, cacheCatalog = true } = opts
   const settings = normalizeEditorialSettings(config)
-  const catalog = await discoverEditorialModels(ctx, { signal })
+  const wantCatalog = includeCatalog !== false
+  const wantTemplates = includeTemplates !== false
+  const catalog = wantCatalog
+    ? await discoverEditorialModels(ctx, { signal, cache: cacheCatalog === true })
+    : { ok: true, omitted: true, providers: [], note: '模型目录已省略（sections 未包含 catalog）；传 sections:["catalog"] 按需读取。' }
+  const templateView = (stage) => {
+    const t = editorialTemplatesOf(settings, stage)
+    return wantTemplates ? t : { system: null, user: null, hash: t.hash, usesDefault: t.usesDefault }
+  }
   const stages = {}
   const team = editorialTeamCapability(ctx)
   for (const stage of EDITORIAL_STAGES) {
@@ -670,7 +732,9 @@ export async function editorialRuntimeInfo(ctx, config = {}, { signal } = {}) {
   return {
     settings,
     catalog,
-    templates: { defaults: editorialTemplateDefaults(), effective: { assessment: editorialTemplatesOf(settings, 'assessment'), synthesis: editorialTemplatesOf(settings, 'synthesis') } },
+    templates: wantTemplates
+      ? { defaults: editorialTemplateDefaults(), effective: { assessment: templateView('assessment'), synthesis: templateView('synthesis') } }
+      : { omitted: true, defaults: null, effective: { assessment: templateView('assessment'), synthesis: templateView('synthesis') } },
     capabilities: {
       model: { available: defaultAvailable, provider: hostDefault?.provider ?? null, model: hostDefault?.model ?? null },
       web: { available: defaultAvailable, mode: 'model-builtin' },

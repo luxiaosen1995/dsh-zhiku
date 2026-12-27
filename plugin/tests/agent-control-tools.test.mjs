@@ -91,7 +91,10 @@ test('bili_notes.settings get proves host-follow inherits host effort (ignoring 
   assert.equal(stage.fallbackFrom, undefined)
   assert.equal(stage.fallbackCode, undefined)
   assert.equal(got.editorial.settings.synthesis.model.reasoningEffort, 'low', 'the legacy saved low is still reported as config, but it is not sent while following the host')
-  const model = got.editorial.catalog.providers[0].models[0]
+  assert.equal(got.editorial.catalog, undefined, 'settings.get defaults to compact view without model catalog')
+  const withCatalog = await h.run('bili_notes.settings', { action: 'get', sections: ['catalog'] })
+  assert.equal(withCatalog.ok, true)
+  const model = withCatalog.editorial.catalog.providers[0].models[0]
   assert.deepEqual(model.reasoning.efforts.map((row) => row.id), ['high', 'xhigh', 'max'])
   assert.equal(model.reasoning.defaultEffort, 'high')
 
@@ -132,12 +135,19 @@ test('bili_notes.settings get proves host-follow inherits host effort (ignoring 
   assert.equal(invalidRange.error.code, 'INVALID_HOT_COMMENTS_LIMIT')
   assert.equal(saves, 0)
 
+  const promptPatch = {
+    reading: { receiptDefaultOpen: false },
+    editorial: { assessment: { threshold: 70 }, synthesis: { prompt: { user: '非模型提示词 {{evidenceJson}}' } } },
+  }
+  const unconfirmed = await h.run('bili_notes.settings', { action: 'update', patch: promptPatch })
+  assert.equal(unconfirmed.ok, false, 'E5: prompt change without user confirmation must be rejected')
+  assert.equal(unconfirmed.error.code, 'SEMANTIC_SETTINGS_CONFIRM_REQUIRED')
+  assert.equal(saves, 0, 'rejected semantic prompt patch saves nothing')
   const updated = await h.run('bili_notes.settings', {
     action: 'update',
-    patch: {
-      reading: { receiptDefaultOpen: false },
-      editorial: { assessment: { threshold: 70 }, synthesis: { prompt: { user: '非模型提示词 {{evidenceJson}}' } } },
-    },
+    patch: promptPatch,
+    confirmSemanticChange: true,
+    userIntent: '用户明确同意更新成文提示词模板',
   })
  assert.equal(updated.ok, true, JSON.stringify(updated))
  assert.equal(saves, 1)
