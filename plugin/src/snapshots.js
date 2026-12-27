@@ -24,6 +24,7 @@ import {
   hashObject,
   safeJsonRead,
   sha256,
+  sha256Hex,
   writeFileAtomic,
 } from './contracts.js'
 import {
@@ -36,6 +37,7 @@ import {
 } from './paths.js'
 
 export const SNAPSHOT_SCHEMA_VERSION = 2
+export const SNAPSHOT_HASH_VERSION = 2
 export const HOT_COMMENTS_LIMIT = 100
 /** Upper bound for one HTML snapshot served to the paper-shell sandbox iframe. */
 export const SNAPSHOT_HTML_MAX_BYTES = 8 * 1024 * 1024
@@ -411,6 +413,110 @@ function normalizeVideoBackupForBuild(input, files) {
   return record
 }
 
+function bareSha256Hex(value) {
+  if (typeof value !== 'string') return null
+  const hex = value.startsWith('sha256:') ? value.slice(7) : value
+  return /^[0-9a-f]{64}$/i.test(hex) ? hex.toLowerCase() : null
+}
+
+function metaEssentialOf(metaDoc) {
+  const doc = isPlainObject(metaDoc) ? metaDoc : {}
+  const video = isPlainObject(doc.video) ? doc.video : {}
+  const pickString = (key) => {
+    if (typeof doc[key] === 'string' && doc[key]) return doc[key]
+    if (typeof video[key] === 'string' && video[key]) return video[key]
+    return null
+  }
+  const rawDuration =
+    doc.durationSec !== undefined && doc.durationSec !== null ? doc.durationSec : video.durationSec
+  const duration = Number(rawDuration)
+  return {
+    title: pickString('title'),
+    owner: pickString('owner'),
+    durationSec:
+      rawDuration !== null && rawDuration !== '' && Number.isFinite(duration) ? duration : null,
+    url: pickString('url'),
+  }
+}
+
+function subtitlesEssentialOf(subtitlesDoc) {
+  if (!isPlainObject(subtitlesDoc)) return null
+  return {
+    provenance:
+      typeof subtitlesDoc.provenance === 'string' && subtitlesDoc.provenance
+        ? subtitlesDoc.provenance
+        : null,
+    lines: Array.isArray(subtitlesDoc.lines) ? subtitlesDoc.lines : [],
+  }
+}
+
+function hotCommentsEssentialOf(hotCommentsDoc) {
+  if (Array.isArray(hotCommentsDoc)) return hotCommentsDoc
+  if (isPlainObject(hotCommentsDoc) && Array.isArray(hotCommentsDoc.items)) return hotCommentsDoc.items
+  return null
+}
+
+/**
+ * Normalized semantic content hash (hashVersion 2).
+ * Excludes volatile fields (`capturedAt`, `fetchedAt`, `htmlSecurity`, likes) and
+ * raw `page.html` bytes; video contributes only its sha256 when status is ok.
+ */
+export function computeNormalizedContentHashV2({
+  bvid,
+  p = 1,
+  subtitlesDoc = null,
+  hotCommentsDoc = null,
+  danmakuSha256 = null,
+  videoSha256 = null,
+  metaDoc = null,
+  hashSeed = null,
+} = {}) {
+  return hashObject({
+    hashVersion: SNAPSHOT_HASH_VERSION,
+    bvid: bvid ?? null,
+    p,
+    subtitles: subtitlesEssentialOf(subtitlesDoc),
+    hotComments: hotCommentsEssentialOf(hotCommentsDoc),
+    danmakuSha256: bareSha256Hex(danmakuSha256),
+    videoSha256: bareSha256Hex(videoSha256),
+    meta: metaEssentialOf(metaDoc),
+    ...(hashSeed !== undefined && hashSeed !== null ? { hashSeed } : {}),
+  })
+}
+
+/** Shared normalization for lightweight capture probe comments (both sides). */
+export function normalizeProbeHotItems(items) {
+  if (!Array.isArray(items)) return []
+  return items.slice(0, HOT_COMMENTS_LIMIT).map((item) => {
+    const replies = Array.isArray(item?.replies) ? item.replies : []
+    return {
+      rpid: item?.rpid === undefined || item?.rpid === null ? null : String(item.rpid),
+      text: String(item?.text ?? ''),
+      replies: replies.map((reply) =>
+        typeof reply === 'string' ? reply : String(reply?.text ?? ''),
+      ),
+    }
+  })
+}
+
+/**
+ * Lightweight probe hash: subtitle lines as-is + comment {rpid,text,replies}
+ * (ignores like counts and reply counters that jitter between fetches).
+ */
+export function computeCaptureProbeHash({
+  bvid,
+  p = 1,
+  subtitlesLines = [],
+  hotCommentItems = [],
+} = {}) {
+  return hashObject({
+    bvid,
+    p,
+    subtitles: Array.isArray(subtitlesLines) ? subtitlesLines : [],
+    hotComments: normalizeProbeHotItems(hotCommentItems),
+  })
+}
+
 /**
  * Normalize a snapshot manifest. Throws SnapshotError on invalid input.
  *
@@ -505,25 +611,72 @@ export function buildManifest(input = {}) {
     }
   }
 
+  if (input.hashVersion !== undefined && input.hashVersion !== 1 && input.hashVersion !== SNAPSHOT_HASH_VERSION) {
+    throw new SnapshotError('INVALID_HASH_VERSION', `hashVersion must be 1 or ${SNAPSHOT_HASH_VERSION}`)
+  }
+  if (
+    input.probeHash !== undefined &&
+    input.probeHash !== null &&
+    (typeof input.probeHash !== 'string' || !SHA256_RE.test(input.probeHash))
+  ) {
+    throw new SnapshotError('INVALID_PROBE_HASH', 'probeHash must be sha256:<64 hex>')
+  }
+  const hashVersion = input.hashVersion === 1 ? 1 : SNAPSHOT_HASH_VERSION
   const normalizedVideo = normalizeVideoBackupForBuild(videoBackup, normalizedFiles)
   const metaBlock = isPlainObject(meta) ? cloneJsonSafe(meta) : undefined
-  const contentHash = hashObject({
-    schemaVersion: SNAPSHOT_SCHEMA_VERSION,
-    bvid,
-    p,
-    capturedAt,
-    files: normalizedFiles,
-    counts: normalizedCounts,
-    videoBackup: normalizedVideo,
-    ...(metaBlock !== undefined ? { meta: metaBlock } : {}),
-    ...(hashSeed !== undefined && hashSeed !== null ? { hashSeed } : {}),
-  })
+  let contentHash
+  if (hashVersion === 1) {
+    contentHash = hashObject({
+      schemaVersion: SNAPSHOT_SCHEMA_VERSION,
+      bvid,
+      p,
+      capturedAt,
+      files: normalizedFiles,
+      counts: normalizedCounts,
+      videoBackup: normalizedVideo,
+      ...(metaBlock !== undefined ? { meta: metaBlock } : {}),
+      ...(hashSeed !== undefined && hashSeed !== null ? { hashSeed } : {}),
+    })
+  } else if (isPlainObject(input.contentHashInput)) {
+    contentHash = computeNormalizedContentHashV2({
+      bvid,
+      p,
+      ...input.contentHashInput,
+    })
+  } else {
+    // Pure fallback without disk reads (unit tests / callers passing only files):
+    // hashes the deterministic manifest file entries except volatile page.html,
+    // plus hasHtml, video status+sha and essential meta. Not mixed with the
+    // on-disk normalized media digest path used by writeSnapshotFiles.
+    const filesDigest = {}
+    for (const [name, entry] of Object.entries(normalizedFiles)) {
+      if (name === 'page.html') continue
+      filesDigest[name] = { bytes: entry.bytes, sha256: entry.sha256 }
+    }
+    contentHash = hashObject({
+      hashVersion: SNAPSHOT_HASH_VERSION,
+      bvid,
+      p,
+      files: filesDigest,
+      hasHtml: Boolean(normalizedFiles['page.html']),
+      videoBackup: {
+        status: normalizedVideo.status,
+        sha256: normalizedVideo.status === 'ok' ? normalizedVideo.sha256 : null,
+      },
+      meta: metaEssentialOf(metaBlock),
+      ...(hashSeed !== undefined && hashSeed !== null ? { hashSeed } : {}),
+    })
+  }
   const manifest = {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
     bvid,
     p,
     capturedAt,
     contentHash,
+    hashVersion,
+    ...(input.probeHash !== undefined && input.probeHash !== null
+      ? { probeHash: input.probeHash }
+      : {}),
     counts: normalizedCounts,
     files: normalizedFiles,
     complete,
@@ -561,6 +714,20 @@ export function validateManifest(manifest) {
   }
   if (typeof manifest.contentHash !== 'string' || !SHA256_RE.test(manifest.contentHash)) {
     push('MANIFEST_CONTENT_HASH', 'contentHash', 'contentHash must be sha256:<64 hex>')
+  }
+  if (
+    manifest.hashVersion !== undefined &&
+    manifest.hashVersion !== 1 &&
+    manifest.hashVersion !== SNAPSHOT_HASH_VERSION
+  ) {
+    push('MANIFEST_HASH_VERSION', 'hashVersion', `hashVersion must be 1 or ${SNAPSHOT_HASH_VERSION}`)
+  }
+  if (
+    manifest.probeHash !== undefined &&
+    manifest.probeHash !== null &&
+    (typeof manifest.probeHash !== 'string' || !SHA256_RE.test(manifest.probeHash))
+  ) {
+    push('MANIFEST_PROBE_HASH', 'probeHash', 'probeHash must be sha256:<64 hex>')
   }
   if (!isNonEmptyString(manifest.updatedAt)) {
     push('MANIFEST_UPDATED_AT', 'updatedAt', 'updatedAt must be a non-empty timestamp')
@@ -1048,6 +1215,7 @@ export function writeSnapshotFiles(paths, options = {}) {
     const video = storeVideoBackup(files, videoBackup, nowIso, videoTarget)
     if (video.entry) written[videoTarget.relative] = video.entry
 
+    const hashVersion = options.hashVersion === 1 ? 1 : SNAPSHOT_HASH_VERSION
     const manifest = buildManifest({
       bvid,
       p,
@@ -1070,10 +1238,34 @@ export function writeSnapshotFiles(paths, options = {}) {
       meta,
       htmlSanitized,
       now: nowIso,
+      hashVersion,
+      hashSeed: options.hashSeed,
+      probeHash: computeCaptureProbeHash({
+        bvid,
+        p,
+        subtitlesLines: subtitleInfo ? subtitleInfo.items : [],
+        hotCommentItems: hotInfo ? hotInfo.items : [],
+      }),
+      ...(hashVersion === SNAPSHOT_HASH_VERSION
+        ? {
+            contentHashInput: {
+              subtitlesDoc: subtitleInfo
+                ? { provenance: subtitleInfo.provenance, lines: subtitleInfo.items }
+                : null,
+              hotCommentsDoc: hotInfo ? { items: hotInfo.items } : null,
+              danmakuSha256: danmakuInfo ? sha256Hex(danmakuInfo.buffer) : null,
+              videoSha256:
+                video.record.status === 'ok' && video.entry ? video.entry.sha256 : null,
+              metaDoc: meta,
+              hashSeed: options.hashSeed ?? null,
+            },
+          }
+        : {}),
     })
     const manifestCheck = validateManifest(manifest)
     if (!manifestCheck.ok) return fail('MANIFEST_INVALID', 'built manifest failed validation', { errors: manifestCheck.errors })
     writeFileAtomic(files.manifest, `${JSON.stringify(manifest, null, 2)}\n`)
+    invalidateSummarizeSnapshotsCache(paths)
 
     const htmlBytes = written['page.html']?.bytes ?? 0
     const videoBytes = written[videoTarget.relative]?.bytes ?? 0
@@ -1343,11 +1535,218 @@ export function readSnapshotSection(paths, ref, section, { offset = 0, limit = 5
   }
 }
 
+function captureDirForManifest(paths, manifest) {
+  if (!paths || typeof paths.snapshotsDir !== 'string' || !isPlainObject(manifest)) return null
+  if (typeof manifest.dir === 'string' && manifest.dir) return manifest.dir
+  if (typeof manifest.bvid !== 'string' || !BVID_RE.test(manifest.bvid)) return null
+  try {
+    return snapshotCaptureFiles(paths, manifest.bvid, manifest.p ?? 1, manifest.capturedAt).dir
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Recompute the v2 semantic content hash from a capture's stored files on disk.
+ * Returns null (never throws) when key files are missing or unreadable.
+ */
+export function computeStoredContentHashV2(paths, manifest) {
+  try {
+    const dir = captureDirForManifest(paths, manifest)
+    if (!dir || !isPlainObject(manifest)) return null
+    const complete = isPlainObject(manifest.complete) ? manifest.complete : {}
+    const readJsonPart = (fileName, required) => {
+      const filePath = path.join(dir, fileName)
+      if (!fs.existsSync(filePath)) return required ? { error: true } : { doc: null }
+      const read = safeJsonRead(filePath)
+      if (!read.ok || !isPlainObject(read.data)) return { error: true }
+      return { doc: read.data }
+    }
+
+    const subPart = readJsonPart('subtitles.json', complete.subtitles === true)
+    if (subPart.error || (subPart.doc && !Array.isArray(subPart.doc.lines))) return null
+    const hotPart = readJsonPart('hot-comments.json', complete.hotComments === true)
+    if (hotPart.error || (hotPart.doc && !Array.isArray(hotPart.doc.items))) return null
+    const metaPart = readJsonPart('meta.json', complete.meta === true)
+    if (metaPart.error) return null
+
+    let danmakuSha256 = null
+    const danmakuPath = path.join(dir, 'danmaku.ndjson.gz')
+    if (fs.existsSync(danmakuPath)) {
+      try {
+        const raw = zlib.gunzipSync(fs.readFileSync(danmakuPath))
+        danmakuSha256 = sha256Hex(raw)
+      } catch {
+        return null
+      }
+    } else if (complete.danmaku === true) {
+      return null
+    }
+
+    let videoSha256 = null
+    if (isPlainObject(manifest.videoBackup) && manifest.videoBackup.status === 'ok') {
+      const videoRel = findSnapshotVideoBackup(dir, manifest)
+      if (!videoRel) return null
+      const abs = path.join(dir, ...videoRel.split('/'))
+      const entry = isPlainObject(manifest.files) ? manifest.files[videoRel] : null
+      if (
+        entry &&
+        Number.isSafeInteger(entry.bytes) &&
+        typeof entry.sha256 === 'string' &&
+        SHA256_RE.test(entry.sha256) &&
+        fs.statSync(abs).size === entry.bytes
+      ) {
+        videoSha256 = entry.sha256
+      } else {
+        videoSha256 = sha256(fs.readFileSync(abs))
+      }
+    }
+
+    return computeNormalizedContentHashV2({
+      bvid: manifest.bvid,
+      p: manifest.p ?? 1,
+      subtitlesDoc: subPart.doc,
+      hotCommentsDoc: hotPart.doc,
+      danmakuSha256,
+      videoSha256,
+      metaDoc: metaPart.doc,
+    })
+  } catch {
+    return null
+  }
+}
+
+/** Manifest contentHash when already v2, else recomputed from disk with fallback. */
+export function manifestComparableContentHash(paths, manifest) {
+  const fallback =
+    isPlainObject(manifest) && typeof manifest.contentHash === 'string' && manifest.contentHash
+      ? manifest.contentHash
+      : null
+  try {
+    if (manifest?.hashVersion === SNAPSHOT_HASH_VERSION && fallback) return fallback
+    const recomputed = computeStoredContentHashV2(paths, manifest)
+    return recomputed || fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** Probe hash recorded on the manifest, else recomputed from stored subtitles/hot-comments. */
+export function readCaptureProbeHash(paths, manifest) {
+  try {
+    if (isPlainObject(manifest) && typeof manifest.probeHash === 'string' && SHA256_RE.test(manifest.probeHash)) {
+      return manifest.probeHash
+    }
+    const dir = captureDirForManifest(paths, manifest)
+    if (!dir) return null
+    const subPath = path.join(dir, 'subtitles.json')
+    const hotPath = path.join(dir, 'hot-comments.json')
+    if (!fs.existsSync(subPath) || !fs.existsSync(hotPath)) return null
+    const sub = safeJsonRead(subPath)
+    const hot = safeJsonRead(hotPath)
+    if (!sub.ok || !hot.ok || !Array.isArray(sub.data?.lines) || !Array.isArray(hot.data?.items)) {
+      return null
+    }
+    return computeCaptureProbeHash({
+      bvid: manifest.bvid,
+      p: manifest.p ?? 1,
+      subtitlesLines: sub.data.lines,
+      hotCommentItems: hot.data.items,
+    })
+  } catch {
+    return null
+  }
+}
+
+/** Find the newest valid capture for (bvid, p) without throwing. */
+export function findLatestCaptureManifest(paths, bvid, p = 1) {
+  if (typeof bvid !== 'string' || !BVID_RE.test(bvid)) {
+    return { ok: false, code: 'INVALID_BVID' }
+  }
+  if (!Number.isSafeInteger(p) || p < 1 || p > 99999) {
+    return { ok: false, code: 'INVALID_SNAPSHOT_PAGE' }
+  }
+  if (!paths || typeof paths.snapshotsDir !== 'string' || !paths.snapshotsDir) {
+    return { ok: false, code: 'SNAPSHOT_PATHS_MISSING' }
+  }
+  try {
+    const pageDir = assertInside(
+      paths.snapshotsDir,
+      path.join(paths.snapshotsDir, bvid, `p${p}`),
+      { label: 'snapshotPageDir' },
+    )
+    const stamps = fs
+      .readdirSync(pageDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && isSnapshotStamp(entry.name))
+      .map((entry) => entry.name)
+    const valid = []
+    for (const stamp of stamps) {
+      const dir = path.join(pageDir, stamp)
+      const read = safeJsonRead(path.join(dir, 'manifest.json'))
+      if (!read.ok || !validateManifest(read.data).ok) continue
+      const manifest = read.data
+      if (manifest.bvid !== bvid || manifest.p !== p) continue
+      const parsedMs = Date.parse(manifest.capturedAt)
+      const sortMs = Number.isFinite(parsedMs) ? parsedMs : (stampMsOf(stamp) ?? 0)
+      valid.push({ manifest, dir, stamp, sortMs })
+    }
+    if (valid.length === 0) return { ok: false, code: 'SNAPSHOT_NOT_FOUND' }
+    valid.sort((a, b) => b.sortMs - a.sortMs || b.stamp.localeCompare(a.stamp))
+    const latest = valid[0]
+    const parsedMs = Date.parse(latest.manifest.capturedAt)
+    return {
+      ok: true,
+      manifest: latest.manifest,
+      dir: latest.dir,
+      stamp: latest.stamp,
+      ageMs: Number.isFinite(parsedMs) ? Date.now() - parsedMs : NaN,
+    }
+  } catch (cause) {
+    const causeCode = cause?.code
+    return {
+      ok: false,
+      code:
+        causeCode === 'ENOENT'
+          ? 'SNAPSHOT_NOT_FOUND'
+          : typeof causeCode === 'string'
+            ? causeCode
+            : 'SNAPSHOT_SCAN_FAILED',
+    }
+  }
+}
+
+// In-memory TTL cache for summarizeSnapshots keyed by resolved snapshotsDir.
+const summarizeSnapshotsCache = new Map()
+
+/** Invalidate summarizeSnapshots cache for one root (or all when omitted). */
+export function invalidateSummarizeSnapshotsCache(paths = null) {
+  if (paths && typeof paths.snapshotsDir === 'string' && paths.snapshotsDir) {
+    summarizeSnapshotsCache.delete(path.resolve(paths.snapshotsDir))
+    return
+  }
+  summarizeSnapshotsCache.clear()
+}
+
 /**
  * Pure read-only inventory of every capture under snapshots/. Broken or
  * partial captures are listed with status invalid/partial and never throw.
+ * Cached briefly in memory (default 10s); pass `{ ttlMs, force }` to override.
  */
-export function summarizeSnapshots(paths) {
+export function summarizeSnapshots(paths, options = {}) {
+  const opts = isPlainObject(options) ? options : {}
+  const ttlMs = Number.isFinite(Number(opts.ttlMs)) && Number(opts.ttlMs) >= 0 ? Number(opts.ttlMs) : 10000
+  const force = opts.force === true
+  const cacheKey = paths && typeof paths.snapshotsDir === 'string' ? path.resolve(paths.snapshotsDir) : ''
+  if (!force && ttlMs > 0) {
+    const hit = summarizeSnapshotsCache.get(cacheKey)
+    if (hit && Date.now() - hit.atMs < ttlMs) return hit.result
+  }
+  const result = computeSummarizeSnapshots(paths)
+  summarizeSnapshotsCache.set(cacheKey, { atMs: Date.now(), result })
+  return result
+}
+
+function computeSummarizeSnapshots(paths) {
   const items = []
   const totals = { count: 0, htmlBytes: 0, videoBytes: 0, totalBytes: 0 }
   let bvids = []
@@ -2000,5 +2399,278 @@ export function pruneSnapshots(paths, options = {}) {
     }
   }
 
+  if (!dryRun && deleted.length > 0) invalidateSummarizeSnapshotsCache(paths)
   return { ok: true, dryRun, retentionDays, candidates, kept, totals, deleted, errors }
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate capture cleanup (B4)
+// ---------------------------------------------------------------------------
+
+const DUPLICATE_MIN_AGE_MS = 60 * 1000
+
+function directorySizeBytes(dir) {
+  let total = 0
+  const walk = (current, depth) => {
+    if (depth > 8) return
+    let list = []
+    try {
+      list = fs.readdirSync(current, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of list) {
+      const full = path.join(current, entry.name)
+      let stat
+      try {
+        stat = fs.lstatSync(full)
+      } catch {
+        continue
+      }
+      if (stat.isSymbolicLink()) continue
+      if (stat.isDirectory()) walk(full, depth + 1)
+      else if (stat.isFile()) total += stat.size
+    }
+  }
+  walk(dir, 0)
+  return total
+}
+
+function completeFlagCount(manifest) {
+  const complete = isPlainObject(manifest?.complete) ? manifest.complete : {}
+  return Object.values(complete).filter((value) => value === true).length
+}
+
+function duplicateCandidatePlan(paths, options = {}) {
+  const opts = isPlainObject(options) ? options : {}
+  const dryRun = opts.dryRun !== false
+  const nowMs = isoOfNow(opts.now).getTime()
+  const protectedSet = new Set(
+    (Array.isArray(opts.protectedDirs) ? opts.protectedDirs : [])
+      .filter((dir) => typeof dir === 'string' && dir)
+      .map((dir) => path.resolve(dir)),
+  )
+  const refs = snapshotRefsOf(opts.notes)
+  const groups = new Map()
+  const skipped = []
+  const errors = []
+  let bytesReclaimable = 0
+
+  const baseResult = { ok: false, code: 'SNAPSHOT_PATHS_MISSING', dryRun, candidates: [], skipped, bytesReclaimable: 0, errors }
+  if (!paths || typeof paths.snapshotsDir !== 'string' || !paths.snapshotsDir) return baseResult
+
+  let bvidNames = []
+  try {
+    bvidNames = fs
+      .readdirSync(paths.snapshotsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && BVID_RE.test(entry.name))
+      .map((entry) => entry.name)
+      .sort()
+  } catch (cause) {
+    if (cause?.code !== 'ENOENT') {
+      return {
+        ok: false,
+        code: 'SNAPSHOT_SCAN_FAILED',
+        message: messageOfError(cause),
+        dryRun,
+        candidates: [],
+        skipped,
+        bytesReclaimable: 0,
+        errors: [{ code: 'SNAPSHOT_SCAN_FAILED', message: messageOfError(cause) }],
+      }
+    }
+    return { ok: true, dryRun, candidates: [], skipped, bytesReclaimable: 0, errors }
+  }
+
+  for (const bvid of bvidNames) {
+    let pages = []
+    try {
+      pages = fs
+        .readdirSync(path.join(paths.snapshotsDir, bvid), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && PAGE_DIR_RE.test(entry.name))
+        .map((entry) => ({ name: entry.name, p: Number(PAGE_DIR_RE.exec(entry.name)[1]) }))
+        .sort((a, b) => a.p - b.p)
+    } catch {
+      continue
+    }
+    for (const page of pages) {
+      const pageDir = path.join(paths.snapshotsDir, bvid, page.name)
+      let stamps = []
+      try {
+        stamps = fs
+          .readdirSync(pageDir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink() && isSnapshotStamp(entry.name))
+          .map((entry) => entry.name)
+      } catch {
+        continue
+      }
+      const captures = []
+      for (const stamp of stamps) {
+        const dir = path.join(pageDir, stamp)
+        const read = safeJsonRead(path.join(dir, 'manifest.json'))
+        if (!read.ok || !isPlainObject(read.data)) {
+          skipped.push({ bvid, p: page.p, stamp, dir, reason: 'manifest_invalid' })
+          continue
+        }
+        const manifest = read.data
+        const parsedMs = Date.parse(manifest.capturedAt)
+        const effectiveMs = Number.isFinite(parsedMs) ? parsedMs : stampMsOf(stamp)
+        captures.push({
+          bvid,
+          p: page.p,
+          stamp,
+          dir,
+          manifest,
+          capturedAt: manifest.capturedAt,
+          effectiveMs,
+          hash: null,
+          bytes: null,
+        })
+      }
+      captures.sort((a, b) => (b.effectiveMs ?? 0) - (a.effectiveMs ?? 0) || b.stamp.localeCompare(a.stamp))
+      if (captures.length > 1) groups.set(`${bvid}:${page.p}`, captures)
+    }
+  }
+
+  const candidates = []
+  for (const captures of groups.values()) {
+    const latest = captures[0]
+    const latestHash = manifestComparableContentHash(paths, latest.manifest)
+    const latestCompleteCount = completeFlagCount(latest.manifest)
+    for (const item of captures.slice(1)) {
+      const skip = (reason, code) => {
+        skipped.push({
+          bvid: item.bvid,
+          p: item.p,
+          stamp: item.stamp,
+          dir: item.dir,
+          reason,
+          ...(code ? { code } : {}),
+        })
+      }
+      let insidePage = false
+      try {
+        assertInside(path.join(paths.snapshotsDir, item.bvid, `p${item.p}`), item.dir, { label: 'snapshotCaptureDir' })
+        assertInside(
+          path.join(paths.snapshotsDir, item.bvid, `p${item.p}`),
+          path.join(paths.snapshotsDir, item.bvid, `p${item.p}`, item.stamp),
+          { label: 'snapshotCaptureDir' },
+        )
+        insidePage = path.resolve(item.dir) === path.resolve(path.join(paths.snapshotsDir, item.bvid, `p${item.p}`, item.stamp))
+      } catch {
+        insidePage = false
+      }
+      if (!insidePage || !isSnapshotStamp(item.stamp)) {
+        skip('unsafe_path', 'PATH_TRAVERSAL')
+        continue
+      }
+      const resolvedDir = path.resolve(item.dir)
+      if (protectedSet.has(resolvedDir)) {
+        skip('protected_dir', 'SNAPSHOT_PROTECTED')
+        continue
+      }
+      if (item.effectiveMs === null || nowMs - item.effectiveMs < DUPLICATE_MIN_AGE_MS) {
+        skip('too_recent')
+        continue
+      }
+      if (refs.some((ref) => captureRefMatches(ref, item.bvid, item.p, item.stamp, item.manifest.capturedAt))) {
+        skip('note_referenced', 'SNAPSHOT_REFERENCED')
+        continue
+      }
+      if (item.bytes === null) item.bytes = directorySizeBytes(item.dir)
+      // Defer hash computation until cheaper filters pass.
+      const candidateHash = manifestComparableContentHash(paths, item.manifest)
+      if (!candidateHash || !latestHash || candidateHash !== latestHash) {
+        skip(candidateHash ? 'hash_differs' : 'hash_unavailable')
+        continue
+      }
+      const completeCount = completeFlagCount(item.manifest)
+      if (completeCount < latestCompleteCount) {
+        skip('incomplete_relative')
+        continue
+      }
+      candidates.push({
+        bvid: item.bvid,
+        p: item.p,
+        stamp: item.stamp,
+        capturedAt: item.manifest.capturedAt,
+        dir: item.dir,
+        bytes: item.bytes,
+        completeCount,
+        reason: 'duplicate',
+      })
+      bytesReclaimable += item.bytes
+    }
+  }
+
+  return { ok: true, dryRun, candidates, skipped, bytesReclaimable, errors }
+}
+
+function messageOfError(cause) {
+  return cause instanceof Error ? cause.message : String(cause)
+}
+
+/** Read-only plan of duplicate capture removals (never deletes anything). */
+export function planDuplicateCaptureCleanup(paths, options = {}) {
+  return duplicateCandidatePlan(paths, options)
+}
+
+/** Prune duplicate captures (dry-run by default; never deletes latest/referenced). */
+export function pruneDuplicateCaptures(paths, options = {}) {
+  const opts = isPlainObject(options) ? options : {}
+  const dryRun = opts.dryRun !== false
+  const rawMax = opts.maxRemovals
+  const maxRemovals = Number.isInteger(rawMax) && rawMax > 0 ? rawMax : 20
+  const plan = duplicateCandidatePlan(paths, { ...opts, dryRun })
+  if (!plan.ok) return plan
+
+  const removed = []
+  const errors = []
+  let bytesFreed = 0
+  if (!dryRun) {
+    for (const candidate of plan.candidates.slice(0, maxRemovals)) {
+      const check = symlinkFreeCapture(
+        paths,
+        candidate.bvid,
+        candidate.p,
+        candidate.stamp,
+        candidate.dir,
+      )
+      if (!check.ok) {
+        errors.push({
+          bvid: candidate.bvid,
+          p: candidate.p,
+          stamp: candidate.stamp,
+          code: check.code,
+          message: check.message,
+        })
+        continue
+      }
+      try {
+        fs.rmSync(check.realDir, { recursive: true, force: true })
+        removed.push(candidate)
+        bytesFreed += candidate.bytes
+      } catch (cause) {
+        errors.push({
+          bvid: candidate.bvid,
+          p: candidate.p,
+          stamp: candidate.stamp,
+          code: typeof cause?.code === 'string' ? cause.code : 'SNAPSHOT_DELETE_FAILED',
+          message: messageOfError(cause),
+        })
+      }
+    }
+    if (removed.length > 0) invalidateSummarizeSnapshotsCache(paths)
+  }
+
+  return {
+    ok: true,
+    dryRun,
+    candidates: plan.candidates,
+    removed,
+    errors,
+    skipped: plan.skipped,
+    bytesReclaimable: plan.bytesReclaimable,
+    bytesFreed,
+  }
 }

@@ -82,7 +82,7 @@ import {
   templateBrief,
   validateTemplateData,
 } from './templates.js'
-import { readSnapshotManifest, summarizeSnapshots } from './snapshots.js'
+import { pruneDuplicateCaptures, readSnapshotManifest, summarizeSnapshots } from './snapshots.js'
 import {
   createSnapshotCollector,
   snapshotReferenceOf,
@@ -122,8 +122,19 @@ import {
   editorialFingerprint,
   findAssessment,
   listAssessments,
+  migrateAssessmentFingerprint,
   recordAssessment,
 } from './editorial-store.js'
+import {
+  BVID_ATTEMPT_GATE_LIMIT,
+  attemptGateFileOf,
+  checkAttemptGate,
+  computeEditorialCacheFingerprints,
+  incrementAttemptGate,
+  wantsRerunForEditorial,
+} from './editorial-cache-policy.js'
+
+export { BVID_ATTEMPT_GATE_LIMIT, attemptGateFileOf, computeEditorialCacheFingerprints }
 import {
   classifyModelFailure,
   repairDraftEvidence,
@@ -1543,6 +1554,8 @@ function summarizeSnapshotResult(result) {
   return {
     ok: true,
     status: typeof result.status === 'string' ? result.status : 'ok',
+    ...(result.reusedCapture !== undefined ? { reusedCapture: result.reusedCapture === true } : {}),
+    ...(typeof result.reuseReason === 'string' && result.reuseReason ? { reuseReason: result.reuseReason } : {}),
     ...(typeof result.dir === 'string' ? { dir: result.dir } : {}),
     ...(manifest
       ? snapshotManifestFields(manifest)
@@ -1738,6 +1751,87 @@ export function createOrchestrator(options = {}) {
         code: typeof cause?.code === 'string' ? cause.code : 'NOTE_SNAPSHOT_REF_FAILED',
         message: String(cause?.message ?? cause),
       }
+    }
+  }
+
+  // Collect full-note snapshot refs for duplicate cleanup. Fails closed (returns
+  // null) on any read error so cleanup never treats an unread note as unreferenced.
+  function collectReferencedCaptureNotes() {
+    try {
+      if (typeof store.listNotes !== 'function' || typeof storeGetNote !== 'function') return []
+      const summaries = store.listNotes()
+      if (!Array.isArray(summaries)) return null
+      const refs = []
+      for (const summary of summaries) {
+        if (typeof summary?.id !== 'string' || !summary.id) continue
+        const got = storeGetNote(store, summary.id)
+        if (!got || got.ok === false) return null
+        const snapshot = got.note?.snapshot
+        if (isPlainObject(snapshot) && typeof snapshot.bvid === 'string' && snapshot.bvid) {
+          refs.push({
+            snapshot: {
+              bvid: snapshot.bvid,
+              p: snapshot.p ?? 1,
+              ...(typeof snapshot.capturedAt === 'string' && snapshot.capturedAt ? { capturedAt: snapshot.capturedAt } : {}),
+            },
+          })
+        }
+      }
+      return refs
+    } catch {
+      return null
+    }
+  }
+
+  let lastDuplicatePruneScheduleMs = 0
+  function scheduleDuplicateCapturePrune() {
+    try {
+      const snapshotSetting = snapshotSettingsOf(config)
+      if (snapshotSetting.enabled === false || snapshotSetting.autoPruneDuplicates === false) return false
+      const localDir = store.paths?.localDir
+      if (typeof localDir !== 'string' || !localDir) return false
+      const nowMs = Date.now()
+      if (nowMs - lastDuplicatePruneScheduleMs < 10 * 60 * 1000) return false
+      const stateFile = path.join(localDir, 'snapshot-dup-prune.json')
+      const prev = safeJsonRead(stateFile)
+      const prevData = prev && prev.ok === true && isPlainObject(prev.data) ? prev.data : null
+      const lastRunMs = prevData ? Date.parse(prevData.lastRunAt ?? '') : NaN
+      const lastAttemptMs = prevData ? Date.parse(prevData.lastAttemptAt ?? '') : NaN
+      if (Number.isFinite(lastRunMs) && nowMs - lastRunMs < 24 * 60 * 60 * 1000) return false
+      // After a failed pass, back off 10 minutes across processes rather than 24h.
+      if (Number.isFinite(lastAttemptMs) && nowMs - lastAttemptMs < 10 * 60 * 1000) return false
+      lastDuplicatePruneScheduleMs = nowMs
+      const timer = setTimeout(() => {
+        void runSerialized(() => {
+          const stamp = new Date().toISOString()
+          try {
+            const refs = collectReferencedCaptureNotes()
+            if (!refs) {
+              safeJsonWrite(stateFile, { lastAttemptAt: stamp, status: 'failed', code: 'SNAPSHOT_NOTES_READ_INCOMPLETE' })
+              return
+            }
+            const result = pruneDuplicateCaptures(store.paths, {
+              dryRun: false,
+              notes: refs,
+              protectedDirs: [...lastSnapshots.values()].map((row) => row?.dir).filter((dir) => typeof dir === 'string' && dir),
+              maxRemovals: 10,
+            })
+            safeJsonWrite(stateFile, {
+              ...(result.ok === false ? { lastAttemptAt: stamp } : { lastRunAt: stamp, lastAttemptAt: stamp }),
+              status: result.ok === false ? 'failed' : 'ok',
+              ...(result.code ? { code: result.code } : {}),
+              removedCount: Array.isArray(result.removed) ? result.removed.length : 0,
+              bytesFreed: Number(result.bytesFreed) || 0,
+            })
+          } catch (cause) {
+            safeJsonWrite(stateFile, { lastAttemptAt: stamp, status: 'failed', code: typeof cause?.code === 'string' ? cause.code : 'DUPLICATE_PRUNE_FAILED' })
+          }
+        }).catch(() => {})
+      }, 2000)
+      if (typeof timer.unref === 'function') timer.unref()
+      return true
+    } catch {
+      return false
     }
   }
 
@@ -1974,6 +2068,9 @@ export function createOrchestrator(options = {}) {
         providerId,
         language: settings.language,
         url,
+        ...(typeof store.paths?.localDir === 'string' && store.paths.localDir
+          ? { cacheDir: path.join(store.paths.localDir, 'asr-cache') }
+          : {}),
         ...(isPlainObject(ctx?.speechDeps) ? { deps: ctx.speechDeps } : {}),
       })
       if (result && result.ok === true) {
@@ -1999,7 +2096,11 @@ export function createOrchestrator(options = {}) {
     }
   }
 
-  async function executeEditorial({ request, intent, ctx, templateId = null, signal = null, modelPolicyLease = null }) {
+  async function executeEditorial({
+    request, intent, ctx, templateId = null, signal = null, modelPolicyLease = null,
+    forceRetry = false, forceRefresh = false, refresh = false, explicitRunRerun = true, trigger = 'run',
+  }) {
+    const snapshotRefresh = refresh === true || forceRefresh === true
     const policyGuard = verifyModelPolicyLease(modelPolicyLease, config, ctx)
     if (!policyGuard.ok) {
       recordModelPolicyEvent(store.paths, { kind: 'authorized-route-changed', actor: 'runtime', operation: 'run', expectedDigest: modelPolicyLease?.digest ?? null, actualDigest: policyGuard.digest ?? null, persisted: false })
@@ -2013,6 +2114,7 @@ export function createOrchestrator(options = {}) {
     const tier = editorialTierOf(settings)
     const threshold = settings.assessment.threshold
     const warnings = []
+    let resultLegacyFingerprint = ''
     const baseCaps = editorialCapabilities(ctx, { threshold })
     const stageLabels = { assessment: '收录判断', synthesis: '成文写作' }
     const stages = {}
@@ -2491,6 +2593,7 @@ export function createOrchestrator(options = {}) {
         },
         capabilities: caps,
         warnings,
+        ...(resultLegacyFingerprint ? { legacyFingerprint: resultLegacyFingerprint } : {}),
         ...extra,
       }
     }
@@ -2636,32 +2739,138 @@ export function createOrchestrator(options = {}) {
       }
     }
 
-    const materialHash = sha256(JSON.stringify({
+    const fingerprints = computeEditorialCacheFingerprints({
       bvid: video.bvid,
       part,
       title: video.title,
       description: video.description ?? '',
       provenance,
       transcriptRows,
-      danmaku: danmaku.map((row) => row.text),
-      comments: comments.map((row) => row.text),
-      external: [],
-    }))
-    const fingerprint = editorialProfileCacheFingerprint(editorialFingerprint({
-      policyVersion: EDITORIAL_POLICY_VERSION,
+      danmaku,
+      comments,
       threshold,
       tier,
       provider: assessmentMeta.provider,
       model: assessmentMeta.model,
-      bvid: video.bvid,
-      part,
-      materialHash,
-    }), cacheProfiles)
+      policyVersion: EDITORIAL_POLICY_VERSION,
+      cacheProfiles,
+    })
+    const fingerprint = fingerprints.fingerprint
+    const legacyFingerprint = fingerprints.legacyFingerprint
+    resultLegacyFingerprint = legacyFingerprint
+    const fingerprintVersion = fingerprints.fingerprintVersion
+    const wantsRerun = wantsRerunForEditorial({ forceRetry, forceRefresh, refresh, explicitRunRerun, intent, trigger })
 
-    const cached = findAssessment(store.paths, { bvid: video.bvid, part, fingerprint })
+    const liveNoteExists = (noteId) => {
+      try {
+        if (typeof noteId !== 'string' || !noteId) return false
+        if (typeof store.existsNote === 'function') return store.existsNote(noteId) === true
+        return Boolean(store.readNote(noteId))
+      } catch {
+        return false
+      }
+    }
+
+    let cached = findAssessment(store.paths, { bvid: video.bvid, part, fingerprint })
+    // Read-time migration runs for every lookup (including explicit runs) so
+    // legacy not_worthy / included records never trigger a model re-run on miss.
+    if (!cached && legacyFingerprint !== fingerprint) {
+      let migrated = null
+      await runSerialized(async () => {
+        migrated = migrateAssessmentFingerprint(store.paths, {
+          bvid: video.bvid,
+          part,
+          fromFingerprint: legacyFingerprint,
+          toFingerprint: fingerprint,
+          fingerprintVersion,
+          now: now(),
+        })
+      })
+      if (migrated?.ok === true && isPlainObject(migrated.record)) {
+        cached = migrated.record
+      }
+    }
     if (cached && (cached.status === 'not_worthy' || cached.status === 'insufficient')) {
       return skipResult(cached, { cached: true, ...(researchSummary ? { research: researchSummary } : {}) })
     }
+
+    if (!wantsRerun && cached?.status === 'included' && liveNoteExists(cached.noteId)) {
+      const existingNote = storeGetNote(store, cached.noteId)?.note ?? null
+      if (existingNote) {
+        const cachedSnapshot = lastSnapshots.get(existingNote.id) ?? (
+          isPlainObject(existingNote.snapshot)
+            ? { ok: true, status: 'reused', bvid: existingNote.snapshot.bvid, p: existingNote.snapshot.p ?? 1, capturedAt: existingNote.snapshot.capturedAt, warnings: [] }
+            : null
+        )
+        return {
+          ok: true,
+          mode: 'cached',
+          created: false,
+          cached: true,
+          reusedExistingNote: true,
+          demo: false,
+          provider: cached.provider || provider,
+          model: cached.model || model,
+          reasoningEffort: cached.reasoningEffort ?? null,
+          noteId: existingNote.id,
+          notePath: (() => { try { return store.noteLocation?.(existingNote.id)?.json ?? '' } catch { return '' } })(),
+          note: existingNote,
+          card: toNoteCard(existingNote),
+          pending: existingNote.pending,
+          quality: existingNote.quality,
+          titleSource: existingNote.titleSource ?? 'model',
+          overview: existingNote.overview ?? '',
+          templateId: existingNote.templateId ?? null,
+          templateVersion: existingNote.templateVersion ?? null,
+          ...(cachedSnapshot ? { snapshot: cachedSnapshot } : {}),
+          transcriptSource,
+          transcriptSidecarSaved: false,
+          assessment: cached,
+          synthesis: {
+            enabled: settings.synthesis.enabled === true,
+            tier,
+            provider: cached.provider ?? provider,
+            model: cached.model ?? model,
+            cached: true,
+            claimCount: Array.isArray(existingNote.claims) ? existingNote.claims.length : 0,
+            anchorCount: Array.isArray(existingNote.anchors) ? existingNote.anchors.length : 0,
+          },
+          modelPolicy: modelPolicyView(),
+          modelAudit: modelAuditView(),
+          warnings,
+          notice: '该视频在当前模型、档位与材料指纹下已有有效笔记，本次复用既有笔记且未调用模型（缓存短路）。如需重新生成，请传 forceRetry:true 或 refresh:true，或直接调用 bili_notes.run。',
+          ...(researchSummary ? { research: researchSummary } : {}),
+          legacyFingerprint,
+          fingerprint,
+        }
+      }
+    }
+
+    // C4 per-bvid lifetime attempt gate: applies before spending any model call,
+    // never writes a negative assessment record, and only forceRetry bypasses it.
+    const gateCheck = checkAttemptGate(store.paths, video.bvid)
+    if (gateCheck.warning) addWarning(warnings, gateCheck.warning)
+    if (forceRetry !== true && !gateCheck.allowed) {
+      return fail(
+        'BVID_ATTEMPT_GATE_EXCEEDED',
+        '视频 ' + video.bvid + ' 的非强制累计尝试已达上限（' + gateCheck.attempts + '/' + gateCheck.limit + '），为防止死循环空耗已停止本次调用；如确认要重试，请传 forceRetry:true 明确授权。',
+        {
+          retryable: false,
+          requestSent: false,
+          attempts: gateCheck.attempts,
+          attemptLimit: gateCheck.limit,
+          bvid: video.bvid,
+          part,
+          tier,
+          provider,
+          model,
+          warnings,
+          nothingWritten: true,
+        },
+      )
+    }
+    const gateInc = await runSerialized(() => incrementAttemptGate(store.paths, video.bvid, { now: now() }))
+    if (!gateInc?.ok) addWarning(warnings, 'ATTEMPT_GATE_WRITE_FAILED')
 
     let assessment = null
     if (settings.assessment.enabled) {
@@ -2726,6 +2935,7 @@ export function createOrchestrator(options = {}) {
           templateHash: assessmentMeta.templateHash,
           profileFingerprint: assessmentActual.profileFingerprint,
           fingerprint,
+          fingerprintVersion,
           reasonCode: 'MODEL_INSUFFICIENT_MATERIAL',
         }
         const written = await runSerialized(() => recordAssessment(store.paths, record, { now }))
@@ -2758,6 +2968,7 @@ export function createOrchestrator(options = {}) {
           templateHash: assessmentMeta.templateHash,
           profileFingerprint: assessmentActual.profileFingerprint,
           fingerprint,
+          fingerprintVersion,
           reasonCode: 'BELOW_THRESHOLD',
         }
         const written = await runSerialized(() => recordAssessment(store.paths, record, { now }))
@@ -3061,7 +3272,7 @@ export function createOrchestrator(options = {}) {
       snapshotSummary = { ok: true, status: 'disabled', warnings: [] }
     } else {
       let manifest = null
-      if (isPlainObject(finalNote?.snapshot) && typeof finalNote.snapshot.bvid === 'string') {
+      if (!snapshotRefresh && isPlainObject(finalNote?.snapshot) && typeof finalNote.snapshot.bvid === 'string') {
         try {
           const existing = readSnapshotManifest(store.paths, {
             bvid: finalNote.snapshot.bvid,
@@ -3094,7 +3305,18 @@ export function createOrchestrator(options = {}) {
         } else {
           let collected
           try {
-            collected = await collector.collectForNote({ note: finalNote, reason: 'editorial_run' })
+            const collectFn = typeof collector.collectForNoteWithReuse === 'function'
+              ? collector.collectForNoteWithReuse.bind(collector)
+              : collector.collectForNote.bind(collector)
+            collected = await collectFn({
+              note: finalNote,
+              reason: 'editorial_run',
+              refresh: snapshotRefresh,
+              forceRefresh: forceRefresh === true,
+              ttlMs: snapshotSetting.reuseTtlMs,
+              reuseEnabled: snapshotSetting.reuseEnabled,
+              ...(signal ? { signal } : {}),
+            })
           } catch (cause) {
             collected = {
               ok: false,
@@ -3121,6 +3343,7 @@ export function createOrchestrator(options = {}) {
       }
     }
     lastSnapshots.set(finalNote.id, snapshotSummary)
+    scheduleDuplicateCapturePrune()
 
     const record = {
       bvid: video.bvid,
@@ -3141,6 +3364,7 @@ export function createOrchestrator(options = {}) {
       templateHash: assessmentMeta.templateHash,
       profileFingerprint: assessmentActual.profileFingerprint,
       fingerprint,
+      fingerprintVersion,
       reasonCode: 'INCLUDED',
       noteId: finalNote.id,
     }
@@ -3179,6 +3403,7 @@ export function createOrchestrator(options = {}) {
       transcriptSidecarSaved,
       transcriptAttempts: Array.isArray(subtitles?.transcriptAttempts) ? subtitles.transcriptAttempts : [],
       assessment: assessmentRecord,
+      legacyFingerprint,
       synthesis: {
         enabled: settings.synthesis.enabled === true,
         tier,
@@ -3224,6 +3449,8 @@ export function createOrchestrator(options = {}) {
     templateId = null,
     templateData = null,
     writing = null,
+    refresh = false,
+    forceRefresh = false,
   }) {
     const requestHash = hashObject({ request, intent })
     const read = readJournal(store)
@@ -4136,8 +4363,8 @@ export function createOrchestrator(options = {}) {
       snapshotSummary = { ok: true, status: 'disabled', warnings: [] }
     } else {
       let manifest = null
-      // A valid existing capture is reused, so a repeated run stays cheap.
-      if (isPlainObject(finalNote?.snapshot) && typeof finalNote.snapshot.bvid === 'string') {
+      // A valid existing capture is reused, so a repeated run stays cheap (unless refresh requested).
+      if (!refresh && !forceRefresh && isPlainObject(finalNote?.snapshot) && typeof finalNote.snapshot.bvid === 'string') {
         try {
           const existing = readSnapshotManifest(store.paths, {
             bvid: finalNote.snapshot.bvid,
@@ -4170,7 +4397,17 @@ export function createOrchestrator(options = {}) {
         } else {
           let collected
           try {
-            collected = await collector.collectForNote({ note: finalNote, reason: 'run_auto' })
+            const collectFn = typeof collector.collectForNoteWithReuse === 'function'
+              ? collector.collectForNoteWithReuse.bind(collector)
+              : collector.collectForNote.bind(collector)
+            collected = await collectFn({
+              note: finalNote,
+              reason: 'run_auto',
+              refresh: refresh === true || forceRefresh === true,
+              forceRefresh: forceRefresh === true,
+              ttlMs: snapshotSetting.reuseTtlMs,
+              reuseEnabled: snapshotSetting.reuseEnabled,
+            })
           } catch (cause) {
             collected = {
               ok: false,
@@ -4197,6 +4434,7 @@ export function createOrchestrator(options = {}) {
       }
     }
     lastSnapshots.set(finalNote.id, snapshotSummary)
+    scheduleDuplicateCapturePrune()
     const finalTitleSource =
       finalNote.titleSource ?? composed.output.titleSource ?? 'source'
     const finalOverview = finalNote.overview ?? composed.output.overview ?? null
@@ -4361,6 +4599,11 @@ export function createOrchestrator(options = {}) {
       claims,
       signal = null,
       modelPolicyLease = null,
+      forceRetry = false,
+      forceRefresh = false,
+      refresh = false,
+      explicitRunRerun = true,
+      trigger = 'run',
     } = {}) {
       const ctx = { ...baseCtx, ...(isPlainObject(runCtx) ? runCtx : {}) }
       // Manual runs get a fresh single-route lease; a poll batch passes one shared lease.
@@ -4457,6 +4700,11 @@ export function createOrchestrator(options = {}) {
               templateId: normalizedTemplateId,
               signal,
               modelPolicyLease: activeModelPolicyLease,
+              forceRetry,
+              forceRefresh,
+              refresh,
+              explicitRunRerun,
+              trigger,
             })
           } catch (cause) {
             return fail('PIPELINE_FAILED', String(cause?.message ?? cause))
@@ -4487,6 +4735,8 @@ export function createOrchestrator(options = {}) {
             templateId: normalizedTemplateId,
             templateData: normalizedTemplateData,
             writing,
+            refresh,
+            forceRefresh,
           })
         } catch (cause) {
           return fail('PIPELINE_FAILED', String(cause?.message ?? cause))
@@ -4517,6 +4767,21 @@ export function createOrchestrator(options = {}) {
     /** Read-only local assessment list (never contains transcript/page text). */
     listAssessments(options = {}) {
       return listAssessments(store.paths, options)
+    },
+
+    /** Plan or remove exact content-duplicate historical captures (defaults to dry-run). */
+    pruneDuplicateSnapshots(options = {}) {
+      const opts = isPlainObject(options) ? options : {}
+      const refs = collectReferencedCaptureNotes()
+      if (!refs) {
+        return { ok: false, code: 'SNAPSHOT_NOTES_READ_INCOMPLETE', dryRun: opts.dryRun !== false, removed: [], candidates: [], bytesReclaimable: 0, bytesFreed: 0 }
+      }
+      return pruneDuplicateCaptures(store.paths, {
+        dryRun: opts.dryRun !== false,
+        notes: refs,
+        protectedDirs: [...lastSnapshots.values()].map((row) => row?.dir).filter((dir) => typeof dir === 'string' && dir),
+        maxRemovals: Number.isInteger(opts.maxRemovals) && opts.maxRemovals > 0 ? Math.min(opts.maxRemovals, 50) : 20,
+      })
     },
 
     status() {

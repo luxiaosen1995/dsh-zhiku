@@ -1277,6 +1277,11 @@ export function registerTools(ctx, options = {}) {
     if (FAVORITE_ORGANIZE_REQUEST.test(request)) {
       return executeFavoriteAudit(request)
     }
+    for (const flag of ['forceRetry', 'forceRefresh', 'refresh', 'explicitRunRerun']) {
+      if (args?.[flag] !== undefined && typeof args[flag] !== 'boolean') {
+        return failure('INVALID_' + flag.replace(/([A-Z])/g, '_$1').toUpperCase(), flag + ' 必须是布尔值。')
+      }
+    }
     if (args?.templateId !== undefined && args?.templateId !== null && typeof args.templateId !== 'string') {
       return failure('INVALID_TEMPLATE_ID', 'templateId 必须是字符串。')
     }
@@ -1300,6 +1305,10 @@ export function registerTools(ctx, options = {}) {
           ? { overview: args.overview }
           : {}),
         ...(args?.claims !== undefined && args?.claims !== null ? { claims: args.claims } : {}),
+        ...(args?.forceRetry === true ? { forceRetry: true } : {}),
+        ...(args?.forceRefresh === true ? { forceRefresh: true } : {}),
+        ...(args?.refresh === true ? { refresh: true } : {}),
+        explicitRunRerun: args?.explicitRunRerun !== false,
         ...(exec && exec.signal && typeof exec.signal === 'object' ? { signal: exec.signal } : {}),
       })
       if (!isPlainObject(result) || result.ok === false) {
@@ -1366,6 +1375,8 @@ export function registerTools(ctx, options = {}) {
         source: source.sourceId,
         mode: typeof result.mode === 'string' ? result.mode : orchestrator.mode,
         ...(result.created === true ? { created: true } : {}),
+        ...(result.cached === true ? { cached: true } : {}),
+        ...(result.reusedExistingNote === true ? { reusedExistingNote: true } : {}),
         demo: result.demo === true,
         noteId: typeof result.noteId === 'string' ? result.noteId : '',
         notePath: typeof result.notePath === 'string' ? result.notePath : '',
@@ -2468,6 +2479,22 @@ export function registerTools(ctx, options = {}) {
             type: 'object',
             additionalProperties: true,
             description: '可选：符合该模板字段的 templateData；claimId 必须指向真实 claim。',
+          },
+          forceRetry: {
+            type: 'boolean',
+            description: '显式重做：忽略同指纹 included 缓存与单 bvid 终身尝试闸门重新生成（默认 false，但显式 run 本身默认穿透 included 缓存）。',
+          },
+          forceRefresh: {
+            type: 'boolean',
+            description: '强制刷新证据快照（穿透快照 TTL 与轻量探测复用）并重新生成。默认 false。',
+          },
+          refresh: {
+            type: 'boolean',
+            description: '穿透 included 缓存与快照复用并重新生成（等价于用户要求刷新/重做）。默认 false。',
+          },
+          explicitRunRerun: {
+            type: 'boolean',
+            description: '默认 true（显式 bili_notes.run 穿透同指纹 included 缓存）；传 false 时若同指纹已有存活且不在回收站的笔记则直接复用返回、不调用模型。watch/poll 自动轮询固定传 false。',
           },
           source: sourceParameter,
         },

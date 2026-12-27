@@ -578,7 +578,7 @@ test('automatic ticks baseline once, generate only new entries, and keep a fixed
   await env.tick(29 * MINUTE)
   assert.equal(env.runCalls.length, 0, 'grid ticks are exact, not early')
   await env.tick(1 * MINUTE)
-  assert.deepEqual(env.runCalls, [{ request: NEW, allowDemo: false }])
+  assert.deepEqual(env.runCalls, [{ request: NEW, allowDemo: false, explicitRunRerun: false, trigger: 'watch' }])
   state = env.readState()
   assert.equal(state.folders.fav_111.lastResult.noted, 1)
   assert.equal(state.autoGridAt, '2026-12-13T04:30:00.000Z')

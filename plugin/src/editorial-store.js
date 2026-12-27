@@ -18,7 +18,28 @@ export const ASSESSMENT_STORE_SCHEMA_VERSION = 1
 export const ASSESSMENT_STATUSES = Object.freeze(['included', 'not_worthy', 'insufficient'])
 const STORE_CORRUPT_CODE = 'ASSESSMENT_STORE_CORRUPT'
 const STORE_UNREADABLE_CODE = 'ASSESSMENT_STORE_UNREADABLE'
-const MAX_RECORDS = 300
+export const MAX_ASSESSMENT_RECORDS = 5000
+const MAX_RECORDS = MAX_ASSESSMENT_RECORDS
+const MAX_CACHED_FILES = 32
+
+// In-memory lookup indexes keyed by resolved file path. Disk reads remain
+// authoritative whenever stat metadata changes; a failed/corrupt read always
+// evicts the cached entry rather than falling back to stale memory.
+const storeCache = new Map()
+// In-memory LRU touches keyed by `${resolvedFile}|${assessmentKey}`. Read hits
+// never rewrite a multi-megabyte ledger just to update a timestamp; the touch
+// takes effect on the next recordAssessment write via max(updatedAt, lastUsedAt).
+const lastUsedAtByKey = new Map()
+let lruClock = 0
+
+function nextLruTimestamp() {
+  lruClock = Math.max(Date.now(), lruClock + 1)
+  return lruClock
+}
+
+function lruKeyFor(file, row) {
+  return `${file}|${assessmentKeyOf(row)}`
+}
 
 function iso(value) {
   const date = value instanceof Date ? value : new Date(value ?? Date.now())
@@ -59,13 +80,107 @@ function readStore(paths) {
 function writeStore(paths, store) {
   const file = assessmentsFileOf(paths)
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
-  fs.writeFileSync(temporary, JSON.stringify(store, null, 2) + '\n', 'utf8')
-  fs.renameSync(temporary, file)
+  const temporary = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(store, null, 2) + '\n', 'utf8')
+    fs.renameSync(temporary, file)
+  } catch (cause) {
+    try { fs.rmSync(temporary, { force: true }) } catch { /* best-effort cleanup */ }
+    throw cause
+  }
+  cacheWrittenStore(file, store)
+}
+
+function buildIndexes(store) {
+  const byKey = new Map()
+  const byBvidPart = new Map()
+  for (const row of store.records) {
+    if (!row || typeof row !== 'object') continue
+    const key = assessmentKeyOf(row)
+    if (!byKey.has(key)) byKey.set(key, row)
+    const bucketKey = `${row.bvid}:${Number(row.part) || 1}`
+    let bucket = byBvidPart.get(bucketKey)
+    if (!bucket) { bucket = []; byBvidPart.set(bucketKey, bucket) }
+    bucket.push(row)
+  }
+  return { byKey, byBvidPart }
+}
+
+function makeCacheEntry(store, stat) {
+  return {
+    mtimeMs: stat?.mtimeMs ?? null,
+    size: stat?.size ?? null,
+    store,
+    ...buildIndexes(store),
+  }
+}
+
+function pruneLastUsedForFile(absFile, validKeys) {
+  const prefix = `${absFile}|`
+  for (const key of lastUsedAtByKey.keys()) {
+    if (key.startsWith(prefix) && !validKeys.has(key.slice(prefix.length))) lastUsedAtByKey.delete(key)
+  }
+}
+
+function cacheEntryFor(absFile, entry) {
+  storeCache.delete(absFile)
+  storeCache.set(absFile, entry)
+  while (storeCache.size > MAX_CACHED_FILES) {
+    const oldest = storeCache.keys().next().value
+    storeCache.delete(oldest)
+  }
+}
+
+function cacheWrittenStore(file, store) {
+  const absFile = path.resolve(file)
+  try {
+    const stat = fs.statSync(file)
+    cacheEntryFor(absFile, makeCacheEntry(store, stat))
+  } catch {
+    storeCache.delete(absFile)
+    return
+  }
+  pruneLastUsedForFile(absFile, storeCache.get(absFile).byKey)
+}
+
+function readStoreCached(paths) {
+  const file = assessmentsFileOf(paths)
+  const absFile = path.resolve(file)
+  let stat
+  try {
+    stat = fs.statSync(file)
+  } catch {
+    storeCache.delete(absFile)
+    const missing = readStore(paths)
+    return { ...missing, entry: missing.ok ? makeCacheEntry(missing.store, null) : null }
+  }
+  const cached = storeCache.get(absFile)
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return { ok: true, store: cached.store, entry: cached }
+  }
+  const read = readStore(paths)
+  if (!read.ok) {
+    storeCache.delete(absFile)
+    return read
+  }
+  // Only cache when the file did not change underneath the read. Always return
+  // an entry (cached or ephemeral) so callers can use its indexes immediately.
+  try {
+    const after = fs.statSync(file)
+    const entry = makeCacheEntry(read.store, after)
+    if (after.mtimeMs === stat.mtimeMs && after.size === stat.size) {
+      cacheEntryFor(absFile, entry)
+      pruneLastUsedForFile(absFile, entry.byKey)
+    }
+    return { ok: true, store: read.store, entry }
+  } catch {
+    return { ok: true, store: read.store, entry: makeCacheEntry(read.store, null) }
+  }
 }
 
 export function assessmentKeyOf({ bvid, part = 1, fingerprint }) {
-  return `${bvid}:${Number(part) || 1}:${fingerprint}`
+  const normalizedPart = Number.isInteger(Number(part)) && Number(part) > 0 ? Number(part) : 1
+  return `${bvid}:${normalizedPart}:${fingerprint}`
 }
 
 /** Fingerprint of the inputs that legitimately change a judgement. */
@@ -136,6 +251,7 @@ function cleanRecord(input, now) {
     fingerprint: typeof input.fingerprint === 'string' ? input.fingerprint : '',
     reasonCode: typeof input.reasonCode === 'string' ? input.reasonCode : '',
     ...(typeof input.noteId === 'string' && input.noteId ? { noteId: input.noteId } : {}),
+    ...(Number.isInteger(input.fingerprintVersion) ? { fingerprintVersion: input.fingerprintVersion } : {}),
     createdAt: created,
     updatedAt: iso(now),
   }
@@ -143,43 +259,119 @@ function cleanRecord(input, now) {
 
 export function findAssessment(paths, { bvid, part = 1, fingerprint } = {}) {
   if (typeof bvid !== 'string' || typeof fingerprint !== 'string' || !fingerprint) return null
-  const read = readStore(paths)
+  const absFile = path.resolve(assessmentsFileOf(paths))
+  const read = readStoreCached(paths)
   // A damaged cache is a miss, never a crash and never a reason to rewrite it.
   if (!read.ok) return null
-  const store = read.store
-  return (
-    store.records.find(
-      (row) => row && row.bvid === bvid && (Number(row.part) || 1) === (Number(part) || 1) && row.fingerprint === fingerprint,
-    ) ?? null
-  )
+  const bucket = read.entry?.byBvidPart.get(`${bvid}:${Number(part) || 1}`) ?? []
+  const found = bucket.find(
+    (row) => row && row.bvid === bvid && (Number(row.part) || 1) === (Number(part) || 1) && row.fingerprint === fingerprint,
+  ) ?? null
+  if (found) lastUsedAtByKey.set(lruKeyFor(absFile, found), nextLruTimestamp())
+  return found
+}
+
+function activityTimeOf(absFile, row) {
+  const updatedMs = Date.parse(row?.updatedAt ?? '')
+  const touchedMs = lastUsedAtByKey.get(lruKeyFor(absFile, row)) ?? 0
+  return Math.max(Number.isFinite(updatedMs) ? updatedMs : 0, touchedMs)
 }
 
 export function recordAssessment(paths, input, { now = new Date() } = {}) {
   const record = cleanRecord(input, now)
   if (!record) return { ok: false, code: 'ASSESSMENT_INVALID' }
-  const read = readStore(paths)
+  const absFile = path.resolve(assessmentsFileOf(paths))
+  const read = readStoreCached(paths)
   if (!read.ok) return { ok: false, code: read.code, message: read.message }
   try {
     const store = read.store
     const key = assessmentKeyOf(record)
-    const existing = store.records.find((row) => assessmentKeyOf(row) === key)
+    const existing = (read.entry?.byKey.get(key)) ?? store.records.find((row) => assessmentKeyOf(row) === key)
     if (existing) {
       record.id = existing.id
       record.createdAt = existing.createdAt
     }
     const records = store.records.filter((row) => assessmentKeyOf(row) !== key)
     records.push(record)
-    records.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))
-    writeStore(paths, { schemaVersion: ASSESSMENT_STORE_SCHEMA_VERSION, records: records.slice(0, MAX_RECORDS) })
+    // Effective LRU activity orders eviction (and persisted order) while each
+    // record keeps its own updatedAt for display/audit compatibility.
+    records.sort((a, b) => activityTimeOf(absFile, b) - activityTimeOf(absFile, a) || String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))
+    const kept = records.slice(0, MAX_RECORDS)
+    writeStore(paths, { schemaVersion: ASSESSMENT_STORE_SCHEMA_VERSION, records: kept })
     return { ok: true, record }
   } catch (cause) {
     return { ok: false, code: 'ASSESSMENT_WRITE_FAILED', message: String(cause?.message ?? cause) }
   }
 }
 
+/**
+ * Re-key one cached assessment onto a newer fingerprint without changing its
+ * judgement or creation metadata. Disk is read directly; corrupt/unreadable
+ * ledgers are never overwritten.
+ */
+export function migrateAssessmentFingerprint(paths, {
+  bvid,
+  part = 1,
+  fromFingerprint,
+  toFingerprint,
+  fingerprintVersion = 2,
+  // Accepted for API symmetry; migration intentionally preserves updatedAt.
+  now: _now = new Date(),
+} = {}) {
+  void _now
+  // Part follows assessmentKeyOf's positive-integer defaulting convention.
+  const normalizedPart = Number.isInteger(Number(part)) && Number(part) > 0 ? Number(part) : 1
+  if (
+    typeof bvid !== 'string' || !bvid
+    || typeof fromFingerprint !== 'string' || !fromFingerprint
+    || typeof toFingerprint !== 'string' || !toFingerprint
+    || !Number.isInteger(fingerprintVersion)
+  ) {
+    return { ok: false, migrated: false, code: 'ASSESSMENT_INVALID' }
+  }
+  const absFile = path.resolve(assessmentsFileOf(paths))
+  // Read straight from disk and drop any cached view on failure.
+  const read = readStore(paths)
+  if (!read.ok) {
+    storeCache.delete(absFile)
+    return { ok: false, migrated: false, code: read.code }
+  }
+  try {
+    const store = read.store
+    const source = store.records.find(
+      (row) => row && row.bvid === bvid && (Number(row.part) || 1) === normalizedPart && row.fingerprint === fromFingerprint,
+    )
+    if (!source) return { ok: false, migrated: false, code: 'ASSESSMENT_NOT_FOUND' }
+    const targetKey = assessmentKeyOf({ bvid, part: normalizedPart, fingerprint: toFingerprint })
+    const sourceKey = assessmentKeyOf(source)
+    const conflictingTarget = store.records.find(
+      (row) => row && assessmentKeyOf(row) === targetKey && assessmentKeyOf(row) !== sourceKey,
+    )
+    const inheritedNoteId = !source.noteId && typeof conflictingTarget?.noteId === 'string' && conflictingTarget.noteId
+      ? { noteId: conflictingTarget.noteId }
+      : {}
+    const migrated = {
+      ...source,
+      ...inheritedNoteId,
+      fingerprint: toFingerprint,
+      fingerprintVersion,
+    }
+    const records = store.records.filter((row) => {
+      const key = assessmentKeyOf(row)
+      return key !== sourceKey && key !== targetKey
+    })
+    records.push(migrated)
+    records.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))
+    writeStore(paths, { schemaVersion: ASSESSMENT_STORE_SCHEMA_VERSION, records: records.slice(0, MAX_RECORDS) })
+    return { ok: true, migrated: true, record: migrated }
+  } catch (cause) {
+    return { ok: false, migrated: false, code: 'ASSESSMENT_WRITE_FAILED', message: String(cause?.message ?? cause) }
+  }
+}
+
 export function listAssessments(paths, { limit = 50, status = null } = {}) {
   const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 50
-  const read = readStore(paths)
+  const read = readStoreCached(paths)
   if (!read.ok) {
     return {
       ok: false,

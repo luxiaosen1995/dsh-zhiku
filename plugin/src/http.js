@@ -600,6 +600,10 @@ export function describeSettings(config = {}) {
     snapshot: {
       enabled: snapshot.enabled,
       videoBackup: snapshot.videoBackup,
+      videoBackupMode: snapshot.videoBackupMode,
+      reuseEnabled: snapshot.reuseEnabled,
+      reuseTtlMs: snapshot.reuseTtlMs,
+      autoPruneDuplicates: snapshot.autoPruneDuplicates,
       hotCommentsLimit: snapshot.hotCommentsLimit,
       videoQuality: snapshot.videoQuality,
       videoMaxHeight: snapshot.videoMaxHeight,

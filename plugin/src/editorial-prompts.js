@@ -131,8 +131,33 @@ export const STAGE_TEMPLATE_VARIABLES = Object.freeze({
   ]),
 })
 
-function evidenceForPrompt(pack) {
+/**
+ * Lossless exact-text dedupe for community rows: keeps the first row object
+ * verbatim (including its original id/time/likes and unmodified text). Does NOT
+ * use sources.js dedupeNoise here because that helper strips id/time and applies
+ * Top-N caps, both of which would break evidence-id contracts and full context.
+ */
+export function dedupeExactCommunityRows(rows, keyOf) {
+  const input = Array.isArray(rows) ? rows : []
+  const keyFn = typeof keyOf === 'function'
+    ? keyOf
+    : (row) => String(row?.text ?? '').replace(/\s+/g, ' ').trim()
+  const seen = new Set()
+  const out = []
+  for (const row of input) {
+    const key = keyFn(row)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(row)
+  }
+  return out
+}
+
+function evidenceForPrompt(pack, options = {}) {
   const value = pack && typeof pack === 'object' ? pack : {}
+  const dedupe = options?.dedupeExactCommunity === true
+  const danmakuRows = dedupe ? dedupeExactCommunityRows(value.danmaku) : (value.danmaku ?? [])
+  const commentRows = dedupe ? dedupeExactCommunityRows(value.comments) : (value.comments ?? [])
   return {
     video: {
       title: value.video?.title ?? '',
@@ -142,12 +167,13 @@ function evidenceForPrompt(pack) {
       description: value.video?.description ?? '',
     },
     transcript: (value.transcriptRows ?? []).map((row) => ({ start: row.start, end: row.end, text: row.text })),
-    danmaku: (value.danmaku ?? []).map((row) => ({ id: row.id, time: row.time, text: row.text })),
-    comments: (value.comments ?? []).map((row) => ({ id: row.id, text: row.text, likes: row.likes ?? null })),
+    danmaku: danmakuRows.map((row) => ({ id: row.id, time: row.time, text: row.text })),
+    comments: commentRows.map((row) => ({ id: row.id, text: row.text, likes: row.likes ?? null })),
     external: (value.external ?? []).map((row) => ({
       id: row.id, title: row.title, url: row.url, sourceLevel: row.sourceLevel, text: row.text,
     })),
     warnings: Array.isArray(value.warnings) ? value.warnings : [],
+    ...(Array.isArray(value.mapClaims) ? { mapClaims: value.mapClaims } : {}),
   }
 }
 
@@ -265,7 +291,7 @@ function retryVariables(retryErrors, stage = 'assessment') {
   return { line: rows.length ? prefix + rows.join('；') : '', raw: rows.join('；') }
 }
 
-export function assessmentTemplateVariables(pack, { tier = 'basic', threshold = ASSESSMENT_THRESHOLD, retryErrors = [] } = {}) {
+export function assessmentTemplateVariables(pack, { tier = 'basic', threshold = ASSESSMENT_THRESHOLD, retryErrors = [], dedupeExactCommunity = false } = {}) {
   const effectiveTier = EDITORIAL_TIERS.includes(tier) ? tier : 'basic'
   const retry = retryVariables(retryErrors, 'assessment')
   return {
@@ -279,11 +305,11 @@ export function assessmentTemplateVariables(pack, { tier = 'basic', threshold = 
     dataRule: DATA_RULE,
     retryLine: retry.line,
     retryErrors: retry.raw,
-    evidenceJson: dataJson(evidenceForPrompt(pack)),
+    evidenceJson: dataJson(evidenceForPrompt(pack, { dedupeExactCommunity })),
   }
 }
 
-export function synthesisTemplateVariables(pack, { tier = 'basic', templateId = '', templatePrompt = '', retryErrors = [], templateChoice = 'forced' } = {}) {
+export function synthesisTemplateVariables(pack, { tier = 'basic', templateId = '', templatePrompt = '', retryErrors = [], templateChoice = 'forced', dedupeExactCommunity = false } = {}) {
   const effectiveTier = EDITORIAL_TIERS.includes(tier) ? tier : 'basic'
   const retry = retryVariables(retryErrors, 'synthesis')
   const promptText = typeof templatePrompt === 'string' ? templatePrompt : ''
@@ -308,7 +334,7 @@ export function synthesisTemplateVariables(pack, { tier = 'basic', templateId = 
     dataRule: DATA_RULE,
     retryLine: retry.line,
     retryErrors: retry.raw,
-    evidenceJson: dataJson(evidenceForPrompt(pack)),
+    evidenceJson: dataJson(evidenceForPrompt(pack, { dedupeExactCommunity })),
   }
 }
 

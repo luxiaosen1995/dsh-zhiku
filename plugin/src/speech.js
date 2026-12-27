@@ -12,6 +12,7 @@
  *     caveat. No timestamps are invented as if they came from human captions.
  */
 
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -343,9 +344,48 @@ function speechFailure(code, message, extra = {}) {
   return { ok: false, code, message: String(message || code), ...extra }
 }
 
+/** Pure cache key for one ASR job (provider/language/chunking/fingerprint bound). */
+export function asrCacheKeyOf({
+  providerId,
+  providerKind = 'local',
+  language = 'auto',
+  chunkSeconds,
+  audioFingerprint,
+} = {}) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        v: 1,
+        providerId,
+        providerKind,
+        language,
+        chunkSeconds,
+        audioFingerprint,
+      }),
+    )
+    .digest('hex')
+}
+
+function writeJsonAtomicSync(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  const temp = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+    fs.renameSync(temp, filePath)
+  } catch (cause) {
+    try {
+      fs.rmSync(temp, { force: true })
+    } catch {
+      // best-effort temp cleanup
+    }
+    throw cause
+  }
+}
+
 /**
  * Transcribe one Bilibili video through an explicit host speech provider.
  * deps let tests replace yt-dlp/ffmpeg and even the host service object.
+ * Optional `cacheDir` enables per-chunk checkpoints and a full transcript cache.
  */
 export async function transcribeViaHostSpeech(options = {}) {
   const {
@@ -355,6 +395,8 @@ export async function transcribeViaHostSpeech(options = {}) {
     language = 'auto',
     url,
     deps = {},
+    cacheDir,
+    audioFingerprint,
   } = options
   const snapshot = readSpeechSnapshot(service)
   if (!snapshot.available) {
@@ -405,24 +447,8 @@ export async function transcribeViaHostSpeech(options = {}) {
       : ASR_CHUNK_SECONDS
     const split = splitPcmToWavChunks(decoded.pcm, { chunkSeconds })
     if (!split.ok) return speechFailure(split.code, split.message, { providerId: provider.id })
-    const results = []
-    for (const chunk of split.chunks) {
-      let transcript
-      try {
-        const spec = service.resolve({ audio: chunk.wav, language, providerId: provider.id })
-        const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined
-        transcript = await service.transcribe(spec, signal)
-      } catch (cause) {
-        return speechFailure('ASR_TRANSCRIBE_FAILED', String(cause?.message ?? cause), { providerId: provider.id, chunk: chunk.index })
-      }
-      if (!transcript || typeof transcript.text !== 'string') {
-        return speechFailure('ASR_EMPTY', '语音识别没有返回文字', { providerId: provider.id, chunk: chunk.index })
-      }
-      results.push({ startSec: chunk.startSec, durationSec: chunk.durationSec, text: transcript.text })
-    }
-    const rows = asrTextToRows(results, split.totalDuration)
-    if (rows.length === 0) return speechFailure('ASR_EMPTY', '语音识别结果为空', { providerId: provider.id })
-    return {
+
+    const successPayload = (rows, totalDuration) => ({
       ok: true,
       subtitles: rows,
       count: rows.length,
@@ -433,11 +459,173 @@ export async function transcribeViaHostSpeech(options = {}) {
       providerName: provider.name,
       providerLocation: provider.location,
       language,
-      durationSec: split.totalDuration,
-      audioSeconds: split.totalDuration,
+      durationSec: totalDuration,
+      audioSeconds: totalDuration,
       chunks: split.chunks.length,
       timing: 'estimated-by-chunk',
       attempts: [],
+    })
+
+    const hasCache = typeof cacheDir === 'string' && cacheDir.trim().length > 0
+    let jobCacheDir = null
+    let cacheKey = null
+    let fp = null
+    const cacheWarnings = []
+    const pushCacheWarning = (code) => {
+      if (!cacheWarnings.includes(code)) cacheWarnings.push(code)
+    }
+    const failureCacheExtra = (completed) =>
+      hasCache
+        ? {
+            cacheKey,
+            cacheDir: jobCacheDir,
+            completedChunks: completed,
+            totalChunks: split.chunks.length,
+            resumable: true,
+            ...(cacheWarnings.length ? { warnings: [...cacheWarnings] } : {}),
+          }
+        : {}
+
+    if (hasCache) {
+      fp =
+        typeof audioFingerprint === 'string' && audioFingerprint.trim()
+          ? audioFingerprint.trim()
+          : createHash('sha256')
+              .update(
+                Buffer.isBuffer(decoded.pcm)
+                  ? decoded.pcm
+                  : Buffer.from(decoded.pcm.buffer, decoded.pcm.byteOffset, decoded.pcm.byteLength),
+              )
+              .digest('hex')
+      cacheKey = asrCacheKeyOf({
+        providerId: provider.id,
+        providerKind,
+        language,
+        chunkSeconds,
+        audioFingerprint: fp,
+      })
+      jobCacheDir = path.join(cacheDir, cacheKey)
+      try {
+        fs.mkdirSync(jobCacheDir, { recursive: true })
+      } catch {
+        pushCacheWarning('ASR_CACHE_WRITE_FAILED')
+      }
+
+      try {
+        const fullFile = path.join(jobCacheDir, 'transcript.json')
+        if (fs.existsSync(fullFile)) {
+          const parsed = JSON.parse(fs.readFileSync(fullFile, 'utf8'))
+          const meta = parsed?.meta
+          if (
+            parsed &&
+            Array.isArray(parsed.rows) &&
+            parsed.rows.length > 0 &&
+            isPlainObject(meta) &&
+            meta.providerId === provider.id &&
+            meta.language === language &&
+            meta.chunkSeconds === chunkSeconds &&
+            meta.chunkCount === split.chunks.length &&
+            meta.audioFingerprint === fp
+          ) {
+            return { ...successPayload(parsed.rows, split.totalDuration), cacheHit: true, cacheKey }
+          }
+        }
+      } catch {
+        // Corrupt transcript cache is treated as a miss.
+      }
+    }
+
+    const results = []
+    const fromCacheFlags = []
+    for (const chunk of split.chunks) {
+      if (jobCacheDir) {
+        try {
+          const chunkFile = path.join(jobCacheDir, `chunk-${chunk.index}.json`)
+          if (fs.existsSync(chunkFile)) {
+            const data = JSON.parse(fs.readFileSync(chunkFile, 'utf8'))
+            if (
+              data &&
+              data.index === chunk.index &&
+              data.providerId === provider.id &&
+              data.language === language &&
+              data.chunkSeconds === chunkSeconds &&
+              typeof data.text === 'string'
+            ) {
+              results.push({ startSec: chunk.startSec, durationSec: chunk.durationSec, text: data.text })
+              fromCacheFlags.push(true)
+              continue
+            }
+          }
+        } catch {
+          // Unreadable chunk checkpoint is recomputed below.
+        }
+      }
+
+      let transcript
+      try {
+        const spec = service.resolve({ audio: chunk.wav, language, providerId: provider.id })
+        const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined
+        transcript = await service.transcribe(spec, signal)
+      } catch (cause) {
+        return speechFailure('ASR_TRANSCRIBE_FAILED', String(cause?.message ?? cause), {
+          providerId: provider.id,
+          chunk: chunk.index,
+          ...failureCacheExtra(results.length),
+        })
+      }
+      if (!transcript || typeof transcript.text !== 'string') {
+        return speechFailure('ASR_EMPTY', '语音识别没有返回文字', {
+          providerId: provider.id,
+          chunk: chunk.index,
+          ...failureCacheExtra(results.length),
+        })
+      }
+      results.push({ startSec: chunk.startSec, durationSec: chunk.durationSec, text: transcript.text })
+      fromCacheFlags.push(false)
+      if (jobCacheDir) {
+        try {
+          writeJsonAtomicSync(path.join(jobCacheDir, `chunk-${chunk.index}.json`), {
+            index: chunk.index,
+            providerId: provider.id,
+            language,
+            chunkSeconds,
+            text: transcript.text,
+          })
+        } catch {
+          pushCacheWarning('ASR_CACHE_WRITE_FAILED')
+        }
+      }
+    }
+    const rows = asrTextToRows(results, split.totalDuration)
+    if (rows.length === 0) {
+      return speechFailure('ASR_EMPTY', '语音识别结果为空', {
+        providerId: provider.id,
+        ...failureCacheExtra(results.length),
+      })
+    }
+    const success = successPayload(rows, split.totalDuration)
+    if (!hasCache) return success
+
+    const allFromCache = split.chunks.length > 0 && fromCacheFlags.every(Boolean)
+    try {
+      writeJsonAtomicSync(path.join(jobCacheDir, 'transcript.json'), {
+        meta: {
+          providerId: provider.id,
+          language,
+          chunkSeconds,
+          chunkCount: split.chunks.length,
+          audioFingerprint: fp,
+        },
+        rows,
+      })
+    } catch {
+      pushCacheWarning('ASR_CACHE_WRITE_FAILED')
+    }
+    return {
+      ...success,
+      cacheHit: allFromCache,
+      cacheKey,
+      ...(cacheWarnings.length ? { warnings: cacheWarnings } : {}),
     }
   } finally {
     if (ownsDir && workDir) {

@@ -51,9 +51,15 @@ import {
   SNAPSHOT_HTML_MAX_BYTES,
   SNAPSHOT_SCHEMA_VERSION,
   buildManifest,
+  computeCaptureProbeHash,
+  computeStoredContentHashV2,
+  findLatestCaptureManifest,
   findSnapshotVideoBackup,
   htmlSecurityReport,
+  invalidateSummarizeSnapshotsCache,
   isVideoBackupFile,
+  normalizeProbeHotItems,
+  readCaptureProbeHash,
   readSnapshotManifest,
   validateManifest,
   writeSnapshotFiles,
@@ -61,6 +67,7 @@ import {
 
 export { SNAPSHOT_HTML_MAX_BYTES }
 export const SNAPSHOT_VIDEO_DOWNLOAD_TIMEOUT_MS = 120_000
+export const DEFAULT_SNAPSHOT_REUSE_TTL_MS = 24 * 60 * 60 * 1000
 export const VIDEO_QUALITY_PROFILES = Object.freeze({
   space: Object.freeze({ videoMaxHeight: 480, videoBitrateKbps: 700 }),
   balanced: Object.freeze({ videoMaxHeight: 720, videoBitrateKbps: 1500 }),
@@ -78,6 +85,10 @@ export const SNAPSHOT_SETTINGS_DEFAULTS = Object.freeze({
   htmlMaxBytes: SNAPSHOT_HTML_MAX_BYTES,
   timeoutMs: DEFAULT_TIMEOUT_MS,
   retentionDays: 30,
+  videoBackupMode: 'always',
+  reuseEnabled: true,
+  reuseTtlMs: DEFAULT_SNAPSHOT_REUSE_TTL_MS,
+  autoPruneDuplicates: true,
 })
 export const SNAPSHOT_VIDEO_BACKUP_CODES = Object.freeze([
   'DEPENDENCY_MISSING:yt-dlp',
@@ -258,6 +269,14 @@ export function snapshotSettingsOf(config = {}) {
       Number.isInteger(raw.danmakuLimit) && raw.danmakuLimit > 0
         ? Math.min(raw.danmakuLimit, MAX_DANMAKU)
         : legacyDanmaku,
+    videoBackupMode:
+      raw.videoBackupMode === 'on-demand' ? 'on-demand' : SNAPSHOT_SETTINGS_DEFAULTS.videoBackupMode,
+    reuseEnabled: bool(raw.reuseEnabled, SNAPSHOT_SETTINGS_DEFAULTS.reuseEnabled),
+    reuseTtlMs:
+      Number.isFinite(Number(raw.reuseTtlMs)) && Number(raw.reuseTtlMs) > 0
+        ? Math.min(30 * 24 * 60 * 60 * 1000, Math.max(60_000, Math.floor(Number(raw.reuseTtlMs))))
+        : SNAPSHOT_SETTINGS_DEFAULTS.reuseTtlMs,
+    autoPruneDuplicates: bool(raw.autoPruneDuplicates, SNAPSHOT_SETTINGS_DEFAULTS.autoPruneDuplicates),
     hotCommentsMaxRequests:
       Number.isInteger(raw.hotCommentsMaxRequests) && raw.hotCommentsMaxRequests > 0
         ? raw.hotCommentsMaxRequests
@@ -894,6 +913,287 @@ export function createSnapshotCollector(options = {}) {
     }
   }
 
+  async function fetchSubtitlesSection({ bvid, cid, getClient }) {
+    if (!cid) return { ok: false, code: 'NO_CID', warning: 'SUBTITLES_FAILED:NO_CID', lines: [] }
+    try {
+      const result =
+        typeof fetchers.subtitles === 'function'
+          ? await fetchers.subtitles({ bvid, cid, client: getClient() })
+          : await fetchSubtitles(getClient(), { bvid, cid })
+      if (result && result.ok !== false) {
+        const lines = Array.isArray(result.lines)
+          ? result.lines
+          : Array.isArray(result.subtitles)
+            ? result.subtitles
+            : Array.isArray(result.items)
+              ? result.items
+              : []
+        if (lines.length > 0) {
+          const provenance =
+            typeof result.provenance === 'string' && result.provenance ? result.provenance : undefined
+          return { ok: true, payload: { lines, ...(provenance ? { provenance } : {}) }, lines }
+        }
+        // Interface succeeded with no subtitle track: honest empty, not a network failure.
+        return { ok: true, empty: true, payload: null, lines: [], warning: 'SUBTITLES_FAILED:EMPTY' }
+      }
+      return { ok: false, code: result?.code ?? 'UNKNOWN', lines: [], warning: `SUBTITLES_FAILED:${result?.code ?? 'UNKNOWN'}` }
+    } catch (cause) {
+      const code = cause?.code ?? 'EXCEPTION'
+      return {
+        ok: false,
+        code,
+        message: messageOf(cause),
+        lines: [],
+        warning: `SUBTITLES_FAILED:${code}`,
+      }
+    }
+  }
+
+  async function fetchHotCommentsSection({ aid, getClient, settings, limit }) {
+    if (!aid) return { ok: false, code: 'NO_AID', warning: 'HOT_COMMENTS_FAILED:NO_AID', items: [] }
+    try {
+      const result =
+        typeof fetchers.hotComments === 'function'
+          ? await fetchers.hotComments({
+              aid,
+              client: getClient(),
+              limit,
+              replies: true,
+              maxRequests: settings.hotCommentsMaxRequests,
+            })
+          : await fetchHotComments(getClient(), {
+              aid,
+              limit,
+              replies: true,
+              ...(settings.hotCommentsMaxRequests ? { maxRequests: settings.hotCommentsMaxRequests } : {}),
+            })
+      if (result && result.ok !== false) {
+        const items = Array.isArray(result.items) ? result.items : Array.isArray(result) ? result : []
+        return {
+          ok: true,
+          items,
+          warnings: Array.isArray(result.warnings) ? result.warnings.filter((w) => typeof w === 'string' && w) : [],
+          truncated: result.truncated === true,
+        }
+      }
+      return { ok: false, code: result?.code ?? 'UNKNOWN', items: [], warning: `HOT_COMMENTS_FAILED:${result?.code ?? 'UNKNOWN'}` }
+    } catch (cause) {
+      const code = cause?.code ?? 'EXCEPTION'
+      return {
+        ok: false,
+        code,
+        message: messageOf(cause),
+        items: [],
+        warning: `HOT_COMMENTS_FAILED:${code}`,
+      }
+    }
+  }
+
+  /**
+   * Lightweight probe (B2): fetches subtitles and hot comments only — never
+   * downloads video, never fetches page.html, never writes to disk.
+   */
+  async function probeForReuse({ bvid, p = 1, note = null, aid: aidArg, cid: cidArg, signal } = {}) {
+    const settings = currentSettings()
+    if (signal?.aborted) return { ok: false, code: 'ABORTED', message: 'probe aborted' }
+    if (!paths || typeof paths !== 'object') {
+      return { ok: false, code: 'SNAPSHOT_PATHS_MISSING', message: 'snapshot collector needs resolved paths' }
+    }
+    if (typeof bvid !== 'string' || !BVID_RE.test(bvid)) {
+      return { ok: false, code: 'INVALID_BVID', message: 'bvid must look like BV + 10 chars' }
+    }
+    const source = isPlainObject(note?.source) ? note.source : {}
+    let aid = positiveInt(aidArg) ?? positiveInt(source.aid)
+    let cid = positiveInt(cidArg) ?? positiveInt(source.cid)
+
+    const cookie = await resolveCookie(cookieProvider)
+    if (!cookie.ok && !hasAnyFetcher) {
+      return { ok: false, code: 'SNAPSHOT_SKIPPED', message: cookie.reason || 'NO_COOKIE' }
+    }
+    const client = makeClient(cookie.ok ? cookie.value : '')
+    const getClient = () => client
+
+    if ((!aid || !cid) && (typeof fetchers.meta === 'function' || transport.isFn || transport.isGetter)) {
+      try {
+        const result = await withTimeout(
+          Promise.resolve(
+            typeof fetchers.meta === 'function'
+              ? fetchers.meta({ bvid, aid, p, client })
+              : fetchVideoMeta(client, { bvid, ...(aid ? { aid } : {}), part: p }),
+          ),
+          settings.timeoutMs,
+          'PROBE_TIMEOUT',
+        )
+        if (result && result.ok !== false) {
+          const fetched = isPlainObject(result.video) ? result.video : isPlainObject(result.meta) ? result.meta : result
+          if (isPlainObject(fetched)) {
+            aid = positiveInt(fetched.aid) ?? aid
+            cid = positiveInt(fetched.cid) ?? cid
+          }
+        }
+      } catch {
+        // Subtitle/hot-comment steps below report missing ids honestly.
+      }
+    }
+    if (!cid) return { ok: false, code: 'PROBE_SUBTITLE_NO_CID', message: 'probe needs cid to fetch subtitles' }
+    if (!aid) return { ok: false, code: 'PROBE_HOT_COMMENTS_NO_AID', message: 'probe needs aid to fetch hot comments' }
+
+    let subProbe
+    try {
+      subProbe = await withTimeout(
+        fetchSubtitlesSection({ bvid, cid, getClient }),
+        settings.timeoutMs,
+        'PROBE_TIMEOUT',
+      )
+    } catch (cause) {
+      return { ok: false, code: cause?.code ?? 'SUBTITLES_PROBE_FAILED', message: messageOf(cause) }
+    }
+    if (!subProbe.ok) {
+      return { ok: false, code: subProbe.code || 'SUBTITLES_PROBE_FAILED', message: subProbe.message || `字幕探测失败（${subProbe.code || 'UNKNOWN'}）` }
+    }
+
+    let hotProbe
+    try {
+      hotProbe = await withTimeout(
+        fetchHotCommentsSection({ aid, getClient, settings, limit: settings.hotCommentsLimit }),
+        settings.timeoutMs,
+        'PROBE_TIMEOUT',
+      )
+    } catch (cause) {
+      return { ok: false, code: cause?.code ?? 'HOT_COMMENTS_PROBE_FAILED', message: messageOf(cause) }
+    }
+    if (!hotProbe.ok) {
+      return { ok: false, code: hotProbe.code || 'HOT_COMMENTS_PROBE_FAILED', message: hotProbe.message || `热评探测失败（${hotProbe.code || 'UNKNOWN'}）` }
+    }
+
+    const subtitlesLines = subProbe.lines
+    const hotCommentItems = normalizeProbeHotItems(hotProbe.items)
+    const probeHash = computeCaptureProbeHash({ bvid, p, subtitlesLines, hotCommentItems })
+    return {
+      ok: true,
+      probeHash,
+      subtitlesLines,
+      hotCommentItems,
+      subtitleCount: subtitlesLines.length,
+      commentCount: hotCommentItems.length,
+      probedAt: isoNowOf(now),
+    }
+  }
+
+  function reuseSummaryOf(existing, { warnings, probeHash, probeCode }) {
+    const manifest = existing.manifest
+    const files = isPlainObject(manifest.files) ? manifest.files : {}
+    const bytes = {
+      html: files['page.html']?.bytes ?? 0,
+      video: Object.entries(files)
+        .filter(([name]) => isVideoBackupFile(name))
+        .reduce((sum, [, entry]) => sum + (entry?.bytes ?? 0), 0),
+      total: Object.values(files).reduce((sum, entry) => sum + (entry?.bytes ?? 0), 0),
+    }
+    return {
+      ok: true,
+      status: 'reused',
+      dir: existing.dir,
+      capturedAt: manifest.capturedAt,
+      bvid: manifest.bvid,
+      p: manifest.p,
+      hash: manifest.contentHash,
+      manifest,
+      counts: manifest.counts,
+      videoBackup: isPlainObject(manifest.videoBackup) ? { ...manifest.videoBackup } : { status: 'unknown' },
+      bytes,
+      warnings,
+      reusedCapture: true,
+      probeHash: probeHash ?? null,
+      ...(probeCode ? { probeCode } : {}),
+      ...(manifest.htmlSanitized ? { htmlSanitized: manifest.htmlSanitized } : {}),
+    }
+  }
+
+  /**
+   * B2 TTL-bounded capture reuse. Reuse paths never download video, never touch
+   * videoBackup fetcher and never rewrite manifest.json.
+   */
+  async function collectForNoteWithReuse(input = {}) {
+    const args = isPlainObject(input) ? input : {}
+    const withReuse = (result, reused, reason) =>
+      isPlainObject(result) ? { ...result, reusedCapture: reused, reuseReason: reason } : result
+
+    const refresh = args.refresh === true || args.forceRefresh === true
+    const reuseEnabled = args.reuseEnabled !== false
+    if (!reuseEnabled || refresh) {
+      const result = await collectForNote(args)
+      return withReuse(result, false, refresh ? 'refresh' : 'reuse_disabled')
+    }
+
+    const source = isPlainObject(args.note?.source) ? args.note.source : {}
+    const bvid =
+      typeof source.bvid === 'string' && source.bvid.trim()
+        ? source.bvid.trim()
+        : typeof args.bvid === 'string'
+          ? args.bvid.trim()
+          : ''
+    const p = positiveInt(source.part ?? source.p ?? args.p ?? 1) ?? 1
+    if (!BVID_RE.test(bvid)) {
+      const result = await collectForNote(args)
+      return withReuse(result, false, 'no_existing_capture')
+    }
+
+    const existing = findLatestCaptureManifest(paths, bvid, p)
+    if (!existing.ok) {
+      const result = await collectForNote(args)
+      return withReuse(result, false, 'no_existing_capture')
+    }
+    const rawTtl = Number(args.ttlMs ?? currentSettings().reuseTtlMs ?? DEFAULT_SNAPSHOT_REUSE_TTL_MS)
+    const ttlMs = Number.isFinite(rawTtl) && rawTtl >= 0 ? rawTtl : DEFAULT_SNAPSHOT_REUSE_TTL_MS
+    if (!Number.isFinite(existing.ageMs) || existing.ageMs > ttlMs) {
+      const result = await collectForNote(args)
+      return withReuse(result, false, 'ttl_expired')
+    }
+
+    let probe
+    try {
+      probe = await probeForReuse({
+        bvid,
+        p,
+        note: args.note,
+        aid: args.aid,
+        cid: args.cid,
+        signal: args.signal,
+      })
+    } catch (cause) {
+      probe = { ok: false, code: typeof cause?.code === 'string' ? cause.code : 'PROBE_EXCEPTION' }
+    }
+
+    if (probe && probe.ok && probe.probeHash) {
+      const existingHash = readCaptureProbeHash(paths, existing.manifest)
+      if (existingHash && existingHash === probe.probeHash) {
+        cachedManifest = existing.manifest
+        return {
+          ...reuseSummaryOf(existing, { warnings: [], probeHash: probe.probeHash }),
+          reuseReason: 'probe_match',
+        }
+      }
+      const result = await collectForNote(args)
+      return withReuse(result, false, 'probe_mismatch')
+    }
+
+    // Bounded fallback on probe network failure:
+    // - only within reuse TTL (checked above);
+    // - explicitly flagged via warnings:['SNAPSHOT_PROBE_UNAVAILABLE_REUSED'];
+    // - bypassed whenever caller passes refresh/forceRefresh/reuseEnabled:false.
+    // Can be removed once probe availability is guaranteed (e.g. offline mode).
+    cachedManifest = existing.manifest
+    return {
+      ...reuseSummaryOf(existing, {
+        warnings: ['SNAPSHOT_PROBE_UNAVAILABLE_REUSED'],
+        probeHash: null,
+        probeCode: probe?.code ?? 'PROBE_FAILED',
+      }),
+      reuseReason: 'probe_unavailable_fallback',
+    }
+  }
+
   async function collectImpl(input = {}) {
     const args = isPlainObject(input) ? input : {}
     const settings = currentSettings()
@@ -1052,37 +1352,9 @@ export function createSnapshotCollector(options = {}) {
     if (htmlError) addWarning(warnings, `HTML_FETCH_FAILED:${htmlError}`)
 
     // 3. Subtitles (AI transcripts keep their provenance).
-    let subtitlesPayload = null
-    if (cid) {
-      try {
-        const result =
-          typeof fetchers.subtitles === 'function'
-            ? await fetchers.subtitles({ bvid, cid, client: getClient() })
-            : await fetchSubtitles(getClient(), { bvid, cid })
-        if (result && result.ok !== false) {
-          const lines = Array.isArray(result.lines)
-            ? result.lines
-            : Array.isArray(result.subtitles)
-              ? result.subtitles
-              : Array.isArray(result.items)
-                ? result.items
-                : []
-          if (lines.length > 0) {
-            const provenance =
-              typeof result.provenance === 'string' && result.provenance ? result.provenance : undefined
-            subtitlesPayload = { lines, ...(provenance ? { provenance } : {}) }
-          } else {
-            addWarning(warnings, 'SUBTITLES_FAILED:EMPTY')
-          }
-        } else {
-          addWarning(warnings, `SUBTITLES_FAILED:${result?.code ?? 'UNKNOWN'}`)
-        }
-      } catch (cause) {
-        addWarning(warnings, `SUBTITLES_FAILED:${cause?.code ?? 'EXCEPTION'}`)
-      }
-    } else {
-      addWarning(warnings, 'SUBTITLES_FAILED:NO_CID')
-    }
+    const subtitleFetch = await fetchSubtitlesSection({ bvid, cid, getClient })
+    const subtitlesPayload = subtitleFetch.ok ? subtitleFetch.payload : null
+    if (subtitleFetch.warning) addWarning(warnings, subtitleFetch.warning)
 
     // 4. Danmaku (existing MAX_DANMAKU cap; counts report what was stored).
     let danmakuRows = null
@@ -1107,50 +1379,26 @@ export function createSnapshotCollector(options = {}) {
     }
 
     // 5. Hot comments: top N (default 100, max 100) + every sub-reply.
-    let hotItems = null
-    if (aid) {
-      try {
-        const result =
-          typeof fetchers.hotComments === 'function'
-            ? await fetchers.hotComments({
-                aid,
-                client: getClient(),
-                limit: settings.hotCommentsLimit,
-                replies: true,
-                maxRequests: settings.hotCommentsMaxRequests,
-              })
-            : await fetchHotComments(getClient(), {
-                aid,
-                limit: settings.hotCommentsLimit,
-                replies: true,
-                ...(settings.hotCommentsMaxRequests
-                  ? { maxRequests: settings.hotCommentsMaxRequests }
-                  : {}),
-              })
-        if (result && result.ok !== false) {
-          hotItems = Array.isArray(result.items) ? result.items : Array.isArray(result) ? result : []
-          for (const warning of Array.isArray(result.warnings) ? result.warnings : []) {
-            addWarning(warnings, warning)
-          }
-          if (result.truncated === true) addWarning(warnings, 'HOT_COMMENTS_TRUNCATED')
-        } else {
-          addWarning(warnings, `HOT_COMMENTS_FAILED:${result?.code ?? 'UNKNOWN'}`)
-        }
-      } catch (cause) {
-        addWarning(warnings, `HOT_COMMENTS_FAILED:${cause?.code ?? 'EXCEPTION'}`)
-      }
-    } else {
-      addWarning(warnings, 'HOT_COMMENTS_FAILED:NO_AID')
-    }
+    const hotFetch = await fetchHotCommentsSection({ aid, getClient, settings, limit: settings.hotCommentsLimit })
+    const hotItems = hotFetch.ok ? hotFetch.items : null
+    if (hotFetch.warning) addWarning(warnings, hotFetch.warning)
+    for (const warning of hotFetch.warnings || []) addWarning(warnings, warning)
+    if (hotFetch.truncated) addWarning(warnings, 'HOT_COMMENTS_TRUNCATED')
 
     // 6. Low-res video backup (single copy, D8), failure never blocks.
     const backupInput = isPlainObject(args.videoBackup) ? args.videoBackup : null
-    const wantBackup = backupEnabledFor(args, backupInput)
+    const onDemandSkip =
+      settings.videoBackupMode === 'on-demand' &&
+      args.includeVideo !== true &&
+      args.forceVideoBackup !== true
+    const wantBackup = !onDemandSkip && backupEnabledFor(args, backupInput)
     const tempDir = path.join(files.dir, '.video-tmp')
     const videoRelPath = videoBackupRelPathFor(settings.videoMaxHeight)
     let videoBackupArg
     let videoBackupMessage
-    if (!wantBackup) {
+    if (onDemandSkip) {
+      videoBackupArg = { status: 'off', code: 'VIDEO_BACKUP_ON_DEMAND' }
+    } else if (!wantBackup) {
       videoBackupArg = { status: 'off' }
     } else {
       const backup = await obtainVideoBackup({
@@ -1495,6 +1743,8 @@ export function createSnapshotCollector(options = {}) {
 
   return {
     collectForNote,
+    collectForNoteWithReuse,
+    probeForReuse,
     retryVideoBackup,
     isAvailable,
     get settings() {
@@ -1517,6 +1767,24 @@ function pickSourceFields(source) {
     }
   }
   return Object.keys(picked).length > 0 ? picked : null
+}
+
+function writeJsonAtomic(filePath, value) {
+  const temporary = path.join(
+    path.dirname(filePath),
+    `.${path.basename(filePath)}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`,
+  )
+  try {
+    fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+    fs.renameSync(temporary, filePath)
+  } catch (cause) {
+    try {
+      fs.rmSync(temporary, { force: true })
+    } catch {
+      // best-effort temp cleanup
+    }
+    throw cause
+  }
 }
 
 function rebuildManifestWithVideo(paths, manifest, dir, videoRecord, nowIso) {
@@ -1553,15 +1821,24 @@ function rebuildManifestWithVideo(paths, manifest, dir, videoRecord, nowIso) {
       htmlSanitized: manifest.htmlSanitized,
       videoBackup: nextVideo,
       now: nowIso,
+      ...(manifest.hashVersion !== undefined ? { hashVersion: manifest.hashVersion } : {}),
+      ...(typeof manifest.probeHash === 'string' ? { probeHash: manifest.probeHash } : {}),
     })
     const check = validateManifest(next)
     if (!check.ok) {
       return { ok: false, code: 'MANIFEST_INVALID', message: 'rebuilt manifest failed validation', errors: check.errors }
     }
     const manifestPath = path.join(dir, 'manifest.json')
-    const temporary = path.join(dir, `.manifest.json.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`)
-    fs.writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-    fs.renameSync(temporary, manifestPath)
+    writeJsonAtomic(manifestPath, next)
+    if (next.hashVersion === 2) {
+      // Keep stored contentHash in sync with disk files (fallback built from entries only).
+      const storedHash = computeStoredContentHashV2(paths, { ...next, dir })
+      if (storedHash && storedHash !== next.contentHash) {
+        next.contentHash = storedHash
+        writeJsonAtomic(manifestPath, next)
+      }
+    }
+    invalidateSummarizeSnapshotsCache(paths)
     return { ok: true, manifest: next }
   } catch (cause) {
     return {

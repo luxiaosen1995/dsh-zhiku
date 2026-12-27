@@ -2430,6 +2430,9 @@ export function createWatch(options = {}) {
               .then(() => orchestrator.run({
                 request: entry.bvid,
                 allowDemo: false,
+                explicitRunRerun: false,
+                trigger: 'watch',
+                ...(forceRetry ? { forceRetry: true } : {}),
                 ...(signal ? { signal } : {}),
                 ...(modelPolicyLease ? { modelPolicyLease } : {}),
               }))

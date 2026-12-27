@@ -115,6 +115,10 @@ export async function applySettingsPatch(payload, options = {}) {
           const allowedSnapshot = [
             'enabled',
             'videoBackup',
+            'videoBackupMode',
+            'reuseEnabled',
+            'reuseTtlMs',
+            'autoPruneDuplicates',
             'hotCommentsLimit',
             'videoQuality',
             'retentionDays',
@@ -137,6 +141,31 @@ export async function applySettingsPatch(payload, options = {}) {
               fail('INVALID_VIDEO_BACKUP', 'snapshot.videoBackup 必须是布尔值', 400)
             }
             snap.videoBackup = payload.snapshot.videoBackup
+          }
+          if (payload.snapshot.videoBackupMode !== undefined) {
+            if (payload.snapshot.videoBackupMode !== 'always' && payload.snapshot.videoBackupMode !== 'on-demand') {
+              fail('INVALID_VIDEO_BACKUP_MODE', "snapshot.videoBackupMode 只接受 'always' 或 'on-demand'", 400)
+            }
+            snap.videoBackupMode = payload.snapshot.videoBackupMode
+          }
+          if (payload.snapshot.reuseEnabled !== undefined) {
+            if (typeof payload.snapshot.reuseEnabled !== 'boolean') {
+              fail('INVALID_SNAPSHOT_REUSE_ENABLED', 'snapshot.reuseEnabled 必须是布尔值', 400)
+            }
+            snap.reuseEnabled = payload.snapshot.reuseEnabled
+          }
+          if (payload.snapshot.reuseTtlMs !== undefined) {
+            const ttl = payload.snapshot.reuseTtlMs
+            if (!Number.isInteger(ttl) || ttl < 60000 || ttl > 30 * 24 * 3600 * 1000) {
+              fail('INVALID_SNAPSHOT_REUSE_TTL', 'snapshot.reuseTtlMs 必须是 60000 到 2592000000 毫秒之间的整数', 400)
+            }
+            snap.reuseTtlMs = ttl
+          }
+          if (payload.snapshot.autoPruneDuplicates !== undefined) {
+            if (typeof payload.snapshot.autoPruneDuplicates !== 'boolean') {
+              fail('INVALID_SNAPSHOT_AUTO_PRUNE', 'snapshot.autoPruneDuplicates 必须是布尔值', 400)
+            }
+            snap.autoPruneDuplicates = payload.snapshot.autoPruneDuplicates
           }
           if (payload.snapshot.hotCommentsLimit !== undefined) {
             if (

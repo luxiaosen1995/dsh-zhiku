@@ -226,3 +226,51 @@ ${NOTE_DEPTH_RULES}
 - 各字段尽量带 claimId；不得补写材料没有的金额、时间、增长率或结果。
 - 作者的个人经验不等于普遍规律：写 lessons 时保留其适用条件，不要写成「只要……就能……」；外部资料的观点或数据要标明来源，不与作者经历混为一体。
 - 原文金句可加引号引用，但叙述与经验必须是经过整理后的理解。`
+
+// ---------------------------------------------------------------------------
+// Multi-guide prompt composition: hoist repeated shared rule blocks once
+// without touching any template-specific header, id marker or body text.
+// ---------------------------------------------------------------------------
+
+function countOccurrences(text, needle) {
+  return text.split(needle).length - 1
+}
+
+function stripSharedBlock(text, block) {
+  let out = text
+  for (;;) {
+    const at = out.indexOf(block)
+    if (at < 0) return out
+    let lineStart = at
+    let lineEnd = at + block.length
+    // Absorb only the surrounding newline run so the exact non-newline bytes
+    // (headers, template introductions and field sections) stay untouched.
+    while (lineStart > 0 && (out[lineStart - 1] === '\n' || out[lineStart - 1] === '\r')) lineStart -= 1
+    while (lineEnd < out.length && (out[lineEnd] === '\n' || out[lineEnd] === '\r')) lineEnd += 1
+    const glue = lineStart === 0 || lineEnd === out.length ? '' : '\n\n'
+    out = out.slice(0, lineStart) + glue + out.slice(lineEnd)
+  }
+}
+
+/**
+ * Deduplicate repeated NOTE_BASICS / NOTE_DEPTH_RULES inside a multi-template
+ * `templatePrompt` string. Output hoists each repeated shared block once at the
+ * very front. Text with at most one copy of each shared block is returned
+ * byte-for-byte unchanged, which also makes the function idempotent.
+ */
+export function dedupeTemplateGuidePrompt(templatePromptText) {
+  if (typeof templatePromptText !== 'string' || !templatePromptText) return templatePromptText
+  const basics = NOTE_BASICS.trim()
+  const depth = NOTE_DEPTH_RULES.trim()
+  const basicsCount = countOccurrences(templatePromptText, basics)
+  const depthCount = countOccurrences(templatePromptText, depth)
+  if (basicsCount <= 1 && depthCount <= 1) return templatePromptText
+
+  const hoisted = []
+  let rest = templatePromptText
+  // Hoist the exact exported constants (including their trailing newline) so
+  // `output.split(NOTE_BASICS).length - 1` and NOTE_DEPTH_RULES both equal 1.
+  if (basicsCount > 1) { hoisted.push(NOTE_BASICS); rest = stripSharedBlock(rest, basics) }
+  if (depthCount > 1) { hoisted.push(NOTE_DEPTH_RULES); rest = stripSharedBlock(rest, depth) }
+  return hoisted.join('\n\n') + '\n' + rest
+}
