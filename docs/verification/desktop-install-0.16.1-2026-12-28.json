@@ -1,0 +1,358 @@
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.16.1",
+  "evidenceKind": "real-desktop-profile-install-and-live-host-acceptance",
+  "userRequest": "真机实测",
+  "recordedAt": "2026-12-27T18:46:03.313Z",
+  "sourceCommitBeforeDocs": "989604a",
+  "workingTreeCleanBeforeRecord": true,
+  "summary": "0.16.1 已通过官方 CLI 装入真实 DSH Desktop 的 desktop profile（0.14.6 → 0.16.1），解包目录 71/71 文件逐字节一致；不重启、不强杀宿主，通过临时空 home patch 触发运行中宿主 HMR 重新组合后，真实 loader 加载了安装目录的 zhiku 插件（之前因 0.14.6 engines 不兼容在启动时被排除）。在真实桌面宿主直接调用运行中的 bili_notes.status 与只读 plan_batch(limit:2) 均成功，生产知库内容哈希/数量不变（仅 watch-state.json 同字节重写导致 mtime 更新）。",
+  "installedArchive": {
+    "filename": "dsh-zhiku-0.16.1-20261228-0236.tgz",
+    "localPluginsPath": "C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.1-20261228-0236.tgz",
+    "workspacePackPath": "C:/Users/78221/Desktop/workspace/dsh-bili-notes/tmp/real-accept-0.16.1/dsh-zhiku-0.16.1.tgz",
+    "bytes": 975269,
+    "sha256": "09e1d37cd0b22c37e744f9f65caf2beeabc4814a5fe9bf627367049406e721d5",
+    "shasum": "a9b7924a4c3e5b501444472f750627a79a3b5b09",
+    "files": 71,
+    "unpackedSize": 3968639,
+    "buildCommand": "cd plugin && npm pack --ignore-scripts --json --pack-destination ../tmp/real-accept-0.16.1",
+    "note": "本地安装包，未替换 release/ 归档、未推送 GitHub/npm；与早先隔离验收包（974,846 B，shasum 0622699f…）相比，代码未变，包含最终 README/文档更新，故打包字节不同。"
+  },
+  "backup": {
+    "directory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-0.16.1-20261228-0236",
+    "contents": [
+      "package.json",
+      "pnpm-lock.yaml",
+      "cordis.yml",
+      "cordis.patch.yml",
+      "pnpm-workspace.yaml",
+      "modules.yaml (node_modules/.modules.yaml)",
+      "dsh-zhiku-installed-old/ (0.14.6, 68 files, 3,687,326 bytes)"
+    ],
+    "oldInstalledVersion": "0.14.6",
+    "oldInstalledFiles": 68,
+    "oldInstalledBytes": 3687326,
+    "oldDependency": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.6-token-retry-20261227.tgz",
+    "rollbackNote": "旧 0.14.6 tgz 仍在 ~/.dsh/local-plugins；备份含旧安装目录与 profile 元数据。回退可用官方 CLI remove 当前包后 add 旧 tgz，或按备份恢复；本次未执行回退。"
+  },
+  "officialCliInstall": {
+    "dshVersion": "0.4.0-rc.1",
+    "dshHome": "C:/Users/78221/.dsh",
+    "profile": "desktop",
+    "commands": [
+      "DSH_HOME=C:/Users/78221/.dsh dsh plugin --profile desktop remove dsh-zhiku",
+      "DSH_HOME=C:/Users/78221/.dsh dsh plugin --profile desktop add file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.1-20261228-0236.tgz"
+    ],
+    "removeExitCode": 0,
+    "addExitCode": 0,
+    "removeZhikuLine": "- dsh-zhiku 0.14.6",
+    "addZhikuLine": "+ dsh-zhiku 0.16.1",
+    "zhikuIncompatibilityWarnings": 0,
+    "allowVersionUsed": false,
+    "compatibilityJsonExistsAfter": false,
+    "unrelatedExistingIncompatWarnings": [
+      "@deepseek-ai/dsh-feishu@0.3.0-rc.5",
+      "@eduwork/dsh-literature@0.1.9",
+      "@michengai/dsh-skills-manager@1.5.11",
+      "dsh-better-sidebar@0.33.0",
+      "dsh-light-guard@0.10.0",
+      "dsh-notify-me@1.28.16",
+      "dsh-oil-ui@0.4.21"
+    ],
+    "logs": [
+      "tmp/real-accept-0.16.1/remove.log",
+      "tmp/real-accept-0.16.1/add.log"
+    ]
+  },
+  "profileVerification": {
+    "dependencyBefore": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.14.6-token-retry-20261227.tgz",
+    "dependencyAfter": "file:C:/Users/78221/.dsh/local-plugins/dsh-zhiku-0.16.1-20261228-0236.tgz",
+    "lockfileReferencesNewTarball": true,
+    "bundlesCountBefore": 34,
+    "bundlesCountAfter": 34,
+    "bundlesOrderUnchanged": true,
+    "bundlesContainsZhiku": true,
+    "otherDependenciesChanged": [],
+    "profileHashes": {
+      "before": {
+        "package.json": "84a06ca6a48ab3609f816cc049aae76a35e277e5748c18817a884dcad80dd6c5",
+        "pnpm-lock.yaml": "e1fb8595826aec6c1d156458d3c55d7cf58159bd14ece15a7c273de8734d0b6c",
+        "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+        "cordis.patch.yml": "8b26418777af01a7138fce3537e0db3acda2ec79f789c1d8b90d0077d381efb8",
+        "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d"
+      },
+      "after": {
+        "package.json": "3adb1f4c677d356a385d7c450ab61478f258efb55a9670b052aaa140ca802fa2",
+        "pnpm-lock.yaml": "e05ddba7571137a2dc9714e8ad4c393b6981f441e5c87e4af60be5b982d109d3",
+        "cordis.yml": "c300dcf2ebc5f02062d6591268d29d3db6fe45e0cb138f5467276fe2ba06076e",
+        "cordis.patch.yml": "8b26418777af01a7138fce3537e0db3acda2ec79f789c1d8b90d0077d381efb8",
+        "pnpm-workspace.yaml": "a75de93f0f412b98309909942c0fc83bdb7b31239154e4d129ae11fe76b3dc2d"
+      },
+      "changedOnly": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ]
+    },
+    "installedPath": "C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku",
+    "installedPathIsSymlink": false,
+    "installedPackageName": "dsh-zhiku",
+    "installedPackageVersion": "0.16.1",
+    "installedEngines": {
+      "dsh": "^0.3.0-rc.1 || ^0.4.0-rc.1"
+    },
+    "installedFileCount": 71,
+    "installedBytes": 3968639,
+    "installedClient": {
+      "bytes": 1558371,
+      "sha256": "e357f70b3d42e2eebb475a08c647b36d89fab3dcdd88f74a912552c6fc4bf13e"
+    },
+    "archiveVsInstalled": {
+      "archiveFiles": 71,
+      "installedFiles": 71,
+      "missingInInstalled": 0,
+      "extrasInInstalled": 0,
+      "byteMismatches": 0,
+      "allSha256Match": true,
+      "method": "读取 tgz 解包内容与安装目录全部常规文件逐文件比对字节数与 SHA-256"
+    }
+  },
+  "liveDesktopHost": {
+    "observedProcesses": {
+      "desktopAppPid": 27416,
+      "desktopHostPid": 20632,
+      "desktopAppStartedAtLocal": "2026-12-28T01:39:53+08:00",
+      "desktopHostStartedAtLocal": "2026-12-28T01:39:54+08:00",
+      "hostPort": 10992,
+      "inspectorPort": 9230
+    },
+    "processAliveAfter": true,
+    "samePidBeforeAndAfter": true,
+    "forcedRestartOrKill": false,
+    "windowInteraction": "仅用 computer-use 读取真实 DeepSeek Harness 窗口可访问性树与截图，确认窗口为本会话在使用中；未点击、未输入、未刷新、未重启窗口。",
+    "preInstallHostState": {
+      "note": "运行中的 desktop 宿主启动于 01:39，启动时的 startedBundles 为 29 项（profile.bundles 共 34 项）；dsh-zhiku 0.14.6 因 engines.dsh 仅 ^0.3.0-rc.1 与当前 dsh 0.4.0-rc.1 不兼容，启动时被排除，运行 loader 中无 zhiku 条目。",
+      "startedBundlesCount": 29,
+      "loaderEntriesTotal": 301,
+      "zhikuEntries": [],
+      "zhikuLoadedUrls": []
+    },
+    "hmrActivation": {
+      "cliAloneActivated": false,
+      "note": "官方 CLI remove/add 后、触发前，运行中 loader 仍无 zhiku 条目，生产 watch-state mtime 未变化；未重启宿主。",
+      "trigger": "临时创建 home patch C:/Users/78221/.dsh/cordis.patch.yml，内容为合法空补丁 []\\n；该路径在 HMR configPaths 中被监听。",
+      "triggerCreatedLocalApprox": "2026-12-28T02:41:52+08:00",
+      "triggerRemovedLocalApprox": "2026-12-28T02:43:09+08:00",
+      "homePatchExistedBefore": false,
+      "homePatchExistsAfter": false,
+      "otherProfileConfigUnchangedAfter": true,
+      "liveHmrConfigPaths": [
+        "C:\\Users\\78221\\.dsh\\profiles\\desktop\\cordis.patch.yml",
+        "C:\\Users\\78221\\.dsh\\cordis.patch.yml",
+        "C:\\Users\\78221\\.dsh\\profiles\\desktop\\package.json"
+      ],
+      "afterTrigger": {
+        "observedAt": "2026-12-27T18:42:00.144Z",
+        "loaderEntriesTotal": 302,
+        "zhikuEntry": {
+          "id": "zhiku",
+          "name": "dsh-zhiku",
+          "activeState": 2,
+          "disabled": false,
+          "moduleNamespaceKeys": [
+            "apply",
+            "default",
+            "getLastState",
+            "inject",
+            "name",
+            "reconcileFolderWorkspaces"
+          ]
+        },
+        "zhikuModuleUrlCount": 61,
+        "zhikuIndexModuleUrl": "file:///C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku/index.js",
+        "zhikuToolsModuleUrl": "file:///C:/Users/78221/.dsh/profiles/desktop/node_modules/dsh-zhiku/src/tools.js",
+        "evidenceFiles": [
+          "tmp/real-accept-0.16.1/loader-before-trigger.txt",
+          "tmp/real-accept-0.16.1/loader-after-trigger.txt",
+          "tmp/real-accept-0.16.1/loader-after-cleanup.txt"
+        ]
+      },
+      "afterTriggerRemove": {
+        "observedAt": "2026-12-27T18:43:15.552Z",
+        "loaderEntriesTotal": 302,
+        "zhikuEntryActive": true,
+        "zhikuModuleUrlCount": 61
+      }
+    },
+    "liveInvocation": {
+      "method": "通过运行中桌面宿主 Node inspector (127.0.0.1:9230) 只读探查 Cordis 根上下文与 tools 服务；调用实际已加载插件的 tools.getRegistration('bili_notes.*').execute(args, {})。未新建 Agent 会话、未调用模型、未向账号写入；临时 inspector 全局变量已删除。",
+      "status": {
+        "observedAt": "2026-12-27T18:43:47.226Z",
+        "ok": true,
+        "source": "bilibili",
+        "mode": "live",
+        "workspace": {
+          "path": "C:\\Users\\78221\\.dsh\\plugin-data\\dsh-zhiku\\知库",
+          "title": "知库",
+          "registered": true
+        },
+        "dataRoot": "C:\\Users\\78221\\.dsh\\plugin-data\\dsh-zhiku\\知库",
+        "layout": "v3",
+        "http": "registered",
+        "scopeVerified": true,
+        "evidenceFiles": [
+          "tmp/real-accept-0.16.1/live-status.txt",
+          "tmp/real-accept-0.16.1/live-status-after-cleanup.txt"
+        ]
+      },
+      "planBatchLimit2": {
+        "request": {
+          "action": "plan_batch",
+          "limit": 2
+        },
+        "firstObservedBeforeCleanup": {
+          "ok": true,
+          "plannedCount": 673,
+          "totalCandidates": 677,
+          "skippedCount": 4,
+          "itemsReturned": 2,
+          "itemsLimit": 2,
+          "itemsLength": 2,
+          "itemBvids": [
+            "BV1VxUuBTETo",
+            "BV1AtE863E1W"
+          ],
+          "planHash": "sha256:ee2c0629be3f695f27022a3f8d93981e77c16363ac78e37c639f4872c758ebc1",
+          "batchModelCallBudget": 200,
+          "budgetHintIncludesBudget": true
+        },
+        "reObservedAfterCleanup": {
+          "ok": true,
+          "plannedCount": 673,
+          "totalCandidates": 677,
+          "skippedCount": 4,
+          "itemsReturned": 2,
+          "itemsLimit": 2,
+          "itemsLength": 2,
+          "itemBvids": [
+            "BV1VxUuBTETo",
+            "BV1AtE863E1W"
+          ],
+          "planHash": "sha256:ee2c0629be3f695f27022a3f8d93981e77c16363ac78e37c639f4872c758ebc1",
+          "batchModelCallBudget": 200,
+          "budgetHintIncludesBudget": true
+        },
+        "readOnly": true,
+        "noModelCalls": true,
+        "versionProof": "备份的 0.14.6 安装副本 src/tools.js 中 grep plan_batch/batchModelCallBudget/budgetHint/itemsLimit 均为 0 条匹配；运行态 plan_batch 返回 2 条 limit 预览、plannedCount 673、batchModelCallBudget 200 与 budgetHint，且已加载模块 URL 全部指向刚安装的 0.16.1 目录。",
+        "evidenceFiles": [
+          "tmp/real-accept-0.16.1/live-plan-batch-limit2.txt",
+          "tmp/real-accept-0.16.1/live-plan-batch-after-cleanup.txt"
+        ]
+      },
+      "httpRoutes": {
+        "port": 10992,
+        "zhikuExactRoutes": [
+          "/zhiku/api",
+          "/zhiku/video"
+        ],
+        "totalExactRoutes": 97,
+        "evidenceFile": "tmp/real-accept-0.16.1/live-web-routes.txt"
+      }
+    },
+    "hostAfterCleanupAlive": true,
+    "portsStillListening": [
+      10992,
+      9230
+    ],
+    "inspectorTraceCleaned": true
+  },
+  "businessDataIntegrity": {
+    "dataRoot": "C:/Users/78221/.dsh/plugin-data/dsh-zhiku/知库",
+    "beforeFingerprintFile": "tmp/real-accept-0.16.1/prod-data-before.json",
+    "afterFingerprintFile": "tmp/real-accept-0.16.1/prod-data-after-live.json",
+    "fileHashesEqual": {
+      "settingsSha": {
+        "before": "e06901b09a4cfc39fdc0cfa91fb1412b3efe73930cc9bf0f32123e0b8658c1b8",
+        "after": "e06901b09a4cfc39fdc0cfa91fb1412b3efe73930cc9bf0f32123e0b8658c1b8",
+        "equal": true
+      },
+      "kbSha": {
+        "before": "17a8616de8d33062315836e29262db24819d81ca75e60384bf78defc29faf872",
+        "after": "17a8616de8d33062315836e29262db24819d81ca75e60384bf78defc29faf872",
+        "equal": true
+      },
+      "watchStateSha": {
+        "before": "cb312e7b0031a15ad3a791f7de8eb49b2ad06a4ff1be245fc876e21a925f3b90",
+        "after": "cb312e7b0031a15ad3a791f7de8eb49b2ad06a4ff1be245fc876e21a925f3b90",
+        "equal": true
+      },
+      "assessmentsSha": {
+        "before": "218be067ee25773bc05a2094f931c4c5cac6db622c93323f2581b8c6d1296602",
+        "after": "218be067ee25773bc05a2094f931c4c5cac6db622c93323f2581b8c6d1296602",
+        "equal": true
+      },
+      "watchRulesSha": {
+        "before": "15436f304aa927e9b06c9eaea78da6312a0a5add7d24a224c4e52cdfc373c15c",
+        "after": "15436f304aa927e9b06c9eaea78da6312a0a5add7d24a224c4e52cdfc373c15c",
+        "equal": true
+      }
+    },
+    "notesJson": {
+      "before": 422,
+      "after": 422
+    },
+    "collections": {
+      "before": 19,
+      "after": 19
+    },
+    "jobsDirExists": {
+      "before": false,
+      "after": false
+    },
+    "smallFilesAggregate": {
+      "excludes": [
+        "B站笔记/snapshots",
+        "B站笔记/media",
+        "B站笔记/bundles",
+        "B站笔记/sources",
+        "B站笔记/skills"
+      ],
+      "fileCount": 1876,
+      "bytes": 71860513,
+      "sha256Before": "482006a0a27f2c07460a8b2d17bb54bdb6cf315169990b36f2159dce89bf3c53",
+      "sha256After": "482006a0a27f2c07460a8b2d17bb54bdb6cf315169990b36f2159dce89bf3c53",
+      "equal": true
+    },
+    "localMtimeChanges": [
+      {
+        "file": "watch-state.json",
+        "before": {
+          "size": 33010,
+          "mtimeMs": 1798393158455
+        },
+        "after": {
+          "size": 33010,
+          "mtimeMs": 1798396913093
+        },
+        "contentEqual": true,
+        "note": "插件加载时按既有行为重写同一内容；大小与 SHA-256 均不变。"
+      }
+    ],
+    "otherLocalMtimeChanges": [],
+    "contentChanged": false,
+    "note": "真实宿主上的只读 status 与 plan_batch 未创建 jobs 目录、未写笔记/评估/设置/收藏夹；生产数据内容前后一致。"
+  },
+  "boundaries": {
+    "realWritesTestedOnProductionData": false,
+    "realStartBatchOrModelCallTested": false,
+    "realAccountWriteOrFavoritesSyncTested": false,
+    "realDesktopRestartColdStartTested": false,
+    "otherAuditFixesOnRealDesktopHostFaultInjectionTested": false,
+    "otherAuditFixesValidationBasis": "0.16.1 其余修复（崩溃遗留 inFlight 首动作初始化、F2 超窗软失败、N3 严格解析、预算优雅停止、autoStart、dryRun 警告）已在 935 项单测、隔离安装/S3 e2e 与隔离真实 dsh headless 宿主 rm17 上验证，见 docs/verification/optimization-s5-a-0.16.1-2026-12-28.json 与 docs/verification/s3-contract-e2e-0.16.1.json；未在生产数据根构造故障或写作业。",
+    "existingAgentSessionNote": "当前承载本对话的会话启动于插件加载前/工作目录为仓库，不会回溯获得 bili_notes 工具；需要新的知库工作区会话或使用知库面板（无需重启宿主；运行中宿主已加载 0.16.1）。",
+    "coldStartExpectation": "生产磁盘已是可被 dsh 0.4.0-rc.1 接受的 0.16.1（CLI 无 zhiku 兼容警告、无 compatibility.json）；下次完全退出重开预期正常，但本次未重启验证。"
+  },
+  "evidenceDirectory": "tmp/real-accept-0.16.1/",
+  "backupDirectory": "C:/Users/78221/.dsh/backups/zhiku-desktop-before-0.16.1-20261228-0236"
+}
