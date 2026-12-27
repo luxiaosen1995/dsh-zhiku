@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "kind": "release-verification",
+  "recordedAt": "2026-12-27T19:13:43.912Z",
+  "repository": "luxiaosen1995/dsh-zhiku",
+  "release": {
+    "tag": "v0.16.1",
+    "title": "知库 v0.16.1 · 异步批量作业队列、超时/缓存/成文可靠性收口与审计缺陷修复",
+    "url": "https://github.com/luxiaosen1995/dsh-zhiku/releases/tag/v0.16.1",
+    "publishedAt": "2026-12-27T19:12:55Z",
+    "publishedAtBeijing": "2026-12-28 03:12:55 +08:00",
+    "isLatest": true,
+    "isDraft": false,
+    "isPrerelease": false,
+    "npmPublished": false,
+    "annotatedTag": true,
+    "tagObject": "v0.16.1",
+    "tagObjectSha": "8f5b1a452843583f3513c6edf46bdcfb86f36945",
+    "tagCommit": "3e8dc9943f9122d9343ae97c6bdebfaa3727e81f",
+    "commitSubject": "docs: 发布 v0.16.1 正式版说明与安装校验信息",
+    "assets": [
+      {
+        "name": "dsh-zhiku-0.16.1.tgz",
+        "size": 975322,
+        "githubDigest": "sha256:fb12c06e9acd500c016ec5256093b01d77aa24a3154aac4bff2eca5b036d7b5e",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.16.1/dsh-zhiku-0.16.1.tgz"
+      },
+      {
+        "name": "dsh-zhiku-0.16.1.tgz.sha256",
+        "size": 87,
+        "githubDigest": "sha256:9a3473e01b5dc581a35f652e9e38e1d0cae4c7900e17d488b7918943fe598d91",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/releases/download/v0.16.1/dsh-zhiku-0.16.1.tgz.sha256"
+      }
+    ],
+    "notes": {
+      "publishedBodyCharacters": 8360,
+      "localArchiveReadme": [
+        "release/v0.16.1-release-notes.md"
+      ],
+      "bodyMatchesLocalArchive": true
+    }
+  },
+  "package": {
+    "version": "0.16.1",
+    "npmPackCommand": "npm pack --ignore-scripts --json",
+    "tarballFiles": 71,
+    "unpackedSize": 3968778,
+    "sha256": "fb12c06e9acd500c016ec5256093b01d77aa24a3154aac4bff2eca5b036d7b5e",
+    "npmShasum": "6b5608a92e81b1e00d7d507c2ac8d803a4909ddd",
+    "npmIntegrity": "sha512-OO44oZqPi/ufYPCAWGtUOlLIIlPjGQ2Ue/8yRDDK3g9EYAOgDj7RMtq01ij0WoLKuECzXfcUngzIR5+xOGlKJQ==",
+    "sidecarName": "dsh-zhiku-0.16.1.tgz.sha256",
+    "sidecarContent": "fb12c06e9acd500c016ec5256093b01d77aa24a3154aac4bff2eca5b036d7b5e  dsh-zhiku-0.16.1.tgz\n",
+    "sidecarSha256": "9a3473e01b5dc581a35f652e9e38e1d0cae4c7900e17d488b7918943fe598d91",
+    "filesMatchPluginSource": {
+      "compared": 71,
+      "matched": 71,
+      "mismatch": 0,
+      "missing": 0,
+      "extra": 0
+    },
+    "note": "正式归档从发行文档提交的 plugin/ 构建，仅含正式包 README、运行代码、默认模板、迁移辅助脚本、合成 fixture、LICENSE 与 package.json；不含测试、开发文档、截图、日志或凭据。"
+  },
+  "checks": {
+    "localVerify": {
+      "command": "npm run verify",
+      "exitCode": 0,
+      "stepsPassed": 6,
+      "offlineTests": {
+        "passed": 935,
+        "failed": 0,
+        "skipped": 0
+      },
+      "clientSmoke": "PASS",
+      "i18nKeys": 1652,
+      "interactionSmoke": {
+        "passed": 130,
+        "failed": 0
+      },
+      "browserSmoke": {
+        "browser": "Chrome 157.0.8103.38",
+        "passed": 141,
+        "failed": 0,
+        "pageSkipped": 0,
+        "keyboardOnlyStaticSkipped": 9,
+        "keyboardSkippedCountedAsPassed": false
+      },
+      "clientJsBytes": 1558371,
+      "sizeBudgetBytes": 1572864,
+      "sizeResidualBytes": 14493,
+      "typecheck": {
+        "command": "tsc -p tsconfig.json",
+        "exitCode": 0
+      }
+    },
+    "isolatedInstall": {
+      "command": "node plugin/scripts/verify-isolated-install.mjs",
+      "exitCode": 0,
+      "output": "PASS isolated-install version=0.16.1 files=71 statusBytes=4444 statusUnderSpill=true prodSettingsUnchanged=true prodKbUnchanged=true prodLocalMtimeUnchanged=true",
+      "details": "statusOk=true statusJsonBytes=3214 listNotesOk=true listNotesCount=50 settingsGetOk=true settingsGetBytes=874 checkedPaths=36"
+    },
+    "distributedAssets": {
+      "githubAssetDigestMatchesLocal": true,
+      "downloadedAssetsByteIdenticalToLocal": true,
+      "downloadRecheckMethod": "gh release download v0.16.1 on draft and again after publish; byte and SHA-256 comparison in temp directory; temp removed",
+      "localArchiveIgnoredByGit": true,
+      "bodyMatchesLocalNotes": true,
+      "draftAndPublishedAssetDigestsStable": true
+    },
+    "localInstall": {
+      "profile": "desktop",
+      "installMethod": "official dsh plugin remove then add final release tgz (unpacked package in profile node_modules)",
+      "installedVersion": "0.16.1",
+      "installedPathIsRealDir": true,
+      "profileDependencyPointsToLocalTgz": true,
+      "cliRemoveExitCode": 0,
+      "cliAddExitCode": 0,
+      "dshZhikuCompatibilityWarnings": 0,
+      "filesCompared": 71,
+      "filesMatched": 71,
+      "mismatch": 0,
+      "missing": 0,
+      "extra": 0,
+      "keyFiles": {
+        "README.md": {
+          "bytes": 60885,
+          "sha256": "376526b977577da0d8643b8e57262adc632b03e751651f1236c4e697d53bc8da"
+        },
+        "client.js": {
+          "bytes": 1558371,
+          "sha256": "e357f70b3d42e2eebb475a08c647b36d89fab3dcdd88f74a912552c6fc4bf13e"
+        },
+        "index.js": {
+          "sha256": "f60eb78903a4eadd76f316533f1484343b989d55d0a773ae8d6f7651f07097e2"
+        },
+        "src/tools.js": {
+          "sha256": "bd2e45d9664b22c18020dc38fc19bf3e74f1a92c18cbb6a53a67ed8bbeed53a5"
+        }
+      },
+      "hostRestartedForFinalInstall": false,
+      "note": "正式归档重装仅更新包内 README 至正式发行口径，运行代码文件与已通过真机验证的 0.16.1 源码一致；安装时活动桌面宿主继续运行，未强杀或重启，此前热重载与重启冷启动验证记录见 desktop-install-0.16.1-2026-12-28.json 与 desktop-restart-real-batch-0.16.1-2026-12-28.json。"
+    },
+    "realDesktopAcceptance": {
+      "summary": "真实桌面宿主 0.16.1 已通过官方 CLI 装入解包安装、运行中热重载、用户重启后冷启动自动加载、只读 status/plan_batch，以及 1 条真实 start_batch 成文：作业 succeeded，2 次真实 synthesis 模型调用成功，生成 review 笔记（11 claims / 5 references / 9 pending），字幕侧车 101 行走 B 站 AI 字幕，快照核心完整但原片备份 VIDEO_UNAVAILABLE；幂等重放、终态取消、计划扣减与生产数据变化均核对一致。",
+      "records": [
+        "docs/verification/desktop-install-0.16.1-2026-12-28.json",
+        "docs/verification/desktop-restart-real-batch-0.16.1-2026-12-28.json"
+      ]
+    },
+    "ci": {
+      "main": {
+        "runId": 52157566799,
+        "workflow": "verify",
+        "headSha": "3e8dc99",
+        "branch": "main",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/actions/runs/52157566799"
+      },
+      "tag": {
+        "runId": 52157568499,
+        "workflow": "verify",
+        "headSha": "3e8dc99",
+        "branch": "v0.16.1",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/luxiaosen1995/dsh-zhiku/actions/runs/52157568499"
+      }
+    },
+    "publicTextRedaction": {
+      "releaseNotesSensitiveScanHits": 0,
+      "rootReadmeSensitiveScanHits": 0,
+      "pluginReadmeSensitiveScanHits": 0,
+      "packageArchiveSensitiveScan": "no local username paths, session IDs, backup paths or credential values; only request-header templates such as ${apiKey} in source code, no secret values",
+      "checkedPatterns": [
+        "local username paths",
+        "session IDs",
+        "local log paths",
+        "GitHub token prefixes",
+        "API key-like strings"
+      ]
+    },
+    "npmNotPublished": {
+      "command": "npm view dsh-zhiku version",
+      "exitCode": 1,
+      "code": "E404",
+      "note": "registry.npmjs.org 返回 404 Not Found；插件只通过 GitHub Release 分发。"
+    }
+  },
+  "limits": [
+    "真实写入仅 1 篇真实笔记；未执行真实 B 站账号写入、收藏夹同步、账号切换或评论发布。",
+    "主机 ASR 未在本轮实测（走 B 站 AI 字幕 101 行）；OCR 依赖仍缺失；原片备份返回 VIDEO_UNAVAILABLE，仅快照核心落盘。",
+    "崩溃遗留 inFlight、F2 超窗软失败、N3 严格解析、预算优雅停止等修复由 935 单测、隔离安装与隔离 headless 环境覆盖；未在真实生产数据上做故障注入。",
+    "真实笔记 11 claims 中 9 条 pending/unresolved、仅 1 条 external 引用，为本次真实模型输出形状，未人工改写。",
+    "browser-smoke 有 9 个 keyboard-only 静态项 SKIP，不计为通过；未对真实桌面面板做逐项人工点击验收。",
+    "团队协作仍禁用；不发布 npm。"
+  ]
+}
